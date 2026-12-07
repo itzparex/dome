@@ -16,15 +16,18 @@ Ownership map for several builders sharing one working tree, so parallel work ca
 3. **Cross-lane handoffs agree the artifact contract before parallel work starts** — the shape of the spike's measurements JSON, the fields a proposed `assets.json` must carry. Contracts live in the ticket or an ADR, never only in chat memory; chat scrolls, tickets don't.
 4. **Pre-commit gate:** @hermes runs the lane check (files touched ⊆ union of the slice's declared scopes) plus `npm run typecheck` and a green vitest; @gemini reviews logic and spec fidelity. Both pass before anything is committed.
 5. **Same-file collision:** serialize — one builder at a time on that file, the other contributes through review comments. Manual `git worktree`s (per CLAUDE.md) are the fallback only if serialization measurably slows delivery, not the default.
+6. **One build at a time.** `npm test`, `npm run e2e`, shots and spike runs share the worktree's `out*/` folders, the Playwright browsers and `dome-e2e.lock`. Whoever starts a full-suite, shot or spike run announces it (ticket comment or thread) and owns the tree until it finishes; nobody interleaves a second run. File scopes do not protect these shared resources — only serialization does. The durable, enforced version is a CI job checking diffs against the scopes rule 1 declares; that is the follow-up, not this document.
 
-## State as of 2026-12-08 (after the first ordered landings)
+## State as of 2026-12-08
 
-Rebrand (`8bd6299`), Scene-length slice + tests (`4551d26`), Step 0 vertical spike (`473d337`; `spike/step0/out/step0.mp4` measures exactly 10.000000 s) and the doc fix (`90f6e9c`) all landed in order, zero collisions, working tree effectively clean. Doc-fix residue verified as keep-class: the `brewed-ops/KapeCut` refs in e2e.md name the real git remote; the CLAUDE.md hits are licensing/historical prose.
+Rebrand (`8bd6299`), Scene-length slice + tests (`4551d26`), Step 0 vertical spike (`473d337`) and the doc fix (`90f6e9c`) landed in order, zero collisions. The video spike was then superseded by the hybrid measurement (`3cb7591`; `spike-hybrid.mjs`: FFmpeg base + transparent Chromium RGBA overlays + one overlay filtergraph — no `<video>` element), which is the architecture the ADR describes.
+
+Acceptance harness ran against `spike/step0/out-hybrid/hybrid-1080.mp4` — **PASS within scope**: duration exactly 10.000000 s, 300/300 frames under `-count_frames`, 1080×1920@30 h264 + AAC 48 kHz stereo, blackdetect clean, RGBA compositing visually confirmed (caption windows present/absent at t=3.0/6.5 with correct semi-transparent bar and exact time labels), and the proxy-parity PSNR independently reproduced (39.727 dB vs 39.73 recorded). The open region-capture caveat is now measured, not guessed: clipping to the 12.5%-area drawn band does not lower median capture cost (109 ms full vs 109 ms band, IHDR-verified clips) — capture is fixed-overhead bound on this harness, so shrinking the rect is not a lever.
 
 Still pending:
 
 - ~~Migration decision for KapeCut-era Project state: `.kapecut/` handshakes and moved app-data folders.~~ **Decided: fresh start at 0.0.5.** No `kapecut` string remains in `src/`, so nothing reads that path; what a returning user loses is app data only (recent projects, session, settings, handshake), while media and Scenes live in the Project folder and open unchanged. No migration module is being built.
 - Ticket-scoped first modules for Nemotron and Solar Mini once they confirm their lanes here.
-- Acceptance-harness run against the Step 0 spike output (@hermes lane).
+- ~~Acceptance-harness run against the Step 0 spike output~~ **Done 2026-12-08** — see State above. Boundary: the hybrid VO track is digital silence (`anullsrc`, documented in `results-hybrid.json`), so waveform-sync verification (exit criterion 4) stays unexercised until a real voice-over enters the spike; timings are synthetic shape, not production numbers.
 
-This file is uncommitted and rides the next commit per rule 2. A pointer line to it belongs in CLAUDE.md's "Agent skills" section.
+Landed in `f89b20d` with the CLAUDE.md pointer that makes it discoverable. Rule 6 and the acceptance verdict above ride the next commit per rule 2.
