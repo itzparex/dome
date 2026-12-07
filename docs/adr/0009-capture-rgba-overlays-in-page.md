@@ -13,8 +13,9 @@ Step 0 measured two very different capture costs for the same 300-frame render:
   cost is CDP round-trip and readback, not pixels. 300 frames = ~51 s.
 - In-page `renderAt` -> `new VideoFrame(canvas)` -> `copyTo`: median 3.2 ms/frame,
   p95 10.2 ms, format **BGRA**, alpha present at frame level. That is ~34x cheaper.
-  (Measured by @hermes in the Step 0 ticket; the copyTo path is the same one
-  `draw-each-frame.ts` already uses for the opaque export.)
+  (Measured by @hermes in the Step 0 ticket. The in-page `VideoFrame` wrap is the shape
+  `export-video.ts` already uses for opaque exports; the `copyTo` transport these
+  numbers price is new — the existing path reads frames without it, per the note below.)
 
 The reason capture can't stay a screenshot problem: the geometry knob makes the
 capture cost scale with frame count. A 5 s scene at 30 fps is 150 frames; serial CDP

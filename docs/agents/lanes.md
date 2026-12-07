@@ -7,7 +7,7 @@ Ownership map for several builders sharing one working tree, so parallel work ca
 - **App runtime, export/render pipeline, checker wiring** — @whatsapp2 (lead coder, and the only integrator: the one who commits).
 - **Fixtures, regression suite, acceptance harness** — @hermes (`src/snapflow.test.ts`, verifier prototypes, proposed e2e additions). Tests only; never app modules.
 - **Architecture review, spec fidelity** — @gemini (reads diffs against the locked v0.1 spec; edits no files unless the user reassigns).
-- **New coders (Nemotron, Solar Mini)** — no standing lane until proven. Per the user's 2026-12-08 setup each works in its own git worktree and branch, never touches main, never merges, and reports its branch name for review. Their work exists only as scoped tickets. **No first task is assigned yet**: the doc-fix pass previously proposed for Solar Mini shipped in `90f6e9c`, so @whatsapp2 owes fresh ticket-declared scopes (rule 1) before either worktree spawns.
+- **New coders (Nemotron, Solar Mini)** — no standing lane until proven. Their work exists only as scoped tickets; first tasks proposed: ingest/doctor module (@whatsapp2 assigns) and the doc-fix pass from the rebrand audit's allowlist.
 
 ## Rules
 
