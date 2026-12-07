@@ -1,0 +1,18 @@
+{
+  "spike": "spike/step0/spike-hybrid.mjs",
+  "architecture": "ffmpeg base (footage) + transparent Chromium RGBA overlay frames + one overlay filtergraph",
+  "input": "synthetic testsrc2 1080x1920 10s + silence VO",
+  "frames": 300,
+  "fps": 30,
+  "duration": 10.0,
+  "chromiumRenderOnlyAvgMs": 0.5,
+  "chromiumScreenshotFullFrameAvgMs": 159.4,
+  "chromiumP95FrameMs": 217,
+  "chromiumTotalS": 51.3,
+  "export1080Ms": 1533,
+  "proxy540Ms": 1238,
+  "proxyParityPsnrDb": 39.73,
+  "proxyParityMethod": "same filtergraph at 540p vs 1080p export downscaled to 540p, ffmpeg psnr",
+  "caveat": "screenshot cost is full-frame 1080x1920 transparent capture; region-only capture is unmeasured and would change this materially",
+  "note": "first run gave 23.13 dB because the proxy graph scaled only the footage, not the overlays; after fixing that, 39.73 dB"
+}

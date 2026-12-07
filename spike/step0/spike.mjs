@@ -1,6 +1,8 @@
 // Step 0 spike: 10 s vertical (1080x1920) with a screen-share clip, a caption and a VO track.
 // Ingest -> proxy -> Chromium RGBA frames -> one ffmpeg filtergraph -> MP4, with numbers printed.
 // Not production code: this is the measurement the ADR and Step 2 would otherwise guess at.
+// SUPERSEDED by spike-hybrid.mjs: this one measures Chromium <video> seeking, not the
+// FFmpeg-base + RGBA-overlay architecture. Its timings must not back the ADR.
 import { createServer } from 'node:http'
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { execFileSync, spawn } from 'node:child_process'

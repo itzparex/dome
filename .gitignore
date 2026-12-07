@@ -11,3 +11,4 @@ playwright-report/
 .scratch/
 release/
 spike/step0/out/
+spike/step0/out-hybrid/
