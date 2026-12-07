@@ -4,8 +4,8 @@
 // except an input shape too broken to walk.
 import type { Size } from '../viewer/project'
 
-/** v0 subset of #63's assets.json: the fields a Scene primitive needs to prove an asset exists and covers its range. */
-export type ManifestEntry = { file: string; kind?: string; duration?: number }
+/** v0 subset of #63's assets.json (MediaEntry union): stills carry duration null — present, not omitted. */
+export type ManifestEntry = { file: string; kind?: string; duration: number | null }
 export type Manifest = { media: ManifestEntry[] }
 
 export type SceneContext = { size: Size; manifest: Manifest }
@@ -19,6 +19,8 @@ export type ValidationResult = { ok: true; value: Scene } | { ok: false; errors:
 
 const KINDS = new Set(['text', 'rect', 'image', 'group'])
 const TOP_KEYS = ['version', 'id', 'duration', 'size', 'primitives']
+// Closed key set per primitive object; group children use the same set (their from/to are judged by inherited_range).
+const PRIM_KEYS = ['id', 'kind', 'from', 'to', 'props']
 const PROP_KEYS: Record<string, string[]> = {
   text: ['text', 'x', 'y', 'size', 'color'],
   rect: ['x', 'y', 'w', 'h', 'fill'],
@@ -93,6 +95,9 @@ function validatePrimitive(
     return
   }
   const { id, kind, props } = p
+
+  for (const k of Object.keys(p))
+    if (!PRIM_KEYS.includes(k)) err(`${path}.${k}`, 'unknown_key', `primitive: unknown key "${k}"`)
 
   if (typeof id !== 'string' || !id.trim()) err(`${path}.id`, 'bad_id', 'primitive: id must be non-empty text')
   else {
@@ -178,13 +183,13 @@ function validatePrimitive(
         else if (
           entry.kind === 'video' &&
           range !== null &&
-          (!isNum(entry.duration) || entry.duration < range[1])
+          (!isNum(entry.duration) || entry.duration < range[1] - range[0])
         )
           err(
             `${path}.props.src`,
             'asset_too_short',
             isNum(entry.duration)
-              ? `video "${src}" runs ${entry.duration} s, shorter than the primitive's ${range[1]} s`
+              ? `video "${src}" runs ${entry.duration} s, shorter than the primitive's ${range[1] - range[0]} s`
               : `video "${src}" has no measurable duration; coverage cannot be proven`,
           )
       }
@@ -202,7 +207,12 @@ function validatePrimitive(
   }
 }
 
-/** The union of top-level primitive ranges must cover [0, duration]; every gap is reported. */
+/**
+ * The union of top-level primitive ranges must cover [0, duration]; every gap is reported.
+ * v0 Scene model (ruling 2026-12-08, @gemini + @hermes): Scenes are full-timeline standalone, so
+ * strict [0, duration] coverage is correct. Overlay-only Scenes (captions/graphics over footage)
+ * are v0.1+ and must be an explicit mode when they land — never a silent exemption from this walk.
+ */
 function coverageGaps(primitives: unknown[], duration: number): [number, number][] {
   const intervals: [number, number][] = []
   for (const p of primitives) {

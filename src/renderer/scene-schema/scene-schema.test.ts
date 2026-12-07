@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { validateScene } from './scene-schema'
 
 const DESIGN = { w: 1080, h: 1920 }
+// Mirrors the pinned #63 contract: stills carry duration null — present, not omitted.
 const manifest = {
   media: [
-    { file: 'shot.png', kind: 'image' },
+    { file: 'shot.png', kind: 'image', duration: null },
     { file: 'clip.mp4', kind: 'video', duration: 10 },
+    { file: 'four.mp4', kind: 'video', duration: 4 },
     { file: 'short.mp4', kind: 'video', duration: 2 },
   ],
 }
@@ -68,6 +70,18 @@ describe('validateScene — the happy path', () => {
       expect(validateScene(s, ctx).ok, src).toBe(true)
     }
   })
+
+  it('judges video coverage by the primitive length, not its absolute end', () => {
+    // [2,5] is a 3 s primitive; the 4 s clip covers it even though 4 < 5 (fix 1, #64 review).
+    const s = scene({
+      duration: 5,
+      primitives: [
+        textPrim({ to: 5 }),
+        { id: 'img', kind: 'image', from: 2, to: 5, props: { src: 'four.mp4', x: 0, y: 0, w: 10, h: 10 } },
+      ],
+    })
+    expect(validateScene(s, ctx).ok).toBe(true)
+  })
 })
 
 describe('validateScene — the ticket #64 failure cases, each with a path', () => {
@@ -125,6 +139,19 @@ describe('validateScene — the ticket #64 failure cases, each with a path', () 
     if (!r.ok) expect(r.errors).toContainEqual(expect.objectContaining({ path: 'primitives[0].props.src', code: 'asset_too_short' }))
   })
 
+  it('names the primitive length in the too-short message', () => {
+    const s = scene({
+      duration: 5,
+      primitives: [
+        textPrim({ to: 5 }),
+        { id: 'img', kind: 'image', from: 2, to: 5, props: { src: 'short.mp4', x: 0, y: 0, w: 10, h: 10 } },
+      ],
+    })
+    const r = validateScene(s, ctx)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.find((e) => e.code === 'asset_too_short')!.message).toMatch(/3 s/)
+  })
+
   it('rejects a temporal gap with the gap range named', () => {
     const a = textPrim({ to: 2 })
     const b = textPrim({ id: 'second', from: 3 })
@@ -158,6 +185,22 @@ describe('validateScene — fail-closed edges beyond the listed cases', () => {
     const r = validateScene(scene({ primitives: [p] }), ctx)
     expect(r.ok).toBe(false)
     if (!r.ok) expect(codes(r)).toContain('inherited_range')
+  })
+
+  it('rejects unknown keys on the primitive object itself, nested included', () => {
+    const r1 = validateScene(scene({ primitives: [textPrim({ opacity: 0.5 })] }), ctx)
+    expect(r1.ok).toBe(false)
+    if (!r1.ok) expect(r1.errors).toContainEqual(expect.objectContaining({ path: 'primitives[0].opacity', code: 'unknown_key' }))
+    const p = {
+      id: 'wrap',
+      kind: 'group',
+      from: 0,
+      to: 4,
+      props: { children: [{ id: 't', kind: 'text', opacity: 1, props: { text: 'Hi', x: 0, y: 0, size: 40, color: '#fff' } }] },
+    }
+    const r2 = validateScene(scene({ primitives: [p] }), ctx)
+    expect(r2.ok).toBe(false)
+    if (!r2.ok) expect(paths(r2)).toContain('primitives[0].props.children[0].opacity')
   })
 
   it('rejects an image src outside the Project folder and one unwired in the manifest', () => {
