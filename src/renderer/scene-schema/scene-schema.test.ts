@@ -1,17 +1,22 @@
 // #64: fail-closed Tier 1 scene schema. Pure and hermetic — no DOM, no ffmpeg, no network;
 // the manifest is data, carried here as a minimal fixture so the suite is not blocked on #63's wiring.
 import { describe, expect, it } from 'vitest'
+import type { MediaEntry } from '../../main/doctor/doctor'
 import { validateScene } from './scene-schema'
 
 const DESIGN = { w: 1080, h: 1920 }
-// Mirrors the pinned #63 contract: stills carry duration null — present, not omitted.
-const manifest = {
-  media: [
-    { file: 'shot.png', kind: 'image', duration: null },
-    { file: 'clip.mp4', kind: 'video', duration: 10 },
-    { file: 'four.mp4', kind: 'video', duration: 4 },
-    { file: 'short.mp4', kind: 'video', duration: 2 },
-  ],
+// Fixtures are real MediaEntry values — the producer's landed union — so the suite type-checks against the
+// same #63 contract the runtime caller does. validateScene reads only file/kind/duration; the remaining
+// union fields are neutral defaults. Stills: duration null, present not omitted (@whatsapp2's pin).
+const still = (file: string): MediaEntry => ({
+  file, kind: 'image', role: 'footage', referencedBy: [], duration: null, width: null, height: null, codec: null,
+})
+const clip = (file: string, duration: number | null): MediaEntry => ({
+  file, kind: 'video', role: 'footage', referencedBy: [], duration, width: null, height: null, fps: null,
+  frameRateMode: 'cfr', codec: null, pixFmt: null, color: { space: null, transfer: null, primaries: null }, dv: false, hdr: false,
+})
+const manifest: { media: MediaEntry[] } = {
+  media: [still('shot.png'), clip('clip.mp4', 10), clip('four.mp4', 4), clip('short.mp4', 2)],
 }
 const ctx = { size: DESIGN, manifest }
 
