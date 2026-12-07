@@ -85,7 +85,7 @@ describe('SnapFlow Pro — Scenes referenced Loom videos that were not in the Pr
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
-  })
+  }, 60_000) // runs inspectProject/ffprobe inside; the 5 s default flakes on a cold CI runner (@hermes ruling, 2026-12-08)
 })
 
 describe('SnapFlow Pro — Scenes loaded the old video helper instead of the right one', () => {
@@ -148,5 +148,5 @@ describe('SnapFlow Pro — the audio was never wired up', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
-  })
+  }, 60_000) // generates a real mp3 and runs inspectProject/ffprobe; the 5 s default flakes on a cold CI runner (@hermes ruling, 2026-12-08)
 })
