@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { parseProject } from './renderer/viewer/project'
+import { parseProject, type Project } from './renderer/viewer/project'
+import { inspectProject } from './main/doctor/doctor'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /**
  * SnapFlow Pro regression fixtures — one per failure diagnosed in the first DOME promo attempt.
@@ -32,6 +37,21 @@ const SNAPFLOW_PLAN = {
   ],
 }
 
+// Doctor-layer guard helpers (#63 landed): real media via ffmpeg and temp Project folders, the same
+// pattern doctor.test.ts uses, so these fixtures prove the ingest path on real containers, not stubs.
+const make = (args: string[], out: string) =>
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], { stdio: 'pipe' })
+
+const SCENE_ABSENT_VIDEO = `<!doctype html>
+<html><body><canvas id="c"></canvas>
+<script src="/dome-video.js"></script>
+<script>
+  const talker = domeVideo('speaker.mp4')
+  window.TOTAL = 3
+</script>
+</body></html>
+`
+
 describe('SnapFlow Pro — the passing plan', () => {
   it('parses unchanged: the shape every fixture below mutates', () => {
     expect(parseProject(SNAPFLOW_PLAN)).toEqual(SNAPFLOW_PLAN)
@@ -51,14 +71,20 @@ describe('SnapFlow Pro — Scenes referenced Loom videos that were not in the Pr
     )
   })
 
-  it.skip('flags an in-folder Scene whose video file is absent, before any Frame is drawn (guard pending)', () => {
-    // Planned assertion: a Project whose Scene calls domeVideo('speaker.mp4') with speaker.mp4 not
-    // in the folder FAILs with "is missing" at check time, not as a black Frame at render time.
-    // Today this surfaces only as a window.ready rejection inside skills/dome/check-scenes.mjs
-    // (browser tier — it cannot live in this hermetic file). Insertion point: an ingest/doctor
-    // pass over project.json plus Scene sources, or check-scenes.mjs's file checks extended to
-    // the files domeVideo() names. The net-new upgrade agreed for v0.1 is the assets manifest:
-    // reject at drop, before proxies and renders, instead of after.
+  it('flags an in-folder Scene whose video file is absent at drop, before any Frame is drawn', async () => {
+    // #63's doctor makes this catchable at ingest: inspectProject scans Scene sources for domeVideo()
+    // targets and reports files not on disk in `missing`, so the symptom is rejected at drop instead
+    // of shipping as a black Frame at render time.
+    const root = mkdtempSync(join(tmpdir(), 'dome-snapflow-missing-'))
+    try {
+      writeFileSync(join(root, 'scene-1.html'), SCENE_ABSENT_VIDEO)
+      const proj: Project = { name: 'SnapFlow Pro', size: { w: 1080, h: 1920 }, fps: 30, scenes: ['scene-1.html'], audio: [] }
+      writeFileSync(join(root, 'project.json'), JSON.stringify(proj))
+      const m = await inspectProject(proj, root)
+      expect(m.missing).toContainEqual({ file: 'speaker.mp4', referencedBy: ['scene:scene-1.html:domeVideo'] })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
@@ -106,11 +132,21 @@ describe('SnapFlow Pro — the audio was never wired up', () => {
     expect(() => parseProject({ ...SNAPFLOW_PLAN, audio: [{ file: 'vo/snapflow-vo.mp3', volume: 1 }] })).toThrow(/audio\[0\]\.start/)
   })
 
-  it.skip('cross-checks voiceover files present in the folder against the audio list (guard pending)', () => {
-    // Planned assertion: a Project holding vo*.mp3/wav files with an empty audio list, or a list
-    // that covers none of them, is flagged at ingest ("voiceover present but not wired"). Nothing
-    // detects wiring gaps today — parseProject only validates entries that are listed, and a
-    // missing listed file stops Export elsewhere. Needs the asset-manifest layer; until then this
-    // symptom ships silent, which is exactly how the original promo ended up with no audio.
+  it('flags voiceover files present in the folder but absent from the audio list', async () => {
+    // #63's manifest layer makes this catchable: a vo-named audio file is classified role:'voiceover'
+    // by name, and referencedBy stays empty when the audio list never wires it — the "voiceover
+    // present but not wired" signal, detected at ingest instead of shipping silent.
+    const root = mkdtempSync(join(tmpdir(), 'dome-snapflow-unwired-'))
+    try {
+      mkdirSync(join(root, 'vo'))
+      make(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame', '-q:a', '4'], join(root, 'vo', 'snapflow-vo.mp3'))
+      const proj: Project = { name: 'SnapFlow Pro', size: { w: 1080, h: 1920 }, fps: 30, scenes: [], audio: [] }
+      writeFileSync(join(root, 'project.json'), JSON.stringify(proj))
+      const m = await inspectProject(proj, root)
+      const vo = m.media.find((e) => e.file === 'vo/snapflow-vo.mp3')
+      expect(vo).toMatchObject({ role: 'voiceover', referencedBy: [] })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
