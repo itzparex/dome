@@ -27,6 +27,11 @@ support it, and names WebM with VP9 as that case. MP4 is a container without an 
 track, so an alpha intermediate has to be composited before the final H.264 encode —
 which the hybrid architecture already does, with ffmpeg as the compositor.
 
+The existing mediabunny path is a different mechanism, and does not need any of this:
+`export-video.ts` hands a `VideoFrame` straight to a `VideoSampleSource`, which reads
+the canvas format itself — no `copyTo`, no pix_fmt. The pipe is new code with its own
+format contract.
+
 The hybrid path itself is measured, not assumed: `spike/step0/spike-hybrid.mjs`
 (`3cb7591`) produces 300 frames at exactly 10.000000 s with ffmpeg owning the base,
 Chromium emitting only transparent RGBA frames, and one `overlay` filtergraph.
@@ -36,9 +41,11 @@ Chromium emitting only transparent RGBA frames, and one `overlay` filtergraph.
 
 1. The overlay layer is rendered in-page and captured as RGBA frames via
    `VideoFrame` + `copyTo` (BGRA). No CDP screenshots in the production path.
-2. Frames reach ffmpeg as a raw pipe (`-f rawvideo -pix_fmt bgra`). The pix_fmt is
-   **bgra, not rgba** — Chromium's `copyTo` layout swaps R and B, and getting this
-   wrong inverts every coloured overlay.
+2. Frames reach ffmpeg as a raw pipe (`-f rawvideo -pix_fmt <fmt>`). The layout is
+   **not a constant**: `VideoFrame.format` reports BGRA on macOS/Windows but
+   frequently RGBA on Linux and software renderers, and `copyTo` follows it.
+   Read `frame.format`, map BGRA→`bgra` and RGBA→`rgba`, and fail loud on
+   anything else. A hard-coded `bgra` silently swaps R and B on Linux CI.
 3. ffmpeg composites base and overlays in one filtergraph, same as the spike:
    scale/pad the base, `overlay` the RGBA layer, then encode once. The preview proxy
    runs the identical graph at 540p, so preview and export can't drift.
@@ -67,8 +74,10 @@ Considered and rejected:
 - Waveform sync (exit criterion 4) stays **unverified**: the spike VO is
   `anullsrc` silence (volumedetect ~-91 dB), so audio plumbing is proven and audio
   sync is not. Must not be cited as ready.
-- The pix_fmt contract (bgra) is now a correctness requirement, not an implementation
-  detail. It belongs in the code next to the pipe and in the ADR's test list.
+- The format mapping (`frame.format` → `-pix_fmt`) is now a correctness requirement,
+  not an implementation detail, and it must be exercised on a non-macOS CI runner:
+  the pixel check only catches the swap if the build actually produces RGBA. It belongs
+  in the code next to the pipe, not in a comment.
 
 ## Open
 
