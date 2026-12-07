@@ -51,3 +51,5 @@ Matt Pocock's loop (plugin `mattpocock-skills`, user-wide):
 
 In `docs/agents/`: `issue-tracker.md` (GitHub Issues via `gh`), `triage-labels.md` (the five defaults), `domain.md`
 (single-context).
+`lanes.md` (standing file scopes, who commits, the integration gate) — read it before editing anything
+when more than one builder is involved.
