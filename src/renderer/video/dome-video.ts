@@ -1,12 +1,12 @@
 import { ALL_FORMATS, BlobSource, Input, VideoSampleSink, type VideoSample } from 'mediabunny'
 
-/** What kcVideo(src) gives a Scene (ADR 0007). */
+/** What domeVideo(src) gives a Scene (ADR 0007). */
 export type Video = {
   ready: Promise<void>
   duration: number
   width: number
   height: number
-  /** A canvas holding the Video file's picture at t seconds, upright. KapeCut redraws it on the next frameAt. */
+  /** A canvas holding the Video file's picture at t seconds, upright. DOME redraws it on the next frameAt. */
   frameAt(t: number): Promise<HTMLCanvasElement>
   close(): void
 }
@@ -38,7 +38,7 @@ export function openVideo(url: string): Video {
 
   async function draw(t: number) {
     await video.ready
-    if (closed) throw new Error('kcVideo: the video was closed')
+    if (closed) throw new Error('domeVideo: the video was closed')
     const at = Math.max(0, t) + NUDGE
     try {
       if (!cur || at < from || (next && at > next.timestamp + JUMP)) {
@@ -57,7 +57,7 @@ export function openVideo(url: string): Video {
       stop() // a failed decode leaves no closed picture behind for the next call
       throw e
     }
-    if (!cur) throw new Error(`kcVideo: ${url} has no picture at ${t}s`)
+    if (!cur) throw new Error(`domeVideo: ${url} has no picture at ${t}s`)
     cur.drawWithFit(pic.getContext('2d')!, { fit: 'fill' }) // applies the file's rotation, as width and height do
     return pic
   }
@@ -92,14 +92,14 @@ export function openVideo(url: string): Video {
   async function load() {
     const { protocol, host, pathname } = new URL(url)
     // The fetch goes through serve(), whose fileUnder keeps it in the Project folder; this keeps it a Project file.
-    if (protocol !== 'kapecut:' || host !== 'app' || !pathname.startsWith('/project/'))
-      throw new Error(`kcVideo: ${url} is not a file in the Project folder`)
+    if (protocol !== 'dome:' || host !== 'app' || !pathname.startsWith('/project/'))
+      throw new Error(`domeVideo: ${url} is not a file in the Project folder`)
     const res = await fetch(url, { cache: 'no-store' })
-    if (!res.ok) throw new Error(`kcVideo: ${pathname} answered ${res.status}`)
+    if (!res.ok) throw new Error(`domeVideo: ${pathname} answered ${res.status}`)
     input = new Input({ source: new BlobSource(await res.blob()), formats: ALL_FORMATS })
     const track = await input.getPrimaryVideoTrack()
-    if (!track) throw new Error(`kcVideo: ${pathname} has no video track`)
-    if (!(await track.canDecode())) throw new Error(`kcVideo: cannot decode ${pathname} (${track.codec})`)
+    if (!track) throw new Error(`domeVideo: ${pathname} has no video track`)
+    if (!(await track.canDecode())) throw new Error(`domeVideo: cannot decode ${pathname} (${track.codec})`)
     sink = new VideoSampleSink(track)
     const [width, height] = [await track.getDisplayWidth(), await track.getDisplayHeight()]
     Object.assign(pic, { width, height })

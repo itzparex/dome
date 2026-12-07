@@ -1,4 +1,6 @@
-import { kapecut } from '../bridge'
+import type { HandoffTarget } from '../../main/handoff'
+import { wireHandoffMenu } from '../agent/handoff-ui'
+import { dome } from '../bridge'
 import { $, errorText, HOLD } from '../dom'
 import { icon } from '../icons'
 import type { Size } from '../viewer/project'
@@ -35,6 +37,8 @@ type Options = {
   changed(): void
   /** Copies the fix prompt for these open Notes, by number. True once it is on the clipboard. */
   copyPrompt(open: number[]): Promise<boolean>
+  /** Hands off the fix prompt for these open Notes directly to the chosen AI agent (Claude, Gemini, Codex, etc.). */
+  handoffPrompt(target: HandoffTarget, open: number[]): Promise<boolean>
 }
 
 const PAUSED = 'Notes wait for the Export'
@@ -84,6 +88,7 @@ export function wireNotes(o: Options) {
   const emptyHtml = empty.innerHTML
   const hideBtn = $('hide-done')
   const copyBtn = $('copy-prompt') as HTMLButtonElement
+  const notesHandoff = $('notes-handoff') as HTMLDetailsElement
   const openNotes = () => file.notes.filter((n) => !n.done).map((n) => n.n)
 
   const say = (s: string) => (status.textContent = s)
@@ -284,14 +289,14 @@ export function wireNotes(o: Options) {
         // Numbered past Claude's next too, so a new Note never takes a number Claude's file already handed out.
         const mine = await change({ ...file, next: Math.max(file.next, parseNotes(await readNotes()).next) })
         const [n, png] = mine.image ?? []
-        if (n && png) await kapecut.notes.image(n, png) // the picture lands before notes.json points at it
+        if (n && png) await dome.notes.image(n, png) // the picture lands before notes.json points at it
         // Read again after the slow part (the picture), right before writing.
         // shortcut: a Claude write landing between this read and main's rename is overwritten (ADR 0003); add a
         // compare-and-swap in main if a lost done ever shows up. A locked file (readNotes asks again) is often Claude
         // mid-write, so that window is likeliest right then.
         const merged = mergeNotes(file, mine.next, await readNotes())
-        await kapecut.notes.write(JSON.stringify(merged, null, 2) + '\n')
-        if (n && png === null) await kapecut.notes.image(n, null)
+        await dome.notes.write(JSON.stringify(merged, null, 2) + '\n')
+        if (n && png === null) await dome.notes.image(n, null)
         file = merged
         ok = true
         fresh = mine.enters
@@ -461,6 +466,8 @@ export function wireNotes(o: Options) {
   const copyLabel = () => {
     const open = readable ? openNotes().length : 0 // an unreadable notes.json has no count to trust
     copyBtn.disabled = !readable || !open
+    notesHandoff.dataset.disabled = String(copyBtn.disabled)
+    if (copyBtn.disabled) notesHandoff.open = false
     const shows = copied?.of === openNotes().join() && !copyBtn.disabled // the open Notes changed or none are left: the count wins
     copyBtn.classList.toggle('copied', shows)
     copyBtn.querySelector('span')!.textContent = shows ? 'Copied' : `Copy Prompt${open ? ` · ${open} open` : ''}`
@@ -468,6 +475,13 @@ export function wireNotes(o: Options) {
 
   hideBtn.addEventListener('click', () => ((hideDone = !hideDone), renderList()))
   $('notes-foot').hidden = false
+  wireHandoffMenu(notesHandoff, (target) =>
+    writing.then(async () => {
+      const open = openNotes()
+      if (!open.length) return
+      await o.handoffPrompt(target, open)
+    }),
+  )
   // Queued behind any save, so a Done or Delete clicked just before is in the list it copies.
   copyBtn.addEventListener('click', () =>
     void writing.then(async () => {
@@ -521,7 +535,7 @@ export function wireNotes(o: Options) {
         if (gone.some((n) => n.n === editing)) closePop()
         return { next: { ...f, notes: f.notes.filter((n) => !gone.includes(n)) } }
       }).then(async (ok) => {
-        for (const n of ok ? gone.filter((n) => n.image) : []) await kapecut.notes.image(n.n, null).catch((e) => say(`Could not delete notes/note-${n.n}.png: ${errorText(e)}`))
+        for (const n of ok ? gone.filter((n) => n.image) : []) await dome.notes.image(n.n, null).catch((e) => say(`Could not delete notes/note-${n.n}.png: ${errorText(e)}`))
       })
     },
     /** A drag on the Timeline picks a span instead of only seeking. */

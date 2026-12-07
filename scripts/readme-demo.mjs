@@ -9,7 +9,7 @@ if (!dir) throw new Error('Usage: node scripts/readme-demo.mjs <outDir>')
 const BRIEF = '# Lumen launch\n\n8 s vertical ad for a desk lamp launch. A real product reveal in 3D: dark room, warm light, bold type.\n'
 mkdirSync(dir, { recursive: true })
 
-// three.js as a classic script (skills/kapecut/SKILL.md), so TOTAL and renderAt exist at page load.
+// three.js as a classic script (skills/dome/SKILL.md), so TOTAL and renderAt exist at page load.
 const three = readFileSync('node_modules/three/build/three.cjs', 'utf8')
 writeFileSync(join(dir, 'three.js'), `(function(){var exports={};\n${three}\n;window.THREE=exports})()\n`)
 
@@ -378,6 +378,6 @@ writeFileSync(join(dir, 'notes.json'), JSON.stringify({ version: 1, next: 4, not
   note(2, 'The beam sweeps too fast, slow it down', 'product.html', 0.5, 3.1, false, { x: 330, y: 1250 }),
   note(3, 'Hold the price tag half a second longer', 'cta.html', 1.2, 6.8, false, { x: 540, y: 1530 }),
 ] }, null, 2))
-mkdirSync(join(dir, '.kapecut'), { recursive: true })
-writeFileSync(join(dir, '.kapecut', 'agent.json'), JSON.stringify({ version: 1, connected: new Date().toISOString() }))
+mkdirSync(join(dir, '.dome'), { recursive: true })
+writeFileSync(join(dir, '.dome', 'agent.json'), JSON.stringify({ version: 1, connected: new Date().toISOString() }))
 console.log(dir)

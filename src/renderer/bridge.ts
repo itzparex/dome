@@ -1,3 +1,4 @@
+import type { HandoffResult, HandoffTarget } from '../main/handoff'
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
@@ -28,6 +29,10 @@ export type Bridge = {
   }
   /** The system clipboard (Electron's, so it works without page focus). */
   clipboard: { write(text: string): Promise<void> }
+  /** Hands off a prompt to a chosen AI agent CLI (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent) or clipboard. */
+  agent: {
+    handoff(target: HandoffTarget, prompt: string): Promise<HandoffResult>
+  }
   window: {
     minimize(): Promise<void>
     toggleMaximize(): Promise<void>
@@ -53,6 +58,7 @@ export type Bridge = {
     get(): Promise<Settings>
     setIdleMinutes(n: number): Promise<number>
     setTheme(t: Theme): Promise<Theme>
+    setHandoffAgent(target: HandoffTarget): Promise<HandoffTarget>
     /** Keeps the Guide seen, so it never opens by itself again (#27). */
     markGuideSeen(): Promise<boolean>
   }
@@ -87,10 +93,10 @@ export type Bridge = {
 
 declare global {
   interface Window {
-    kapecut: { take(): Bridge }
+    dome: { take(): Bridge }
   }
 }
 
 // Taken as the page's first module runs, before any Scene frame exists. Scenes share this origin and can read
-// parent.kapecut, but take() answers only once, so the bridge stays with the app.
-export const kapecut = window.kapecut.take()
+// parent.dome, but take() answers only once, so the bridge stays with the app.
+export const dome = window.dome.take()

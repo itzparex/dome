@@ -35,7 +35,7 @@ const build = (dir: string) => {
 }
 
 test("the app's own writes never reach the page as activity; the handshake turns the pill active, deleting it disconnects", async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = join(root, 'Built')
     mkdirSync(dir)
@@ -94,14 +94,14 @@ test("the app's own writes never reach the page as activity; the handshake turns
     await app.evaluate(({ clipboard }) => clipboard.writeText(''))
     await connect.click() // the same copy as before
     await expect(page.locator('#toast')).toBeVisible()
-    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain(`Project folder (open in KapeCut now): ${dir}\n`)
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain(`Project folder (open in DOME now): ${dir}\n`)
 
     rmSync(join(dir, HANDSHAKE))
     await expect(pill).toHaveText('Agent not connected')
     await expect(page.getByRole('button', { name: 'Connect your agent' })).toBeVisible()
     handshake(dir)
     await expect(pill).toHaveText('Agent active')
-    renameSync(join(dir, '.kapecut'), join(dir, '.gone')) // the folder goes (Explorer's delete is a move): one event, '.kapecut'
+    renameSync(join(dir, '.dome'), join(dir, '.gone')) // the folder goes (Explorer's delete is a move): one event, '.dome'
     await expect(pill).toHaveText('Agent not connected')
     await app.close()
   } finally {
@@ -110,7 +110,7 @@ test("the app's own writes never reach the page as activity; the handshake turns
 })
 
 test('a Project connected before agent.json (claude.json) opens connected: starts idle, stays active through its own reload, and starts idle when opened again', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = join(root, 'Lumen')
     mkdirSync(dir)
@@ -141,7 +141,7 @@ test('a Project connected before agent.json (claude.json) opens connected: start
 })
 
 test('the pill cross-fades between not connected, active and idle, and its dot and label never move', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = join(root, 'Built')
     mkdirSync(dir)

@@ -14,20 +14,20 @@ const PICTURES = 150 // 5 s at 30 fps, a keyframe every 30, so a jump restarts m
 
 // A Project in a temp folder whose one Scene of `total` seconds draws video.mp4 full canvas.
 function videoProject(total: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const colour = (c: number) => `if(eq(mod(N\\,3)\\,${c})\\,255\\,0)`
   ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=64x64:r=30:d=${PICTURES / 30}`, '-vf', `format=rgb24,geq=r='${colour(0)}':g='${colour(1)}':b='${colour(2)}'`,
     '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', join(dir, 'video.mp4')])
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 320, h: 240 }, fps: 30, scenes: ['one.html'] }))
   writeFileSync(
     join(dir, 'one.html'),
-    `<canvas id="c"></canvas><script src="/kc-video.js"></script><script>
+    `<canvas id="c"></canvas><script src="/dome-video.js"></script><script>
       const k = Number(new URLSearchParams(location.search).get('scale') ?? 1)
       const c = document.getElementById('c')
       c.width = 2 * Math.round((320 * k) / 2)
       c.height = 2 * Math.round((240 * k) / 2)
       const g = c.getContext('2d')
-      const video = (window.video = kcVideo('video.mp4'))
+      const video = (window.video = domeVideo('video.mp4'))
       window.TOTAL = ${total}
       window.ready = video.ready
       window.renderAt = async (t) => g.drawImage(await video.frameAt(t), 0, 0, c.width, c.height)
@@ -39,9 +39,9 @@ function videoProject(total: number) {
 const seek = (page: Page, f: number) =>
   page.locator('#scrub').evaluate((el: HTMLInputElement, t) => ((el.value = String(t)), el.dispatchEvent(new Event('input'))), f / 30)
 
-test('a Scene drawing a Video file through kc-video.js exports its picture at every Frame, then holds the last', async () => {
+test('a Scene drawing a Video file through dome-video.js exports its picture at every Frame, then holds the last', async () => {
   const dir = videoProject(5.5) // its last 15 Frames run past the video's end
-  const out = join(mkdtempSync(join(tmpdir(), 'kapecut-e2e-out-')), 'out.mp4')
+  const out = join(mkdtempSync(join(tmpdir(), 'dome-e2e-out-')), 'out.mp4')
   try {
     const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
     await page.locator('#export').click()

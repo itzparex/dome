@@ -10,19 +10,20 @@ import { DEFAULT_RESOLUTION, exportResolutions, type ExportResolution } from './
 import { wireNotes } from './notes/notes-ui'
 import { AUDIO_FILE_TYPE, wireFiles } from './files/files-ui'
 import { fileKind } from './files/kind'
-import { kapecut } from './bridge'
+import { dome } from './bridge'
 import { $, errorText, lockConfirm, toast } from './dom'
 import { connectPrompt, fixPrompt, sceneFixPrompt } from './agent/connect-prompt'
+import { getHandoffAgent, handoffPrompt, onHandoffChange, targetLabel, wireHandoffMenu } from './agent/handoff-ui'
 import { wireAgentStatus } from './agent/status-ui'
 import { showSettingsRecent, wireSettings } from './settings/settings-ui'
 import { wireGuide } from './guide/guide-ui'
 import { fillIcons, icon } from './icons'
 import { wireSetup } from './setup/setup-ui'
 import { ffmpegDetail } from './setup/setup'
-import { openVideo } from './video/kc-video'
+import { openVideo } from './video/dome-video'
 
 fillIcons()
-Object.assign(window, { kapecutVideo: openVideo }) // what a Scene's /kc-video.js calls (ADR 0007)
+Object.assign(window, { domeOpenVideo: openVideo }) // what a Scene's /dome-video.js calls (ADR 0007)
 const stage = $('stage')
 const view = $('view')
 const sceneList = $('scene-list')
@@ -47,13 +48,20 @@ function showError(message: string, label: string, fix?: string) {
     error.dataset.label = error.querySelector('.eyebrow')!.textContent = label
   }
   error.querySelector('p')!.textContent = message
-  let copy = error.querySelector<HTMLButtonElement>('.fix')
-  if (!fix) return copy?.remove()
-  if (!copy) {
-    copy = Object.assign(document.createElement('button'), { className: 'primary fix', innerHTML: icon('copy') + 'Copy fix prompt' })
-    error.append(copy)
+  let actions = error.querySelector<HTMLElement>('.actions')
+  if (!fix) return actions?.remove()
+  if (!actions) {
+    actions = Object.assign(document.createElement('div'), { className: 'actions' })
+    const copy = Object.assign(document.createElement('button'), { className: 'primary fix', innerHTML: icon('copy') + 'Copy fix prompt' })
+    const send = Object.assign(document.createElement('button'), { className: 'handoff', innerHTML: icon('send') + '<span></span>' })
+    actions.append(copy, send)
+    error.append(actions)
   }
+  const copy = actions.querySelector<HTMLButtonElement>('.fix')!
+  const send = actions.querySelector<HTMLButtonElement>('.handoff')!
+  send.querySelector('span')!.textContent = `Send to ${targetLabel(getHandoffAgent())}`
   copy.onclick = () => copyPrompt(fix)
+  send.onclick = () => void handoffTaskPrompt(getHandoffAgent(), fix)
 }
 
 // Fit the Scene's Design size into the viewer without changing its aspect ratio.
@@ -70,10 +78,10 @@ function fit(size: Size, frame: HTMLIFrameElement) {
 
 
 // The frameless window's own buttons (the header is the title bar).
-$('win-min').onclick = () => void kapecut.window.minimize()
-$('win-max').onclick = () => void kapecut.window.toggleMaximize()
-$('win-close').onclick = () => void kapecut.window.close()
-kapecut.window.onMaximized((maximized) => {
+$('win-min').onclick = () => void dome.window.minimize()
+$('win-max').onclick = () => void dome.window.toggleMaximize()
+$('win-close').onclick = () => void dome.window.close()
+dome.window.onMaximized((maximized) => {
   const label = maximized ? 'Restore' : 'Maximise'
   $('win-max').classList.toggle('restore', maximized)
   $('win-max').setAttribute('aria-label', label)
@@ -110,7 +118,7 @@ async function readProject(current: string | null) {
 }
 
 function showName(name: string, detail = '') {
-  document.title = `${name} - KapeCut`
+  document.title = `${name} - DOME`
   $('project').replaceChildren(name, Object.assign(document.createElement('span'), { textContent: detail })) // the detail dimmed
 }
 
@@ -281,6 +289,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     seek: (t) => (tr.pause(), tr.seek(t)),
     changed: tl.layoutNotes,
     copyPrompt: (open) => copyPrompt(fixPrompt({ project: dir, ...paths, open })),
+    handoffPrompt: (target, open) => handoffTaskPrompt(target, fixPrompt({ project: dir, ...paths, open })),
   })
   tl.showNotes(notes)
   const mute = $('mute')
@@ -332,7 +341,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     audioEdits++
     audioWrites++
     try {
-      if (await kapecut.project.setAudio(list)) queueSave('project.json') // changed on disk meanwhile: take it whole
+      if (await dome.project.setAudio(list)) queueSave('project.json') // changed on disk meanwhile: take it whole
     } catch (e) {
       files.say(errorText(e))
       queueSave('project.json') // the list on disk comes back
@@ -419,7 +428,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     let order: string[]
     lockConfirm(confirmDelete, true) // so its answer lands in it, for the Scene it names
     try {
-      order = await kapecut.project.deleteScene(d.index, d.file)
+      order = await dome.project.deleteScene(d.index, d.file)
     } catch (e) {
       deleteStatus.textContent = errorText(e) // still open: Delete can be tried again
       queueSave('project.json') // the list as main left it, whatever went wrong
@@ -478,7 +487,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     if (!saved.size) queue = queue.catch(() => {}).then(applySaves).catch((e) => showError(errorText(e), 'Project error'))
     saved.add(file)
   }
-  kapecut.onFileSaved((file, own) => {
+  dome.onFileSaved((file, own) => {
     // Notes never change a Scene. Main sends notes.json only when someone else (Claude) wrote it.
     if (file === 'notes.json') return void notes.reload()
     if (/^notes(\.json\.|\/note-\d+\.png)/.test(file)) return // the Notes' pictures, and temp files of a notes.json write
@@ -493,7 +502,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
   exportButton.onclick = () => {
     if (exporting) {
       exporting.abort()
-      kapecut.export.abort().catch(() => {}) // also stops ffmpeg if the remux has started; the export's own catch reports
+      dome.export.abort().catch(() => {}) // also stops ffmpeg if the remux has started; the export's own catch reports
       return
     }
     exportButton.disabled = true
@@ -555,7 +564,7 @@ const COPY_FAILED = 'Could not copy the prompt: '
 // Connect and the fix prompt: a failed copy says why in the header's message line, beside the other "could not"
 // messages, and the next good copy clears it (only it, never an Export message).
 const copyPrompt = (text: string) =>
-  kapecut.clipboard.write(text).then(
+  dome.clipboard.write(text).then(
     () => {
       toast('Prompt copied')
       if (exportStatus.textContent?.startsWith(COPY_FAILED)) exportStatus.textContent = ''
@@ -563,6 +572,8 @@ const copyPrompt = (text: string) =>
     },
     (e) => ((exportStatus.textContent = COPY_FAILED + errorText(e)), false),
   )
+const handoffTaskPrompt = (target: Parameters<typeof handoffPrompt>[0], text: string) =>
+  handoffPrompt(target, text, (msg) => (exportStatus.textContent = msg))
 let exporting: AbortController | null = null
 // Export clicked but still waiting in the reload queue (a Scene reload ahead of it): a Project switch is refused already.
 let exportQueued = false
@@ -579,7 +590,7 @@ let viewerPaused = false
 function pauseViewer(on: boolean) {
   viewerPaused = on
   // Full speed even when hidden or minimised, from the click: the queued Scene reloads and the reopen run in it too (#51).
-  kapecut.export.setRunning(on).catch((e) => console.warn('[kapecut] Could not set the window\'s full speed for the Export:', e)) // main's begin refuses it then
+  dome.export.setRunning(on).catch((e) => console.warn('[dome] Could not set the window\'s full speed for the Export:', e)) // main's begin refuses it then
   for (const id of ['play', 'back', 'fwd', 'note', 'pen']) ($(id) as HTMLButtonElement).disabled = on
   for (const b of sceneList.querySelectorAll<HTMLButtonElement>('.del')) setTrash(b, sceneList.children.length)
 }
@@ -634,7 +645,7 @@ async function exportProject(project: Project & { name: string }, list: { file: 
       }
       // Checked before the save dialog, so the user never picks a file for nothing. The lengths are the pages' own.
       if (!pages.scenes.some((s) => frameCount(s.total, project.fps) > 0)) throw new Error('The video has no length. Set window.TOTAL in a Scene, save, then Export')
-      path = await kapecut.export.begin(project.name.replace(/[\\/:*?"<>|]/g, '-') + '.mp4', project.audio) // a name Windows accepts
+      path = await dome.export.begin(project.name.replace(/[\\/:*?"<>|]/g, '-') + '.mp4', project.audio) // a name Windows accepts
     }
   } catch (e) {
     exportStatus.textContent = ctl.signal.aborted ? 'Export cancelled' : `Export failed: ${errorText(e)}`
@@ -655,17 +666,17 @@ async function exportProject(project: Project & { name: string }, list: { file: 
     await exportVideo({
       scenes: pages.scenes,
       fps: project.fps,
-      sink: kapecut.export,
+      sink: dome.export,
       signal: ctl.signal,
       onProgress: (done) => showProgress(encoding && Object.assign(encoding, { done })),
     })
     encoding = null
     ctl.signal.throwIfAborted()
     exportStatus.textContent = 'Finishing MP4'
-    await kapecut.export.finish()
+    await dome.export.finish()
     exportStatus.textContent = EXPORTED + path
   } catch (e) {
-    await kapecut.export.abort().catch(() => {}) // the status below matters more than a leftover temp file
+    await dome.export.abort().catch(() => {}) // the status below matters more than a leftover temp file
     exportStatus.textContent = ctl.signal.aborted ? 'Export cancelled' : `Export failed: ${e instanceof Error ? e.message : e}`
   } finally {
     encoding = null
@@ -679,9 +690,9 @@ async function exportProject(project: Project & { name: string }, list: { file: 
 /** Says why an Export cannot start, or returns true. */
 async function preflight(project: Project, resolution: ExportResolution) {
   const say = (text: string) => ((exportStatus.textContent = text), false)
-  const media = await kapecut.media()
-  if (!media.ffmpeg || !media.ffprobe) return say(`${ffmpegDetail(media)}. Install it, then restart KapeCut`)
-  await kapecut.export.check(project.audio)
+  const media = await dome.media()
+  if (!media.ffmpeg || !media.ffprobe) return say(`${ffmpegDetail(media)}. Install it, then restart DOME`)
+  await dome.export.check(project.audio)
   if (!(await canEncodeVideo(resolution.w, resolution.h, project.fps))) return say(`This machine cannot encode H.264 at ${resolution.w}x${resolution.h} ${project.fps} fps`)
   return true
 }
@@ -1194,7 +1205,7 @@ function showSetUp(dir: string) {
   for (const id of ['note', 'pen']) ($(id) as HTMLButtonElement).disabled = true
   $('files-empty').textContent = 'Empty folder. Copy pictures, PDFs, audio or fonts into it (or drop them on this window). They show here as they land.'
   const files = wireFiles({ dir, scenes: () => [], audio: () => [], place: () => files.say($('tl-waiting').textContent ?? '') })
-  kapecut.onFileSaved((file) => reopenOn(file) || PROJECT_TMP.test(file) || void files.refresh())
+  dome.onFileSaved((file) => reopenOn(file) || PROJECT_TMP.test(file) || void files.refresh())
   // A project.json written while the page read the folder sent its event before anyone listened: look once more.
   void fetch('/project/project.json', { method: 'HEAD', cache: 'no-store' }).then((r) => r.status !== 404 && location.reload())
 }
@@ -1206,7 +1217,7 @@ async function switchProject(open: () => Promise<string | undefined>) {
   const problem = await open().catch(errorText)
   if (problem) exportStatus.textContent = problem
 }
-const chooseProject = () => switchProject(kapecut.project.choose)
+const chooseProject = () => switchProject(dome.project.choose)
 $('open-folder').addEventListener('click', chooseProject)
 window.addEventListener('dragover', (e) => e.preventDefault()) // without it a drop navigates the window to the file
 // A drop anywhere: one folder opens as a Project, files are copied into the open one (the Files panel says what happened).
@@ -1216,7 +1227,7 @@ window.addEventListener('drop', async (e) => {
   if (!files.length) return
   if (!checked) return void ($('setup-status').textContent = 'Install what is missing first, then drop it again')
   ;($('projects') as HTMLDetailsElement).open = false
-  const message = await kapecut.project.drop(files, !exporting && !exportQueued).catch(errorText)
+  const message = await dome.project.drop(files, !exporting && !exportQueued).catch(errorText)
   if (message) ($('files').hidden ? exportStatus : $('files-status')).textContent = message
 })
 
@@ -1225,7 +1236,7 @@ const recentButtons = (recent: string[]) =>
   recent.map((dir) => {
     const item = Object.assign(document.createElement('button'), { innerHTML: icon('history'), title: dir })
     item.append(folderName(dir))
-    item.addEventListener('click', () => switchProject(() => kapecut.project.openRecent(dir)))
+    item.addEventListener('click', () => switchProject(() => dome.project.openRecent(dir)))
     return item
   })
 // The Projects menu's rows: each with an X (#18) that asks before taking the Project off the list.
@@ -1260,7 +1271,7 @@ cancelRemove.addEventListener('click', () => confirmRemove.close())
 okRemove.addEventListener('click', async () => {
   lockConfirm(confirmRemove, true)
   try {
-    showRecentLists(await kapecut.project.removeRecent(removing))
+    showRecentLists(await dome.project.removeRecent(removing))
     confirmRemove.close()
     ;($('recent').querySelector('button') ?? $('open-folder')).focus() // its X is gone with its row
   } catch (e) {
@@ -1275,29 +1286,33 @@ const ready = wireSetup().then(() => {
   checked = true
   ;($('open-folder') as HTMLButtonElement).disabled = false
 })
-const state = ready.then(() => kapecut.project.state())
+const state = ready.then(() => dome.project.state())
 // Settings works even when the Project state cannot be read: the encoder status matters most then.
-const settingsNow = ready.then(() => kapecut.settings.get())
+const settingsNow = ready.then(() => dome.settings.get())
 void Promise.all([state.catch(() => ({ recent: [] })), settingsNow]).then(([{ recent }, settings]) =>
   wireSettings(recentButtons(recentNow ?? recent), settings),
-).catch((e) => console.error('[kapecut] Settings could not start:', e)) // it stays disabled; the console says why
+).catch((e) => console.error('[dome] Settings could not start:', e)) // it stays disabled; the console says why
 // The Guide (#27) on its own, so a Settings failure never keeps it shut.
-void settingsNow.then((s) => wireGuide(s.guideSeen)).catch((e) => console.error('[kapecut] Guide could not start:', e))
+void settingsNow.then((s) => wireGuide(s.guideSeen)).catch((e) => console.error('[dome] Guide could not start:', e))
 state
   .then(async ({ current, recent, session, skill, opened }) => {
     $('recent').replaceChildren(...recentRows(recent))
     const project = await readProject(current).catch((e) => {
       showError(errorText(e), 'Project error')
-      kapecut.onFileSaved(reopenOn)
+      dome.onFileSaved(reopenOn)
       // A fix saved while the page read it sent its event before anyone listened: read once more, reopen if it changed.
       void readProject(current).then(() => location.reload(), () => {})
     })
     if (current) {
-      void wireAgentStatus(opened) // shows Connect once it knows which face it has
+      void wireAgentStatus(opened) // shows Connect and Hand off once it knows which face Connect has
       projectState = project === SET_UP ? 'set-up' : project ? 'ready' : 'error'
-      $('connect').addEventListener('click', () =>
-        copyPrompt(connectPrompt({ project: current, session, skill, state: projectState })),
-      )
+      const buildConnect = () => connectPrompt({ project: current, session, skill, state: projectState })
+      $('connect').addEventListener('click', () => copyPrompt(buildConnect()))
+      wireHandoffMenu($('handoff-menu') as HTMLDetailsElement, (target) => handoffTaskPrompt(target, buildConnect()))
+      onHandoffChange(() => {
+        const send = stage.querySelector<HTMLButtonElement>('.error .handoff span')
+        if (send) send.textContent = `Send to ${targetLabel(getHandoffAgent())}`
+      })
     }
     if (project === SET_UP) return showSetUp(current!)
     if (project) return openProject(current!, project, { session, skill }).catch((e) => showError(errorText(e), 'Project error'))

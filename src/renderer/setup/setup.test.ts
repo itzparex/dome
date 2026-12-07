@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { AGENTS, allPass, type Checks } from '../../main/setup-checks'
-import { AGENT_NAMES, BREW, installCommand, osOf, passes, setupPrompt, setupRows } from './setup'
+import { AGENT_INSTALL, AGENT_NAMES, BREW, installCommand, osOf, passes, setupPrompt, setupRows } from './setup'
 
 const ALL: Checks = { ffmpeg: true, ffmpegVersion: '7.1', ffprobe: true, agent: 'claude', skill: 'current', browser: true, brew: true }
 const row = (c: Partial<Checks>, id: string, os = osOf('Win32')) => setupRows({ ...ALL, ...c }, os).find((r) => r.id === id)!
@@ -56,12 +56,12 @@ test("main's gate and the rows agree on every single failure", () => {
 
 test('the setup prompt names each missing tool with its command for this OS, and asks for a Re-check after', () => {
   const missing = { ffmpeg: false, ffmpegVersion: null, browser: false }
-  expect(setupPrompt(setupRows({ ...ALL, ...missing }, 'win'), 'win')).toBe(`KapeCut needs these tools on this Windows computer. Run each install command in a terminal and check it worked:
+  expect(setupPrompt(setupRows({ ...ALL, ...missing }, 'win'), 'win')).toBe(`DOME needs these tools on this Windows computer. Run each install command in a terminal and check it worked:
 - ffmpeg 4.4+ (ffmpeg is not on PATH. Export encodes the MP4 with it): winget install Gyan.FFmpeg
 - Chrome or Edge (Not found. The Agent checks each Scene with a still from it): winget install Google.Chrome
 A tool that is there but too old: upgrade it and make sure the new one comes first on PATH.
 A command that stops for my password (sudo) or an agreement (winget): give it to me to run in my own terminal.
-When they are all installed, tell me to press Re-check in KapeCut's Setup window.`)
+When they are all installed, tell me to press Re-check in DOME's Setup window.`)
   const mac = setupPrompt(setupRows({ ...ALL, browser: false }, 'mac'), 'mac')!
   expect(mac).toContain('this macOS computer')
   expect(mac).toContain('- Chrome or Edge (Not found. The Agent checks each Scene with a still from it): brew install --cask google-chrome\n')
@@ -83,6 +83,8 @@ test("Run's command comes from the fixed table by row id, the same one the row s
     for (const r of setupRows({ ...ALL, ffmpeg: false, ffmpegVersion: null, agent: null, browser: false, brew: false }, os))
       if (r.command) expect(installCommand(r.id, os), `${os} ${r.id}`).toBe(r.command)
   expect(installCommand('brew', 'mac')).toBe(BREW)
+  expect(installCommand('agent:gemini', 'mac')).toBe(AGENT_INSTALL.gemini.mac)
+  expect(installCommand('agent:codex', 'win')).toBe(AGENT_INSTALL.codex.win)
   expect(BREW).toBe('/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"')
   for (const id of ['brew', 'skill', 'nope', '__proto__', 'toString', 'constructor', '', 'winget install Gyan.FFmpeg', 7, null, undefined, { id: 'ffmpeg' }])
     expect(installCommand(id, 'win'), String(id)).toBeNull()
@@ -101,6 +103,6 @@ test('a Mac without brew: the Homebrew row comes first, only while a brew row fa
   for (const os of ['win', 'linux'] as const) expect(setupRows({ ...ALL, ...noFfmpeg }, os).map((r) => r.id), os).not.toContain('brew')
   const prompt = setupPrompt(mac, 'mac')!
   expect(prompt).not.toContain(BREW) // its installer waits on RETURN and a password: the user's own terminal
-  expect(prompt).toContain("- ffmpeg 4.4+ (ffmpeg is not on PATH. Export encodes the MP4 with it): brew install ffmpeg\nHomebrew is not installed: I install it myself first (Run on its row in KapeCut's Setup window), then you run the brew commands.\n")
+  expect(prompt).toContain("- ffmpeg 4.4+ (ffmpeg is not on PATH. Export encodes the MP4 with it): brew install ffmpeg\nHomebrew is not installed: I install it myself first (Run on its row in DOME's Setup window), then you run the brew commands.\n")
   expect(setupPrompt(setupRows({ ...ALL, ffmpeg: false, ffmpegVersion: null }, 'mac'), 'mac')).not.toContain('Homebrew')
 })

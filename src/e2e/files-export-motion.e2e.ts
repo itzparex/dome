@@ -10,7 +10,7 @@ import { join } from 'node:path'
 
 // Three 320x240 Scenes; the middle one holds its Frame at t = 1 (load draws 0, the thumbnail 1.5) until the test lets it go.
 function project() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-motion81-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-motion81-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Motion', size: { w: 320, h: 240 }, fps: 30, scenes: ['a.html', 'b.html', 'c.html'] }))
   const scene = (gate: boolean) => `<canvas id="c"></canvas><script>
     const k = Number(new URLSearchParams(location.search).get('scale') ?? 1)
@@ -32,7 +32,7 @@ function project() {
 async function withApp(run: (page: Page, dir: string) => Promise<void>) {
   const dir = project()
   // Outside the Project folder: the Export's scratch files would otherwise arrive as saves.
-  const outDir = mkdtempSync(join(tmpdir(), 'kapecut-out-'))
+  const outDir = mkdtempSync(join(tmpdir(), 'dome-out-'))
   const out = join(outDir, 'out.mp4')
   const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
   try {
@@ -100,7 +100,7 @@ test('a reload rebuilds the Scene list without dropping the highlight, so a move
       new MutationObserver(() => (window as any).seen.push(getComputedStyle(list, '::before').content)).observe(list, { childList: true })
     })
     writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Saved', size: { w: 320, h: 240 }, fps: 30, scenes: ['a.html', 'b.html', 'c.html'] }))
-    await expect(page).toHaveTitle('Saved - KapeCut')
+    await expect(page).toHaveTitle('Saved - DOME')
     await expect.poll(() => page.evaluate(() => (window as any).seen)).not.toEqual([])
     expect(await page.evaluate(() => (window as any).seen)).not.toContain('none')
   })

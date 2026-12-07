@@ -12,6 +12,8 @@ export type Checks = {
   ffprobe: boolean
   /** The first of AGENTS on PATH, or null. */
   agent: Agent | null
+  /** Every supported AI agent found on PATH, in priority order. */
+  agents?: Agent[]
   skill: 'current' | 'missing' | 'outdated'
   browser: boolean
   /** Homebrew on the merged PATH: a Mac's brew rows need it. */
@@ -55,7 +57,9 @@ export function findOnPath(name: string, env: Env = process.env) {
   return null
 }
 
-export const findAgent = (env: Env = process.env) => AGENTS.find((a) => findOnPath(a, env)) ?? null
+export const findAgents = (env: Env = process.env): Agent[] => AGENTS.filter((a) => !!findOnPath(a, env))
+
+export const findAgent = (env: Env = process.env) => findAgents(env)[0] ?? null
 
 // Off Windows a program must carry the execute bit: a 0644 file left by a broken install is not one.
 const canRun = (path: string) => {
@@ -90,13 +94,13 @@ export function skillState(from: string, to: string): Checks['skill'] {
 }
 
 /**
- * KapeCut owns the installed folder: it is replaced whole, so nothing of an old copy stays to break the hash. The new
+ * DOME owns the installed folder: it is replaced whole, so nothing of an old copy stays to break the hash. The new
  * copy is made beside ~/.claude/skills (never in it, where Claude Code would load it), then swapped in, so a failed copy
  * leaves the old one as it was.
  */
 export function installSkill(from: string, to: string) {
-  if (hashFolder(from) === null) throw new Error(`KapeCut's own skill is missing: ${from}`)
-  const [fresh, old] = ['.kapecut-skill-new', '.kapecut-skill-old'].map((name) => join(dirname(dirname(to)), name))
+  if (hashFolder(from) === null) throw new Error(`DOME's own skill is missing: ${from}`)
+  const [fresh, old] = ['.dome-skill-new', '.dome-skill-old'].map((name) => join(dirname(dirname(to)), name))
   for (const dir of [fresh, old]) rmSync(dir, { recursive: true, force: true })
   cpSync(from, fresh, { recursive: true })
   mkdirSync(dirname(to), { recursive: true }) // a first install: no ~/.claude/skills yet
@@ -110,7 +114,7 @@ export function installSkill(from: string, to: string) {
   try {
     rmSync(old, { recursive: true, force: true })
   } catch (e) {
-    console.error('[kapecut] the new skill is in place; could not remove the old copy:', e) // the next install clears it
+    console.error('[dome] the new skill is in place; could not remove the old copy:', e) // the next install clears it
   }
 }
 
@@ -147,9 +151,11 @@ export async function mediaChecks(): Promise<Media> {
 }
 
 export async function runChecks(skillFrom: string, skillTo: string): Promise<Checks> {
+  const agents = findAgents()
   return {
     ...(await mediaChecks()),
-    agent: findAgent(),
+    agent: agents[0] ?? null,
+    agents,
     skill: skillState(skillFrom, skillTo),
     browser: findBrowser(),
     brew: !!findOnPath('brew'),

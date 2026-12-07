@@ -1,5 +1,5 @@
 // The UGC demo Project: a 9:16 talking-head edit for the Lumen desk lamp around a speaker clip, drawn through
-// /kc-video.js (ADR 0007). Word-by-word captions with an amber highlight, punch-in zooms with kinetic type, a lower
+// /dome-video.js (ADR 0007). Word-by-word captions with an amber highlight, punch-in zooms with kinetic type, a lower
 // third. The clip is silent, so the captions are lines about the lamp. scripts/demo-footage.mjs runs it.
 // Usage: node scripts/ugc-demo.mjs <outDir> <clip.mp4>   (a 9:16 clip, at least 15.2 s long)
 import { execFileSync } from 'node:child_process'
@@ -31,7 +31,7 @@ function start(c, file) {
   c.height = 2 * Math.round((H * scale) / 2)
   const g = c.getContext('2d')
   g.scale(scale, scale)
-  const speaker = kcVideo(file)
+  const speaker = domeVideo(file)
   const font = (px, w = 900) => (g.font = w + ' ' + px + 'px "Segoe UI", "Helvetica Neue", Arial, sans-serif')
   // The speaker covers the frame; zoom > 1 punches in around (fx, fy).
   async function draw(at, zoom, fx, fy) {
@@ -109,7 +109,7 @@ const page = (total, body) => `<!doctype html>
 <html><head><meta charset="UTF-8" /><title>Scene</title>
 <style>html, body { margin: 0; background: #000; } canvas { display: block; }</style></head>
 <body><canvas id="c" width="1080" height="1920"></canvas>
-<script src="/kc-video.js"></script>
+<script src="/dome-video.js"></script>
 <script src="ugc.js?v=1"></script>
 <script>
 const U = Ugc.start(document.getElementById('c'), 'speaker.mp4')

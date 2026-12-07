@@ -14,7 +14,7 @@ const scaled = (w: number, h: number) => `const k = Number(new URLSearchParams(l
 
 // A Project with one Scene lasting `total` seconds at 1080x1920, 30 fps.
 function project(total: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 1080, h: 1920 }, fps: 30, scenes: ['one.html'] }))
   writeFileSync(
     join(dir, 'one.html'),
@@ -31,7 +31,7 @@ function project(total: number) {
 
 // A Project of Scenes with the given lengths (seconds) at 320x240, 30 fps, each its own colour.
 function scenes(lengths: number[]) {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const files = lengths.map((_, i) => `s${i}.html`)
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 320, h: 240 }, fps: 30, scenes: files }))
   lengths.forEach((total, i) => writeFileSync(join(dir, files[i]), sceneHtml(total, ['#ff0000', '#00ff00', '#0000ff'][i % 3])))
@@ -64,7 +64,7 @@ const pixelAt = (out: string, n: number, y = 0) => [
 ]
 const near = (px: number[], rgb: number[]) => px.every((v, i) => Math.abs(v - rgb[i]) < 40)
 
-const scratchLeft = (dir: string) => readdirSync(dir).filter((f) => f.startsWith('.kapecut-export-'))
+const scratchLeft = (dir: string) => readdirSync(dir).filter((f) => f.startsWith('.dome-export-'))
 
 test('EXPORT writes a 1 s Scene as a faststart H.264 MP4 with BT.709 tags', async () => {
   const dir = project(1)
@@ -162,7 +162,7 @@ for (const [where, w, h, drawer] of [['Design size', 1080, 1920, 'scene'], ['ano
     writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w, h }, fps: 30, scenes: ['s0.html'] }))
     // Held mid-file until the test lets it go, so Cancel never lands after the last Frame or races the progress %.
     writeFileSync(join(dir, 's0.html'), heldScene(w, h))
-    const out = join(mkdtempSync(join(tmpdir(), 'kapecut-out-')), 'out.mp4') // outside the Project, as e2e.md says
+    const out = join(mkdtempSync(join(tmpdir(), 'dome-out-')), 'out.mp4') // outside the Project, as e2e.md says
     writeFileSync(out, 'the user already had this file')
     const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
     const scene = page.locator(`iframe[data-${drawer}="s0.html"]`) // the page the Export draws from
@@ -186,7 +186,7 @@ test('missing ffmpeg gives a clear message', async () => {
   // Gone since launch (the Setup window keeps the editor shut while it is missing at launch).
   await app.evaluate(() => void (process.env.PATH = ''))
   await page.locator('#export').click()
-  await expect(page.locator('#export-status')).toHaveText('ffmpeg is not on PATH. Export encodes the MP4 with it. Install it, then restart KapeCut')
+  await expect(page.locator('#export-status')).toHaveText('ffmpeg is not on PATH. Export encodes the MP4 with it. Install it, then restart DOME')
   await app.close()
   expect(existsSync(out)).toBe(false)
 })
@@ -235,10 +235,10 @@ test('a save during Export applies after it, never mid-file', async () => {
     </script>`,
   )
   // Outside the Project folder: the Export's scratch files would otherwise reach the viewer as saves of their own.
-  const out = join(mkdtempSync(join(tmpdir(), 'kapecut-out-')), 'out.mp4')
+  const out = join(mkdtempSync(join(tmpdir(), 'dome-out-')), 'out.mp4')
   const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
   const middle = () => page.locator('iframe[data-export="s1.html"]') // the page the Export draws from
-  await expect(page).toHaveTitle('Before - KapeCut')
+  await expect(page).toHaveTitle('Before - DOME')
   await page.locator('#export').click()
   await expect.poll(() => middle().evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).held), { timeout: 15_000 }).toBe(true)
 
@@ -246,7 +246,7 @@ test('a save during Export applies after it, never mid-file', async () => {
   // The viewer has the save. Had it run now, reading project.json would already have retitled the window: that
   // happens in the same task as the save arriving, so no wait is needed to see it.
   await expect(page.locator('#export-status')).toHaveText(/^Exporting \d+% · saves apply after Export$/)
-  expect(await page.title()).toBe('Before - KapeCut')
+  expect(await page.title()).toBe('Before - DOME')
 
   writeFileSync(join(dir, 's1.html'), sceneHtml(1, '#ffff00'))
   writeFileSync(join(dir, 's2.html'), sceneHtml(2, '#ffff00'))
@@ -255,7 +255,7 @@ test('a save during Export applies after it, never mid-file', async () => {
   expect(probe(out).streams[0].nb_read_frames).toBe(String(15 + 90 + 15))
   expect(near(pixelAt(out, 15 + 90), [0, 0, 255])).toBe(true) // the last Scene as it was, not the saved yellow
   // Then the saves land.
-  await expect(page).toHaveTitle('After - KapeCut')
+  await expect(page).toHaveTitle('After - DOME')
   await expect(page.locator('#scene-list .eyebrow').nth(1)).toHaveText(/1\.00s · 30 F/)
   await expect(page.locator('#scene-list .eyebrow').nth(2)).toHaveText(/2\.00s · 60 F/)
   await app.close()
@@ -388,7 +388,7 @@ test('an Audio file that is not sound stops Export with its name and leaves no f
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.3', '-f', 'wav', join(dir, 'x.wav')])
   writeFileSync(join(dir, 'x.wav.old'), 'not a sound file')
   withAudio(dir, [{ file: 'x.wav', start: 0, volume: 1 }, { file: 'x.wav.old', start: 0, volume: 1 }])
-  const out = join(mkdtempSync(join(tmpdir(), 'kapecut-out-')), 'out.mp4')
+  const out = join(mkdtempSync(join(tmpdir(), 'dome-out-')), 'out.mp4')
   const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
   await page.locator('#export').click()
   await expect(page.locator('#export-status')).toHaveText(/Audio file x\.wav\.old could not be read/, { timeout: 60_000 })
@@ -401,7 +401,7 @@ test('an Audio file deleted while Frames encode stops Export with its name and l
   writeFileSync(join(dir, 's0.html'), heldScene()) // so the file goes while Frames encode
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.3', join(dir, 'tone.wav')])
   withAudio(dir, [{ file: 'tone.wav', start: 0, volume: 1 }])
-  const out = join(mkdtempSync(join(tmpdir(), 'kapecut-out-')), 'out.mp4')
+  const out = join(mkdtempSync(join(tmpdir(), 'dome-out-')), 'out.mp4')
   const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
   const scene = page.locator('iframe[data-export="s0.html"]') // the page the Export draws from
   await page.locator('#export').click()
@@ -445,7 +445,7 @@ for (const away of ['hide', 'minimize'] as const) {
   test(`an Export with the window ${away === 'hide' ? 'hidden' : 'minimised'} runs unthrottled and writes every Frame; throttling is turned back on after`, async () => {
     const dir = scenes([3])
     writeFileSync(join(dir, 's0.html'), heldScene())
-    const out = join(mkdtempSync(join(tmpdir(), 'kapecut-out-')), 'out.mp4')
+    const out = join(mkdtempSync(join(tmpdir(), 'dome-out-')), 'out.mp4')
     const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
     try {
       expect(await throttled(app)).toBe(true)
@@ -470,7 +470,7 @@ for (const end of ['reload', 'forcefullyCrashRenderer'] as const) {
   test(`a page ${end === 'reload' ? 'reloaded' : 'crashed'} mid-Export leaves the window throttled again and no half-written file`, async () => {
     const dir = scenes([3])
     writeFileSync(join(dir, 's0.html'), heldScene())
-    const outDir = mkdtempSync(join(tmpdir(), 'kapecut-out-'))
+    const outDir = mkdtempSync(join(tmpdir(), 'dome-out-'))
     const { app, page } = await launch({ project: dir, onLaunch: answerSave(join(outDir, 'out.mp4')) })
     try {
       await clickExport(page)
@@ -487,7 +487,7 @@ for (const end of ['reload', 'forcefullyCrashRenderer'] as const) {
 
   // The reloaded page starts an Export of its own before the old page's dialog answers: the old answer must not take it.
   test(`a page ${end === 'reload' ? 'reloaded' : 'crashed'} while the save dialog is open starts no Export file`, async () => {
-    const outDir = mkdtempSync(join(tmpdir(), 'kapecut-out-'))
+    const outDir = mkdtempSync(join(tmpdir(), 'dome-out-'))
     // export:begin answers a page that is gone: Electron logs a handler's error on main's stderr, so the refusal is read there.
     let stderr = ''
     const { app, page } = await launch({ project: scenes([1]), onLaunch: (app) => app.process().stderr?.on('data', (d) => (stderr += d)) })
@@ -530,7 +530,7 @@ for (const end of ['reload', 'forcefullyCrashRenderer'] as const) {
 }
 
 test('an Export the window cannot run at full speed stops saying so, before any file', async () => {
-  const outDir = mkdtempSync(join(tmpdir(), 'kapecut-out-'))
+  const outDir = mkdtempSync(join(tmpdir(), 'dome-out-'))
   const { app, page } = await launch({ project: scenes([1]), onLaunch: answerSave(join(outDir, 'out.mp4')) })
   try {
     await app.evaluate(({ ipcMain }) => {

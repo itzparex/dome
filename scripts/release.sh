@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Ship a KapeCut version: bump PR -> merge on green -> tag -> wait for the Release build -> publish it as latest.
+# Ship a DOME version: bump PR -> merge on green -> tag -> wait for the Release build -> publish it as latest.
 # Usage: bash scripts/release.sh 0.0.6 "what this version fixes"
 # Edits only the version lines: a Windows `npm version` / relock reformats package.json and drops @emnapi entries.
 set -euo pipefail
-v="$1"; notes="${2:-KapeCut $v}"
+v="$1"; notes="${2:-DOME $v}"
 cd "$(git rev-parse --show-toplevel)"
 git fetch -q origin && git checkout -q -b "chore/v$v" origin/main
 old=$(node -p "require('./package.json').version")
@@ -16,11 +16,11 @@ for (const i of [2, 8]) lock[i] = lock[i].replace(`"version": "${o}"`, `"version
 fs.writeFileSync("package-lock.json", lock.join("\n"))
 ' "$old" "$v"
 test "$(git diff --numstat | awk '{a+=$1} END {print a}')" = 3 || { echo "bump touched more than the 3 version lines"; exit 1; }
-git commit -qam "chore: KapeCut $v
+git commit -qam "chore: DOME $v
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git push -q -u origin "chore/v$v"
-pr=$(gh pr create --title "chore: KapeCut $v" --body "$notes
+pr=$(gh pr create --title "chore: DOME $v" --body "$notes
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)" | grep -o '[0-9]*$')
 bash ~/.claude/scripts/merge-on-green.sh "$pr"

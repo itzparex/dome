@@ -12,23 +12,23 @@ const installer = Buffer.from('not a real installer')
 const sha512 = createHash('sha512').update(installer).digest('base64')
 // latest.yml, latest-mac.yml and latest-linux.yml, as electron-builder writes them next to the installers.
 const feedFor = (version: string) =>
-  `version: ${version}\nfiles:\n  - url: kapecut-${version}.exe\n    sha512: ${sha512}\n    size: ${installer.length}\n` +
-  `path: kapecut-${version}.exe\nsha512: ${sha512}\nreleaseDate: '2026-11-24T00:00:00.000Z'\n`
+  `version: ${version}\nfiles:\n  - url: dome-${version}.exe\n    sha512: ${sha512}\n    size: ${installer.length}\n` +
+  `path: dome-${version}.exe\nsha512: ${sha512}\nreleaseDate: '2026-11-24T00:00:00.000Z'\n`
 
 test('Settings > Updates: the launch check, Check for updates, and the next step (Update then Restart, or the Mac Release page)', async () => {
   // The fake feed: a failure at launch, then whatever version `latest` names.
   let latest: string | null = null
   const server = createServer((req, res) => {
     if (latest && /^\/latest(-mac|-linux)?\.yml/.test(req.url ?? '')) return res.end(feedFor(latest))
-    if (latest && req.url === `/kapecut-${latest}.exe`) return res.end(installer)
+    if (latest && req.url === `/dome-${latest}.exe`) return res.end(installer)
     res.writeHead(404).end()
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
-  const cacheDir = `kapecut-e2e-updater-${randomUUID()}` // where a download lands, under the OS cache folder
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
+  const cacheDir = `dome-e2e-updater-${randomUUID()}` // where a download lands, under the OS cache folder
   const config = join(root, 'dev-app-update.yml')
   writeFileSync(config, `provider: generic\nurl: http://127.0.0.1:${(server.address() as AddressInfo).port}/\nupdaterCacheDirName: ${cacheDir}\n`)
-  const { app, page } = await launch({ env: { KAPECUT_UPDATE_CONFIG: config }, waitForExport: false })
+  const { app, page } = await launch({ env: { DOME_UPDATE_CONFIG: config, DOME_RELEASE_REPO: 'dome/dome' }, waitForExport: false })
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const panel = page.getByRole('dialog', { name: 'Settings' })
@@ -41,7 +41,7 @@ test('Settings > Updates: the launch check, Check for updates, and the next step
 
     latest = current
     await panel.getByRole('button', { name: 'Check for updates' }).click()
-    await expect(text).toHaveText('KapeCut is up to date.')
+    await expect(text).toHaveText('DOME is up to date.')
 
     latest = '9.9.9'
     await panel.getByRole('button', { name: 'Check for updates' }).click()
@@ -57,7 +57,7 @@ test('Settings > Updates: the launch check, Check for updates, and the next step
       await panel.getByRole('button', { name: 'Open Release page' }).click()
       await expect
         .poll(() => app.evaluate(() => (globalThis as { opened?: string[] }).opened))
-        .toEqual(['https://github.com/brewed-ops/KapeCut/releases/tag/v9.9.9'])
+        .toEqual(['https://github.com/dome/dome/releases/tag/v9.9.9'])
     } else {
       // Nothing downloads before the click.
       await expect(panel.getByRole('button', { name: 'Open Release page' })).toHaveCount(0)

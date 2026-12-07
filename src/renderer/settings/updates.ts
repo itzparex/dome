@@ -9,7 +9,7 @@ export function updateView(s: UpdateStatus): { text: string; button: string | nu
     case 'idle': return check('Not checked yet.')
     case 'off': return { text: 'Updates are checked in the installed app.', button: null, run: null }
     case 'checking': return check('Checking for updates.', null)
-    case 'latest': return check('KapeCut is up to date.')
+    case 'latest': return check('DOME is up to date.')
     case 'available': return { text: `v${s.version} is out.`, button: `Update to v${s.version}`, run: 'download' }
     case 'downloading': return { text: `Downloading v${s.version}: ${s.percent}%`, button: `Update to v${s.version}`, run: null }
     case 'ready': return { text: `v${s.version} is downloaded.`, button: 'Restart to update', run: 'install' }

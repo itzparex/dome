@@ -14,7 +14,7 @@ const sceneHtml = (call: string) => `<canvas id="c" width="200" height="200"></c
 const helper = (name: string, color: string) => `function ${name}(g) { g.fillStyle = '${color}'; g.fillRect(0, 0, 200, 200) }`
 
 test('a Scene picks up an edited shared script without a reopen, and its Scene error clears once the script is fixed', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 200, h: 200 }, fps: 30, scenes: ['a.html', 'b.html'] }))
   writeFileSync(join(dir, 'kc.js'), helper('paint', '#ff0000'))
   writeFileSync(join(dir, 'a.html'), sceneHtml('paint'))

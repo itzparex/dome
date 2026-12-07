@@ -4,7 +4,7 @@ import { writeAtomic } from './owned-writes'
 let last: Promise<unknown> = Promise.resolve()
 
 /**
- * The Session file (ADR 0005): which Project KapeCut has open, read by Claude before any job. Writes go in turn, so a
+ * The Session file (ADR 0005): which Project DOME has open, read by Claude before any job. Writes go in turn, so a
  * retrying rename of an older open never lands after a newer one. A failed write removes the file: one naming the
  * Project open before would send Claude to the wrong folder, a missing one makes it stop and ask.
  */

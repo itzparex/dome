@@ -1,4 +1,4 @@
-import { kapecut } from '../bridge'
+import { dome } from '../bridge'
 import { $ } from '../dom'
 
 /**
@@ -22,7 +22,7 @@ export function wireGuide(seen: boolean) {
   const first = () => {
     if (!panel.open) open() // the user may have opened it by hand while Setup showed
     // shortcut: a failed write opens it again next launch, which is the safe side.
-    kapecut.settings.markGuideSeen().catch((e) => console.error('[kapecut] Guide seen could not be saved:', e))
+    dome.settings.markGuideSeen().catch((e) => console.error('[dome] Guide seen could not be saved:', e))
   }
   // Setup can pass and still show (an outdated skill, All set): the first open waits for it to close, not over it.
   const setup = $('setup')

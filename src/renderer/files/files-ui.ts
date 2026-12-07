@@ -1,10 +1,10 @@
-import { kapecut } from '../bridge'
+import { dome } from '../bridge'
 import { $, errorText, HOLD } from '../dom'
 import { icon, type IconName } from '../icons'
 import { fileKind, MAX_LISTED, type Kind } from './kind'
 
 /** Drag data of an audio file in the Files panel: its path in the Project. */
-export const AUDIO_FILE_TYPE = 'application/x-kapecut-audio'
+export const AUDIO_FILE_TYPE = 'application/x-dome-audio'
 
 // Every Kind, so a new one in kind.ts fails typecheck here until it has an icon.
 const KIND_ICON: Record<Kind, IconName> = { audio: 'music-note-2', video: 'video', image: 'image', font: 'document', other: 'document' }
@@ -27,7 +27,7 @@ export function wireFiles(opts: { dir: string; scenes: () => string[]; audio: ()
   let listed: Set<string> | undefined // undefined until the first list, which shows at once
   const refresh = async () => {
     const me = ++refreshes
-    const read = await kapecut.files.list().catch((e) => void say(errorText(e)))
+    const read = await dome.files.list().catch((e) => void say(errorText(e)))
     if (me !== refreshes) return
     const inFolder = read ?? []
     if (inFolder.length > MAX_LISTED) say(`The Project folder holds more files than Files lists (${MAX_LISTED})`)
@@ -63,7 +63,7 @@ export function wireFiles(opts: { dir: string; scenes: () => string[]; audio: ()
       clearTimeout(copied)
       copied = setTimeout(() => (copy.innerHTML = icon('copy')), HOLD)
     }
-    copy.addEventListener('click', () => kapecut.clipboard.write(file).then(copiedNow, (e) => say(errorText(e))))
+    copy.addEventListener('click', () => dome.clipboard.write(file).then(copiedNow, (e) => say(errorText(e))))
     if (kind === 'audio') {
       const place = item.appendChild(Object.assign(document.createElement('button'), { className: 'place', innerHTML: icon('add'), title: 'Add at the playhead' }))
       place.setAttribute('aria-label', `Add ${file} to the Timeline at the playhead`)
@@ -77,7 +77,7 @@ export function wireFiles(opts: { dir: string; scenes: () => string[]; audio: ()
     }
     return item
   }
-  $('files-add').addEventListener('click', () => kapecut.files.choose().then((m) => (m && say(m), refresh()), (e) => say(errorText(e))))
+  $('files-add').addEventListener('click', () => dome.files.choose().then((m) => (m && say(m), refresh()), (e) => say(errorText(e))))
 
   // Files from disk dropped anywhere land here, so the panel shows the drop state while they are over the window.
   const fromDisk = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')

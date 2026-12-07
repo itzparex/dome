@@ -1,4 +1,4 @@
-// The README screenshot (docs/images/kapecut.png): builds the demo Project (scripts/readme-demo.mjs) in a temp folder,
+// The README screenshot (docs/images/dome.png): builds the demo Project (scripts/readme-demo.mjs) in a temp folder,
 // opens it with the Agent active and one Note done, scrubs to the product shot and shoots at 1440x900.
 // Usage: npm run shot:readme   (builds first)
 import { _electron as electron } from '@playwright/test'
@@ -10,11 +10,11 @@ import readyEnv from './ready-env.mjs'
 
 delete process.env.ELECTRON_RUN_AS_NODE // VS Code's terminal sets it to 1, and Electron then starts as plain Node
 const dropEnv = readyEnv()
-const out = resolve('docs/images/kapecut.png')
-const dir = join(mkdtempSync(join(tmpdir(), 'kapecut-readme-')), 'lumen-launch')
+const out = resolve('docs/images/dome.png')
+const dir = join(mkdtempSync(join(tmpdir(), 'dome-readme-')), 'lumen-launch')
 execFileSync(process.execPath, ['scripts/readme-demo.mjs', dir], { stdio: 'inherit' })
-const userData = mkdtempSync(join(tmpdir(), 'kapecut-readme-data-'))
-const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, KAPECUT_PROJECT: dir } })
+const userData = mkdtempSync(join(tmpdir(), 'dome-readme-data-'))
+const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, DOME_PROJECT: dir } })
 try {
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })

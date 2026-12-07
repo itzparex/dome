@@ -1,4 +1,4 @@
-// Raw footage for the KapeCut demo film, recorded at 2x in one run of the real app, in two parts:
+// Raw footage for the DOME demo film, recorded at 2x in one run of the real app, in two parts:
 // 1. UGC walkthrough (scripts/ugc-demo.mjs around <clip.mp4>): an empty folder with a brief and the clip, Connect, the
 //    Scenes landing one by one as Claude would write them, play, a Note pinned on a caption that covers the face, Copy
 //    Prompt, the fix landing and the Note ticked off, Export.
@@ -19,7 +19,7 @@ const clip = process.argv[3] && resolve(process.argv[3])
 if (!clip) throw new Error('Usage: npm run footage:demo -- <out> <clip.mp4>')
 mkdirSync(out, { recursive: true })
 const dropEnv = readyEnv()
-const root = mkdtempSync(join(tmpdir(), 'kapecut-demo-'))
+const root = mkdtempSync(join(tmpdir(), 'dome-demo-'))
 process.on('exit', () => rmSync(root, { recursive: true, force: true })) // a failed run too
 const stagedUgc = join(root, 'staged-ugc')
 const stagedLumen = join(root, 'staged-lumen')
@@ -35,7 +35,7 @@ const W = 1440, H = 900, SCALE = 2 // recorded at 2x so the film can push in wit
 const video = join(root, 'video')
 const app = await electron.launch({
   args: ['.', `--user-data-dir=${join(root, 'user')}`, `--force-device-scale-factor=${SCALE}`],
-  env: { ...process.env, KAPECUT_PROJECT: ugc },
+  env: { ...process.env, DOME_PROJECT: ugc },
   recordVideo: { dir: video, size: { width: W * SCALE, height: H * SCALE } },
 })
 // A hung run (an Export that never ends) closes the app and exits instead of holding the machine.
@@ -118,8 +118,8 @@ try {
   await page.locator('#connect').click()
   await mark(page, 'ugc:connect', '#connect', '#toast')
   await hold(page, 1800)
-  mkdirSync(join(ugc, '.kapecut'), { recursive: true })
-  copyFileSync(join(stagedLumen, '.kapecut', 'agent.json'), join(ugc, '.kapecut', 'agent.json'))
+  mkdirSync(join(ugc, '.dome'), { recursive: true })
+  copyFileSync(join(stagedLumen, '.dome', 'agent.json'), join(ugc, '.dome', 'agent.json'))
   await hold(page, 1500)
   await mark(page, 'ugc:connected', '#connect', '#agent-status')
   await landScenes(page, ugc, stagedUgc, ['ugc.js'])
@@ -181,8 +181,8 @@ try {
   await hold(page, 2000)
 
   // 2. The Lumen 3D ad: open its folder, the Agent already connected there, the Scenes land, play, Export.
-  mkdirSync(join(lumen, '.kapecut'), { recursive: true })
-  copyFileSync(join(stagedLumen, '.kapecut', 'agent.json'), join(lumen, '.kapecut', 'agent.json'))
+  mkdirSync(join(lumen, '.dome'), { recursive: true })
+  copyFileSync(join(stagedLumen, '.dome', 'agent.json'), join(lumen, '.dome', 'agent.json'))
   await app.evaluate(({ dialog }, filePath) => void (dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })), lumen)
   await page.locator('#projects summary').click()
   await mark(page, 'lumen:menu', '#projects')

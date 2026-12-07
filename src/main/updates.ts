@@ -10,7 +10,7 @@ import { releasePage, type UpdateStatus } from './update-status'
  */
 export function handleUpdates(page: WebContents) {
   // e2e points an unpackaged app at a local feed (a dev-app-update.yml); a packaged app always reads its own config.
-  const feed = process.env.KAPECUT_UPDATE_CONFIG
+  const feed = process.env.DOME_UPDATE_CONFIG
   if (!app.isPackaged && feed) {
     autoUpdater.forceDevUpdateConfig = true
     autoUpdater.updateConfigPath = feed
@@ -44,7 +44,7 @@ export function handleUpdates(page: WebContents) {
   handle('updates:download', () => {
     if (status.state === 'available') void autoUpdater.downloadUpdate().catch(() => {}) // a failure is the 'error' status
   })
-  // Silent: the installer reuses the folder it was installed to; then KapeCut opens again.
+  // Silent: the installer reuses the folder it was installed to; then DOME opens again.
   handle('updates:install', () => {
     if (exporting()) throw new Error('Cancel the Export before restarting to update') // quitting would throw it away
     if (status.state === 'ready') autoUpdater.quitAndInstall(true, true)

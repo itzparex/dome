@@ -38,18 +38,18 @@ const pixel = (page: Page) =>
   }).catch(() => null) // the page reloaded mid-read; the poll tries again
 
 test('opening Project B closes A: B is drawn, A is no longer watched or served', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const a = project(root, 'Alpha', 'a.html', '#ff0000', 'Alpha reel')
   const b = project(root, 'Beta', 'b.html', '#0000ff')
   const { app, page } = await launch({ project: a, userData: join(root, 'user') })
   await expect.poll(() => pixel(page)).toEqual([255, 0, 0])
   await expect(page.locator('#project')).toContainText('Alpha reel')
-  await expect(page).toHaveTitle('Alpha reel - KapeCut')
+  await expect(page).toHaveTitle('Alpha reel - DOME')
 
   await openViaDialog(app, page, b)
   await expect.poll(() => pixel(page)).toEqual([0, 0, 255])
   await expect(page.locator('#project')).toContainText('Beta') // no name in project.json: the folder name
-  await expect(page).toHaveTitle('Beta - KapeCut')
+  await expect(page).toHaveTitle('Beta - DOME')
   expect(await page.evaluate(() => fetch('/project/a.html').then((r) => r.status))).toBe(404)
 
   await page.evaluate(() => {
@@ -65,7 +65,7 @@ test('opening Project B closes A: B is drawn, A is no longer watched or served',
 })
 
 test('empty state, clear project.json errors, recent Projects, last Project reopens on launch', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const userData = join(root, 'user')
   const a = project(root, 'Alpha', 'a.html', '#ff0000')
   const empty = join(root, 'Empty')
@@ -76,13 +76,13 @@ test('empty state, clear project.json errors, recent Projects, last Project reop
 
   let { app, page } = await launch({ userData, waitForExport: false })
   await expect(page.locator('.error')).toContainText('Open a Project folder')
-  await expect(page).toHaveTitle('KapeCut')
+  await expect(page).toHaveTitle('DOME')
 
   await openViaDialog(app, page, empty)
   await expect(page.locator('.set-up')).toBeVisible()
   await openViaDialog(app, page, broken)
   await expect(page.locator('.error')).toContainText('project.json is not valid JSON')
-  await expect(page).toHaveTitle('Broken - KapeCut')
+  await expect(page).toHaveTitle('Broken - DOME')
   await openViaDialog(app, page, a)
   await expect.poll(() => pixel(page)).toEqual([255, 0, 0])
   await app.close()
@@ -101,19 +101,19 @@ test('empty state, clear project.json errors, recent Projects, last Project reop
 
   // Scenes share this page's origin, so the bridge goes to the app once, before any Scene loads. A Scene that reaches
   // for it (open a folder, write notes.json, start an Export) gets nothing.
-  expect(await page.evaluate(() => Object.keys(window.kapecut))).toEqual(['take'])
+  expect(await page.evaluate(() => Object.keys(window.dome))).toEqual(['take'])
   const fromScene = () =>
     page.evaluate(() => {
       const parent = document.querySelector('iframe')!.contentWindow!.parent as typeof window
       try {
-        return Object.keys(parent.kapecut.take())
+        return Object.keys(parent.dome.take())
       } catch (e) {
         return (e as Error).message
       }
     })
   expect(await fromScene()).toMatch(/already taken/)
   // The preload runs in the top frame only: a Scene frame has no bridge of its own.
-  expect(await page.evaluate(() => 'kapecut' in document.querySelector('iframe')!.contentWindow!)).toBe(false)
+  expect(await page.evaluate(() => 'dome' in document.querySelector('iframe')!.contentWindow!)).toBe(false)
   // Nor can it send the window to another page or open a new one, where the preload would run again with a bridge
   // nobody took (#126). The signal: main's own will-navigate listener, which runs after the app's, saw it refused.
   await app.evaluate(({ BrowserWindow }) => {
@@ -128,20 +128,20 @@ test('empty state, clear project.json errors, recent Projects, last Project reop
   })
   expect(opened).toBeNull()
   await expect.poll(() => app.evaluate(() => (globalThis as { seen?: boolean[] }).seen)).toEqual([true])
-  expect(page.url()).toBe('kapecut://app/index.html')
+  expect(page.url()).toBe('dome://app/index.html')
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
   // A top URL changed in place (no navigation to refuse) sends the window back to the app page, which works again.
   await page.evaluate(() => {
     ;(window as { old?: boolean }).old = true
     document.querySelector('iframe')!.contentWindow!.top!.history.replaceState(null, '', '/project/e.html')
   })
-  await expect.poll(() => page.evaluate(() => !(window as { old?: boolean }).old && location.href).catch(() => null)).toBe('kapecut://app/index.html')
+  await expect.poll(() => page.evaluate(() => !(window as { old?: boolean }).old && location.href).catch(() => null)).toBe('dome://app/index.html')
   await expect.poll(() => pixel(page)).toEqual([0, 0, 255])
   await app.close()
 })
 
 test('an empty folder opens in Set-up state: Files live, Scenes and Timeline wait, project.json opens the editor', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const dir = join(root, 'Lumen')
   mkdirSync(dir)
   const { app, page } = await launch({ project: dir, userData: join(root, 'user'), waitForExport: false })
@@ -156,7 +156,7 @@ test('an empty folder opens in Set-up state: Files live, Scenes and Timeline wai
   await expect(page.locator('#export')).toBeDisabled()
   await expect(page.locator('#note')).toBeDisabled()
   await expect(page.locator('#pen')).toBeDisabled()
-  await expect(page).toHaveTitle('Lumen - KapeCut')
+  await expect(page).toHaveTitle('Lumen - DOME')
 
   // Copied in from Explorer: listed without a refresh.
   writeFileSync(join(dir, 'logo.png'), 'png')
@@ -181,7 +181,7 @@ test('an empty folder opens in Set-up state: Files live, Scenes and Timeline wai
 })
 
 test('a project.json that is there but cannot be read shows an error, not Set-up state', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const dir = join(root, 'Odd')
   mkdirSync(join(dir, 'project.json'), { recursive: true }) // a folder by that name: on disk, yet no file to read
   const { app, page } = await launch({ project: dir, userData: join(root, 'user'), waitForExport: false })
@@ -191,7 +191,7 @@ test('a project.json that is there but cannot be read shows an error, not Set-up
 })
 
 test('removing a recent Project takes it off the list for good, leaves its folder, keeps it open', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const userData = join(root, 'user')
   const a = project(root, 'Alpha', 'a.html', '#ff0000')
   const b = project(root, 'Beta', 'b.html', '#0000ff')

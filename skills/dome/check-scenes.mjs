@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The skill's final check: node check-scenes.mjs <project folder> [<stills folder>] [--at=<t>,<t>...]
-// Loads each Scene of project.json by itself in a headless Chrome or Edge, as KapeCut would, and prints PASS or FAIL
+// Loads each Scene of project.json by itself in a headless Chrome or Edge, as DOME would, and prints PASS or FAIL
 // per Scene with its errors. Exits 1 when any Scene fails, 2 on a usage error, an unreadable Project or no browser.
 // With Playwright it also writes start, middle and end stills of each Scene to the stills folder (default: a new temp
 // folder), plus one at each --at Scene time. Without it, it prints how to install it and runs the still check
@@ -13,8 +13,11 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const STAND_IN = join(HERE, 'kc-video-stand-in.js')
-const LIMIT = 15_000 // KapeCut waits this long for window.ready
+const STAND_IN = join(HERE, 'dome-video-stand-in.js')
+// The length rule lives here, not inline: the app's viewer and Export count Frames the same way, so a Scene
+// is judged by the Frames it ships. sceneLength is the only source of the band and its rounding.
+const { frameCount, sceneLength } = await import('./scene-frames.mjs')
+const LIMIT = 15_000 // DOME waits this long for window.ready
 
 const quit = (message) => {
   writeSync(2, `${message}\n`) // sync: process.exit can cut off an async write to a pipe (macOS)
@@ -37,7 +40,7 @@ try {
 }
 const { size, fps, scenes } = project ?? {}
 if (!size || !fps || !Array.isArray(scenes) || !scenes.length) quit('project.json needs size, fps and scenes')
-// KapeCut's rule (parseProject): every file project.json names stays inside the Project folder.
+// DOME's rule (parseProject): every file project.json names stays inside the Project folder.
 const outside = (f) => typeof f !== 'string' || !f || f.startsWith('/') || f.includes('\\') || f.split('/').includes('..')
 
 // Playwright from the Project, the current folder, this skill's folder, then the global npm folder.
@@ -63,14 +66,14 @@ function findPlaywright() {
 async function checkScene(browser, url, out) {
   const page = await browser.newPage()
   const errors = []
-  // KapeCut's /kc-video.js is not there outside KapeCut: the stand-in draws the video, and the load error is expected.
+  // DOME's /dome-video.js is not there outside DOME: the stand-in draws the video, and the load error is expected.
   await page.addInitScript({ path: STAND_IN })
   page.on('pageerror', (e) => errors.push(e.message))
-  page.on('console', (m) => m.type() === 'error' && !m.location().url.endsWith('/kc-video.js') && errors.push(m.text()))
+  page.on('console', (m) => m.type() === 'error' && !m.location().url.endsWith('/dome-video.js') && errors.push(m.text()))
   // Each runs in the page, so each builds its own timeout: page.evaluate takes no closures.
   try {
     await page.goto(url)
-    // What KapeCut checks before the first Frame.
+    // What DOME checks before the first Frame.
     const total = await page.evaluate(
       async ({ w, h, limit }) => {
         const late = new Promise((_, reject) => setTimeout(() => reject(new Error(`window.ready never resolved (waited ${limit / 1000}s)`)), limit))
@@ -84,7 +87,10 @@ async function checkScene(browser, url, out) {
       },
       { ...size, limit: LIMIT },
     )
-    const end = Math.max(0, total - 1 / fps)
+    const end = Math.max(0, (frameCount(total, fps) - 1) / fps)
+    // The Scene is judged by the Frames it ships, not by its fractional seconds: 1.99 s is 60 F at 30 fps and is 2 s.
+    const length = sceneLength(total, fps)
+    if (!length.ok) errors.push(`${total} s is ${length.frames} Frames; Scenes run 2–6 s (${length.min}–${length.max} F)`)
     for (const [name, t] of [['start', 0], ['middle', total / 2], ['end', end], ...at.map((t) => [`t${t}`, t])]) {
       const draw = ({ t, limit }) => {
         const late = new Promise((_, reject) => setTimeout(() => reject(new Error(`renderAt(${t}) never returned (waited ${limit / 1000}s)`)), limit))
@@ -101,7 +107,7 @@ async function checkScene(browser, url, out) {
   return errors
 }
 
-// The places KapeCut's Setup looks (src/main/setup-checks.ts findBrowser), so a browser Setup found is found here.
+// The places DOME's Setup looks (src/main/setup-checks.ts findBrowser), so a browser Setup found is found here.
 function findBrowser() {
   const env = process.env
   if (process.platform === 'win32')
@@ -120,7 +126,7 @@ function findBrowser() {
 
 // The still check with logging: a Scene fails on an uncaught error from its own files or a failed window.ready.
 function stillCheck(exe, url) {
-  const profile = mkdtempSync(join(tmpdir(), 'kapecut-check-'))
+  const profile = mkdtempSync(join(tmpdir(), 'dome-check-'))
   const args = ['--headless', '--disable-gpu', '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--enable-logging=stderr', '--virtual-time-budget=3000', '--dump-dom', `${url}?t=0`]
   const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 2 * LIMIT, maxBuffer: 64 << 20 })
   try {
@@ -132,7 +138,7 @@ function stillCheck(exe, url) {
   const log = `${r.stdout ?? ''}${r.stderr ?? ''}`
   const uncaught = log.split(/\r?\n/).filter((l) => /CONSOLE.*"Uncaught/.test(l) && l.includes('source: file:')).map((l) => /"(.*)", source/.exec(l)?.[1] ?? l)
   // The video stand-in needs Playwright's init script: such a Scene cannot run here, so it is not a pass.
-  if (uncaught.some((e) => e.includes('kcVideo is not defined'))) return ['draws a video (kcVideo): install Playwright to check it']
+  if (uncaught.some((e) => e.includes('domeVideo is not defined'))) return ['draws a video (domeVideo): install Playwright to check it']
   const ready = /window\.ready failed[^<]*/.exec(log)
   return ready ? [...uncaught, ready[0]] : uncaught
 }
@@ -147,7 +153,7 @@ if (pw) {
   // Chrome, then Edge, then Playwright's own Chromium (npx playwright install chromium).
   browser = await launch('chrome')().catch(launch('msedge')).catch(launch(undefined)).catch(() => null)
   if (!browser) quit('Playwright found no browser to launch: install Google Chrome, or run npx playwright install chromium')
-  out = outArg ? resolve(outArg) : mkdtempSync(join(tmpdir(), 'kapecut-stills-'))
+  out = outArg ? resolve(outArg) : mkdtempSync(join(tmpdir(), 'dome-stills-'))
 } else {
   console.log('Playwright is not installed, so this runs the still check fallback. It catches less: no console.error, Scene contract, renderAt or hanging window.ready checks.')
   console.log('For the full check: npm install playwright, in the Project folder or with -g, then run this again. It uses your Chrome or Edge.')

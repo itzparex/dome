@@ -70,7 +70,7 @@ export function handleExport(projectDir: () => string | null) {
   }
   // Before the Scenes open at another size, which can take a while, so a missing file is reported first.
   handle('export:check', (_e, audio: unknown) => checkAudio(audio).then(() => {}))
-  const discardNow = () => void discard().catch((e) => console.warn('[kapecut] Could not remove the Export scratch folder:', e))
+  const discardNow = () => void discard().catch((e) => console.warn('[dome] Could not remove the Export scratch folder:', e))
   app.on('before-quit', discardNow) // best effort: don't leave scratch files behind when the app closes mid-Export
   handle('export:begin', async (e, defaultName: string, audio: unknown) => {
     // A page reloaded or crashed during an await here has dropped this Export, and a newer one may run.
@@ -83,13 +83,13 @@ export function handleExport(projectDir: () => string | null) {
     const { dir, inputs } = await checkAudio(audio) // again: the file may have gone while the Scenes opened
     stillRunning() // before the dialog, so no file is picked for nothing
     const win = BrowserWindow.fromWebContents(e.sender)
-    if (!win) throw new Error('The KapeCut window is gone')
+    if (!win) throw new Error('The DOME window is gone')
     const pick = await dialog.showSaveDialog(win, { defaultPath: basename(defaultName), filters: [{ name: 'MP4 video', extensions: ['mp4'] }] })
     if (pick.canceled || !pick.filePath) return null
     stillRunning() // the page may have gone while the dialog was open
     const target = pick.filePath
     // Beside the target so the final rename stays on one drive.
-    const scratch = await mkdtemp(join(dirname(target), '.kapecut-export-'))
+    const scratch = await mkdtemp(join(dirname(target), '.dome-export-'))
     try {
       const file = await open(join(scratch, 'encoded.mp4'), 'w')
       // Again with no await before the job is set, so a job always has its page in fullSpeed (drop() relies on it).

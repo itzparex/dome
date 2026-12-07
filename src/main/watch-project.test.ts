@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe('watchProject', () => {
   it('reports one save of a Scene file once, by its path inside the Project', async () => {
-    dir = mkdtempSync(join(tmpdir(), 'kapecut-'))
+    dir = mkdtempSync(join(tmpdir(), 'dome-'))
     mkdirSync(join(dir, 'scenes'))
     writeFileSync(join(dir, 'scenes', 'a.html'), 'v1')
     const seen: string[] = []
@@ -32,7 +32,7 @@ describe('watchProject', () => {
   })
 
   it('does not throw when the Project folder is missing', () => {
-    dir = join(tmpdir(), 'kapecut-missing-' + Date.now())
+    dir = join(tmpdir(), 'dome-missing-' + Date.now())
     expect(() => (stop = watchProject(dir, () => {}))).not.toThrow()
   })
 })

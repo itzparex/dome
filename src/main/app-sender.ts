@@ -1,7 +1,7 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 
 /** The app page, as main loads it. */
-export const APP_URL = 'kapecut://app/index.html'
+export const APP_URL = 'dome://app/index.html'
 
 /** Whether a URL is the app page, whatever its query or hash. */
 export const isAppPage = (url: string) => url.split(/[?#]/)[0] === APP_URL

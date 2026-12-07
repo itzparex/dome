@@ -11,10 +11,10 @@ const dropEnv = readyEnv() // past the Setup window, the real home untouched
 
 const [dir = 'examples/three-scenes', out = 'test-results/shot.png', size = '1440x900'] = process.argv.slice(2)
 const [width, height] = size.split('x').map(Number)
-const userData = mkdtempSync(join(tmpdir(), 'kapecut-shot-')) // never touches the real recent-Projects list
+const userData = mkdtempSync(join(tmpdir(), 'dome-shot-')) // never touches the real recent-Projects list
 const app = await electron.launch({
   args: ['.', `--user-data-dir=${userData}`],
-  env: { ...process.env, KAPECUT_PROJECT: resolve(dir) },
+  env: { ...process.env, DOME_PROJECT: resolve(dir) },
 })
 try {
   const page = await app.firstWindow()

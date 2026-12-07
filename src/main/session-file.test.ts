@@ -6,7 +6,7 @@ import { writeSession } from './session-file'
 
 const made: string[] = []
 afterEach(() => made.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
-const folder = () => (made.push(mkdtempSync(join(tmpdir(), 'kapecut-session-'))), made.at(-1)!)
+const folder = () => (made.push(mkdtempSync(join(tmpdir(), 'dome-session-'))), made.at(-1)!)
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
 // These block the rename the way Windows does when another process holds the file; elsewhere the rename fails at once.
 const onWindows = it.skipIf(process.platform !== 'win32')

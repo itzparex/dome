@@ -6,7 +6,7 @@ import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-
 import { MAX_LISTED } from '../renderer/files/kind'
 import { ownLanded, ownWrite } from './owned-writes'
 
-const temp = (name: string) => mkdtempSync(join(tmpdir(), `kapecut-${name}-`))
+const temp = (name: string) => mkdtempSync(join(tmpdir(), `dome-${name}-`))
 const PROJECT = { name: 'P', size: { w: 200, h: 200 }, fps: 30, scenes: ['a.html'], extra: { kept: true } }
 function project(json: unknown = PROJECT) {
   const dir = temp('media')

@@ -7,7 +7,7 @@ it('Windows: start opens a PowerShell window that shows the command, runs it and
   const [file, args, options] = terminalArgv('win', "winget install it's", { SystemRoot: 'C:\\Windows' })
   expect(file).toBe('C:\\Windows\\System32\\cmd.exe') // by path: PATH may be what is broken
   expect(args).toHaveLength(1)
-  const [, b64] = /^\/d \/c start "KapeCut" "C:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoProfile -NoExit -EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(args[0])!
+  const [, b64] = /^\/d \/c start "DOME" "C:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe" -NoProfile -NoExit -EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(args[0])!
   expect(Buffer.from(b64, 'base64').toString('utf16le')).toBe("Write-Host '> winget install it''s'; winget install it's")
   expect(options).toEqual({ stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true }) // no detach: it never runs
 })
@@ -67,7 +67,7 @@ it('Run says so when no terminal opens: a missing program, or cmd or osascript r
   await expect(runInstall('ffmpeg', 'linux', fakeSpawn('error').spawn)).rejects.toThrow('Could not open a terminal: spawn x-terminal-emulator ENOENT')
   const refused = '30:45: execution error: Not authorized to send Apple events to Terminal. (-1743)\n'
   await expect(runInstall('ffmpeg', 'mac', fakeSpawn({ exit: 1, stderr: refused }).spawn)).rejects.toThrow(
-    'Could not open a terminal (exit code 1): 30:45: execution error: Not authorized to send Apple events to Terminal. (-1743). Allow KapeCut to control Terminal in System Settings > Privacy & Security > Automation',
+    'Could not open a terminal (exit code 1): 30:45: execution error: Not authorized to send Apple events to Terminal. (-1743). Allow DOME to control Terminal in System Settings > Privacy & Security > Automation',
   )
   await expect(runInstall('ffmpeg', 'win', fakeSpawn({ exit: 9009 }).spawn)).rejects.toThrow('Could not open a terminal (exit code 9009)')
   await expect(runInstall('ffmpeg', 'linux', fakeSpawn({ exit: 1 }).spawn)).resolves.toBeUndefined() // its terminal started: the window is the user's

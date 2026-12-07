@@ -35,7 +35,7 @@ const mixInto = (name: string, audio: Omit<AudioInput, 'path'>[]) => {
 }
 beforeAll(() => {
   if (skip) return
-  dir = mkdtempSync(join(tmpdir(), 'kapecut-mix-'))
+  dir = mkdtempSync(join(tmpdir(), 'dome-mix-'))
   video = join(dir, 'encoded.mp4')
   ff(['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=30:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video])
   // lavfi's sine peaks at 1/8 of full scale: -18 dBFS.

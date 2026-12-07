@@ -1,10 +1,12 @@
+import type { HandoffTarget } from '../../main/handoff'
 import type { Settings, Theme } from '../../main/settings'
-import { kapecut } from '../bridge'
+import { dome } from '../bridge'
+import { getHandoffAgent, onHandoffChange, setInstalledAgents, setPreferredHandoffAgent } from '../agent/handoff-ui'
 import { setIdleMinutes } from '../agent/status-ui'
 import { $, errorText } from '../dom'
 import { icon } from '../icons'
 import { probeH264 } from '../viewer/probe'
-import { osOf, setupRows } from '../setup/setup'
+import { AGENT_NAMES, osOf, setupRows } from '../setup/setup'
 import { updateView, type Run } from './updates'
 
 /** Draws Settings' copy of the recent Projects (General), again whenever one leaves the list (#18). */
@@ -17,10 +19,12 @@ export const showSettingsRecent = (recent: HTMLElement[]) =>
  * launch check's result and its one button). Values are saved in settings.json by main, which checks them.
  */
 export function wireSettings(recent: HTMLElement[], settings: Settings) {
-  let { idleMinutes, theme } = settings
+  let { idleMinutes, theme, handoffAgent } = settings
   const button = $('settings') as HTMLButtonElement
   const panel = $('settings-panel') as HTMLDialogElement
   const input = $('idle-minutes') as HTMLInputElement
+  const handoffSelect = $('handoff-agent') as HTMLSelectElement
+  const handoffHint = $('handoff-hint')
   const say = (text: string) => ($('settings-status').textContent = text)
   button.addEventListener('click', () => {
     say('') // an old refusal is not news
@@ -43,7 +47,24 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
       if (e.key !== 'Escape' || !panel.open) return
       e.stopPropagation()
       e.preventDefault()
-      input.value = String(idleMinutes)
+      setPreferredHandoffAgent(handoffAgent)
+  onHandoffChange(() => {
+    handoffAgent = getHandoffAgent()
+    handoffSelect.value = handoffAgent
+  })
+  handoffSelect.value = handoffAgent
+  handoffSelect.addEventListener('change', async () => {
+    try {
+      handoffAgent = await dome.settings.setHandoffAgent(handoffSelect.value as HandoffTarget)
+      setPreferredHandoffAgent(handoffAgent)
+      say('')
+    } catch (e) {
+      handoffSelect.value = handoffAgent
+      say(errorText(e))
+    }
+  })
+
+  input.value = String(idleMinutes)
       panel.close()
     },
     true,
@@ -65,15 +86,49 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   showSettingsRecent(recent)
   $('settings-recent').addEventListener('click', (e) => e.target instanceof HTMLButtonElement && panel.close()) // the opening says how it went
 
+  setPreferredHandoffAgent(handoffAgent)
+  onHandoffChange(() => {
+    handoffAgent = getHandoffAgent()
+    handoffSelect.value = handoffAgent
+  })
+  handoffSelect.value = handoffAgent
+  handoffSelect.addEventListener('change', async () => {
+    try {
+      handoffAgent = await dome.settings.setHandoffAgent(handoffSelect.value as HandoffTarget)
+      setPreferredHandoffAgent(handoffAgent)
+      say('')
+    } catch (e) {
+      handoffSelect.value = handoffAgent
+      say(errorText(e))
+    }
+  })
+
   input.value = String(idleMinutes)
   setIdleMinutes(idleMinutes)
   input.addEventListener('change', async () => {
     try {
-      idleMinutes = await kapecut.settings.setIdleMinutes(input.valueAsNumber) // main refuses all but 1 to 120
+      idleMinutes = await dome.settings.setIdleMinutes(input.valueAsNumber) // main refuses all but 1 to 120
       setIdleMinutes(idleMinutes)
       say('')
     } catch (e) {
-      input.value = String(idleMinutes)
+      setPreferredHandoffAgent(handoffAgent)
+  onHandoffChange(() => {
+    handoffAgent = getHandoffAgent()
+    handoffSelect.value = handoffAgent
+  })
+  handoffSelect.value = handoffAgent
+  handoffSelect.addEventListener('change', async () => {
+    try {
+      handoffAgent = await dome.settings.setHandoffAgent(handoffSelect.value as HandoffTarget)
+      setPreferredHandoffAgent(handoffAgent)
+      say('')
+    } catch (e) {
+      handoffSelect.value = handoffAgent
+      say(errorText(e))
+    }
+  })
+
+  input.value = String(idleMinutes)
       say(errorText(e))
     }
   })
@@ -84,7 +139,7 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   for (const r of radios)
     r.addEventListener('change', async () => {
       try {
-        theme = await kapecut.settings.setTheme(r.value as Theme) // repaints the page; main refuses an unknown theme
+        theme = await dome.settings.setTheme(r.value as Theme) // repaints the page; main refuses an unknown theme
         say('')
       } catch (e) {
         showTheme()
@@ -95,8 +150,8 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   // Updates (#138): the version, the launch check's result, and one button for the next step.
   const update = $('update-action') as HTMLButtonElement
   let run: Run | null = null // a bridge method's name: tsc fails if the two drift apart
-  update.addEventListener('click', () => run && kapecut.updates[run]().then(() => say(''), (e) => say(errorText(e))))
-  kapecut.updates.onStatus((s) => {
+  update.addEventListener('click', () => run && dome.updates[run]().then(() => say(''), (e) => say(errorText(e))))
+  dome.updates.onStatus((s) => {
     const view = updateView(s)
     $('update-text').textContent = view.text
     update.hidden = !view.button
@@ -104,11 +159,16 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
     update.disabled = !view.run
     run = view.run
   })
-  void kapecut.updates.version().then((v) => ($('app-version').textContent = `v${v}`))
+  void dome.updates.version().then((v) => ($('app-version').textContent = `v${v}`))
 
   const encoder = $('encoder')
-  Promise.all([probeH264(), kapecut.tools()]).then(
+  Promise.all([probeH264(), dome.tools()]).then(
     ([h264, tools]) => {
+      const found = tools.agents ?? (tools.agent ? [tools.agent] : [])
+      setInstalledAgents(found)
+      handoffHint.textContent = found.length
+        ? `Installed on this computer: ${found.map((a) => AGENT_NAMES[a]).join(', ')}. Choose which AI opens when you hand off a task.`
+        : 'No AI CLI detected on PATH yet. Handoff copies the prompt to your clipboard for any AI.'
       // An optional row (the skill) that fails is a plain no, never the accent of a missing requirement.
       const item = (label: string, ok: boolean, optional = false) =>
         `<span>${label} <b class="${ok || optional ? '' : 'no'}">${icon(ok ? 'checkmark-circle' : 'dismiss-circle')}${ok ? 'yes' : 'no'}</b></span>`
@@ -116,7 +176,7 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
         item('H.264 hardware', h264.hardware) + item('H.264 software', h264.software) + item('ffmpeg 4.4+', tools.ffmpeg) + item('ffprobe', tools.ffprobe) +
         // the rest of the Setup window's rows (its ffmpeg row is the two above)
         setupRows(tools, osOf(navigator.platform)).filter((r) => r.id !== 'ffmpeg').map((r) => item(r.name, r.ok, r.optional)).join('')
-      console.log('[kapecut] probe', JSON.stringify({ h264, tools }))
+      console.log('[dome] probe', JSON.stringify({ h264, tools }))
     },
     (e) => (encoder.textContent = `Startup check failed: ${e}`),
   )

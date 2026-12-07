@@ -1,6 +1,7 @@
 MIT License
 
-Copyright (c) 2026 BrewedOps
+Copyright (c) 2026 DOME
+Portions derived from KapeCut, Copyright (c) 2026 BrewedOps
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -22,10 +23,12 @@ SOFTWARE.
 
 ---
 
-The icons in src/renderer/icons.ts are Jiggicons, licensed to BrewedOps for use in
-KapeCut. They are not covered by the MIT License above and may not be reused
-outside KapeCut.
+Third-Party Notices:
 
-The fonts in src/renderer/styles/fonts (Archivo Black, Geist, Geist Mono) are under
-the SIL Open Font License 1.1, not the MIT License; their licence texts are the
-OFL-*.txt files beside them.
+- Original upstream software (KapeCut): Copyright (c) 2026 BrewedOps, licensed
+  under the MIT License above.
+- UI icons in src/renderer/icons.ts: authored for DOME and covered by the MIT
+  License above (all third-party Jiggicons from upstream have been removed).
+- Fonts in src/renderer/styles/fonts (Archivo Black, Geist, Geist Mono):
+  licensed under the SIL Open Font License 1.1, not the MIT License; their
+  license texts are in the OFL-*.txt files beside them.

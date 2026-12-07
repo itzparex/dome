@@ -48,9 +48,9 @@ export function watchProject(dir: string, onChange: (file: string) => void, quie
         }, quietMs),
       )
     })
-    watcher.on('error', (e) => (console.error('[kapecut] project watch stopped:', e), stop()))
+    watcher.on('error', (e) => (console.error('[dome] project watch stopped:', e), stop()))
   } catch (e) {
-    console.error('[kapecut] project watch failed to start:', e)
+    console.error('[dome] project watch failed to start:', e)
   }
   return stop
 }

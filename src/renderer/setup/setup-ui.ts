@@ -1,8 +1,9 @@
-import type { Checks } from '../../main/setup-checks'
-import { kapecut } from '../bridge'
+import type { Agent, Checks } from '../../main/setup-checks'
+import { HANDOFF_ORDER, setInstalledAgents } from '../agent/handoff-ui'
+import { dome } from '../bridge'
 import { $, errorText, HOLD, toast } from '../dom'
 import { icon } from '../icons'
-import { osOf, passes, setupPrompt, setupRows, type Row } from './setup'
+import { AGENT_INSTALL, AGENT_NAMES, osOf, passes, setupPrompt, setupRows, type Row } from './setup'
 
 // A row's icon and label by its class: passing, failing but optional (never blocks), or failing.
 const STATES = { ok: ['checkmark-circle', 'OK'], opt: ['add', 'Optional'], no: ['dismiss-circle', 'Missing'] } as const
@@ -21,8 +22,8 @@ export function wireSetup(): Promise<void> {
   const copyPrompt = $('setup-prompt') as HTMLButtonElement
   let prompt: string | null = null
   // This window's first page has checked: a reload (Project switch) never checks again. Survives reloads, not restarts.
-  const seen = !!sessionStorage.getItem('kapecut-setup-seen')
-  sessionStorage.setItem('kapecut-setup-seen', '1')
+  const seen = !!sessionStorage.getItem('dome-setup-seen')
+  sessionStorage.setItem('dome-setup-seen', '1')
   let toldStale = seen
   const say = (text: string) => (status.textContent = text)
   const os = osOf(navigator.platform)
@@ -43,6 +44,7 @@ export function wireSetup(): Promise<void> {
       work.then(show, (e) => (say(errorText(e)), open())).finally(() => ((recheck.disabled = false), busy(false)))
     }
     const show = (c: Checks) => {
+      setInstalledAgents(c.agents ?? (c.agent ? [c.agent] : []))
       const rows = setupRows(c, os)
       const pass = passes(rows)
       // An outdated skill never blocks, but Claude Code would load old instructions: said once per launch.
@@ -54,7 +56,7 @@ export function wireSetup(): Promise<void> {
       copyPrompt.hidden = !prompt
       open()
       if (!pass) return say('')
-      if (stale) return (toldStale = true), done(), say('Your KapeCut skill differs from this KapeCut. Update it, or Re-check to go on')
+      if (stale) return (toldStale = true), done(), say('Your DOME skill differs from this DOME. Update it, or Re-check to go on')
       say('All set')
       recheck.hidden = true
       done() // in at once (a drop now opens); the window stays a moment to show it
@@ -65,11 +67,58 @@ export function wireSetup(): Promise<void> {
       const [mark, label] = STATES[cls]
       const li = el('li', { className: cls })
       li.dataset.check = r.id
-      li.append(el('span', { className: 'eyebrow state', innerHTML: icon(mark) + label }), el('b', { textContent: r.name }), el('p', { textContent: r.detail }))
+      const title = el('b', { textContent: r.name })
+      let selectedCommand = r.command
+      let selectedRunId = r.id
+      let head: HTMLElement = title
+      if (!r.ok && r.id === 'agent') {
+        const wrap = el('div', { className: 'agent-head' })
+        const pick = document.createElement('select')
+        pick.className = 'agent-pick'
+        pick.setAttribute('aria-label', 'Choose AI agent to install')
+        for (const a of HANDOFF_ORDER) {
+          const opt = document.createElement('option')
+          opt.value = a
+          opt.textContent = AGENT_NAMES[a]
+          pick.append(opt)
+        }
+        pick.value = 'claude'
+        wrap.append(title, pick)
+        head = wrap
+        li.append(el('span', { className: 'eyebrow state', innerHTML: icon(mark) + label }), head, el('p', { textContent: r.detail }))
+        if (r.command) {
+          const code = el('code', { textContent: r.command })
+          const copy = el('button', { innerHTML: icon('copy') + 'Copy', title: 'Copy the command, then run it in a terminal' })
+          copy.setAttribute('aria-label', `Copy the ${r.name} command`)
+          copy.addEventListener('click', () => dome.clipboard.write(selectedCommand!).then(() => toast('Command copied'), (e) => say(errorText(e))))
+          const run = el('button', { className: 'run', innerHTML: icon('play') + 'Run', title: 'Open a terminal running this command' })
+          run.setAttribute('aria-label', `Run the ${r.name} command`)
+          const off = (on: boolean) => ((run.disabled = on), on ? (run.dataset.off = '') : delete run.dataset.off)
+          run.addEventListener('click', () => {
+            off(true)
+            const mine = (text: string) => run.isConnected && say(text)
+            dome.runInstall(selectedRunId).then(() => mine('Running in a terminal. Re-check when it is done'), (e) => (off(false), mine(errorText(e))))
+          })
+          pick.addEventListener('change', () => {
+            const a = pick.value as Agent
+            const labelName = AGENT_NAMES[a]
+            title.textContent = labelName
+            selectedCommand = AGENT_INSTALL[a][os]
+            selectedRunId = a === 'claude' ? 'agent' : `agent:${a}`
+            code.textContent = selectedCommand
+            copy.setAttribute('aria-label', `Copy the ${labelName} command`)
+            run.setAttribute('aria-label', `Run the ${labelName} command`)
+            off(false)
+          })
+          li.append(code, copy, run)
+        }
+        return li
+      }
+      li.append(el('span', { className: 'eyebrow state', innerHTML: icon(mark) + label }), head, el('p', { textContent: r.detail }))
       if (r.command) {
         const copy = el('button', { innerHTML: icon('copy') + 'Copy', title: 'Copy the command, then run it in a terminal' })
         copy.setAttribute('aria-label', `Copy the ${r.name} command`)
-        copy.addEventListener('click', () => kapecut.clipboard.write(r.command!).then(() => toast('Command copied'), (e) => say(errorText(e))))
+        copy.addEventListener('click', () => dome.clipboard.write(r.command!).then(() => toast('Command copied'), (e) => say(errorText(e))))
         // The terminal shows the command running, for the user to answer a password or licence prompt.
         const run = el('button', { className: 'run', innerHTML: icon('play') + 'Run', title: 'Open a terminal running this command' })
         run.setAttribute('aria-label', `Run the ${r.name} command`)
@@ -80,24 +129,24 @@ export function wireSetup(): Promise<void> {
           off(true)
           // A Re-check since may have drawn new rows: only this row's own list gets its answer.
           const mine = (text: string) => run.isConnected && say(text)
-          kapecut.runInstall(r.id).then(() => mine('Running in a terminal. Re-check when it is done'), (e) => (off(false), mine(errorText(e))))
+          dome.runInstall(r.id).then(() => mine('Running in a terminal. Re-check when it is done'), (e) => (off(false), mine(errorText(e))))
         })
         li.append(el('code', { textContent: r.command }), copy, run)
       }
       if (r.skill) {
         // Update asks before it replaces the user's copy; main does the asking.
         const install = el('button', { className: 'skill', innerHTML: icon('arrow-sync') + (r.skill === 'missing' ? 'Install skill' : 'Update skill') })
-        install.addEventListener('click', () => ask(kapecut.installSkill()))
+        install.addEventListener('click', () => ask(dome.installSkill()))
         li.append(install)
       }
       return li
     }
-    recheck.addEventListener('click', () => ask(kapecut.recheckTools()))
-    copyPrompt.addEventListener('click', () => prompt && kapecut.clipboard.write(prompt).then(() => toast('Prompt copied'), (e) => say(errorText(e))))
+    recheck.addEventListener('click', () => ask(dome.recheckTools()))
+    copyPrompt.addEventListener('click', () => prompt && dome.clipboard.write(prompt).then(() => toast('Prompt copied'), (e) => say(errorText(e))))
     // Once in, in for this run: a reload (Project switch, project.json saved) never shuts the open Project again.
-    kapecut
+    dome
       .setupPassed()
-      .then((passed) => (passed && seen ? done() : kapecut.tools().then(show)))
+      .then((passed) => (passed && seen ? done() : dome.tools().then(show)))
       .catch((e) => (say(`Could not check: ${errorText(e)}`), open()))
   })
 }

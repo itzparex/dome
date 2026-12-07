@@ -112,7 +112,7 @@ const NARROW: [string, string, string][] = [
 ]
 
 function project() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-controls-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-controls-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Controls', size: { w: 108, h: 192 }, fps: 30, scenes: ['a.html'], audio: [{ file: 'v.wav', start: 0 }] }))
   writeFileSync(join(dir, 'a.html'), '<canvas id="c" width="108" height="192"></canvas><script>window.TOTAL = 1; window.renderAt = () => {}</script>')
   writeFileSync(join(dir, 'v.wav'), '') // a Files row with its copy and add-to-Timeline buttons
@@ -171,8 +171,8 @@ async function expectNarrow(page: Page) {
 
 test('every control takes its size from the control-size tokens, and a token change resizes them all', async () => {
   const dir = project()
-  const userData = mkdtempSync(join(tmpdir(), 'kapecut-user-'))
-  const other = mkdtempSync(join(tmpdir(), 'kapecut-other-'))
+  const userData = mkdtempSync(join(tmpdir(), 'dome-user-'))
+  const other = mkdtempSync(join(tmpdir(), 'dome-other-'))
   writeFileSync(join(userData, 'recent-projects.json'), JSON.stringify([other])) // a recent Project row in Settings
   const { app, page } = await launch({ project: dir, userData })
   try {

@@ -133,7 +133,7 @@ export function deleteScene(dir: string, index: unknown, file: unknown, trash: (
           const at = index === 0 ? 0 : scenes.indexOf(order[(index as number) - 1]) + 1 || Math.min(index as number, scenes.length)
           return { ...json, scenes: [...scenes.slice(0, at), file as string, ...scenes.slice(at)] }
         }
-        await editProject(dir, back).catch((err) => console.error('[kapecut] could not put the Scene back in project.json:', err))
+        await editProject(dir, back).catch((err) => console.error('[dome] could not put the Scene back in project.json:', err))
         throw e
       }
     }

@@ -21,11 +21,11 @@ const seenOnDisk = (userData: string) => {
   }
 }
 
-// ready-env marks the Guide seen for every other launch (KAPECUT_GUIDE_SEEN=1); '' gives a real first launch.
-const firstLaunch = { KAPECUT_GUIDE_SEEN: '' }
+// ready-env marks the Guide seen for every other launch (DOME_GUIDE_SEEN=1); '' gives a real first launch.
+const firstLaunch = { DOME_GUIDE_SEEN: '' }
 
 test('the Guide opens by itself on the first launch only; the header button opens it again', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-guide-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-guide-'))
   const userData = join(root, 'user')
   try {
     let { app, page } = await launch({ userData, env: firstLaunch, waitForExport: false })
@@ -70,15 +70,15 @@ test('the Guide opens by itself on the first launch only; the header button open
 })
 
 test('on a first launch the Guide waits for the Setup window to close, not opening over it', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-guide-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-guide-'))
   try {
     // An outdated skill lets the app in while the Setup window stays to say so, until Re-check (setup.e2e.ts).
     const home = join(root, 'home')
-    cpSync(resolve('skills/kapecut'), join(home, '.claude', 'skills', 'kapecut'), { recursive: true })
-    writeFileSync(join(home, '.claude', 'skills', 'kapecut', 'SKILL.md'), 'my own edit')
+    cpSync(resolve('skills/dome'), join(home, '.claude', 'skills', 'dome'), { recursive: true })
+    writeFileSync(join(home, '.claude', 'skills', 'dome', 'SKILL.md'), 'my own edit')
     const { app, page } = await launch({ userData: join(root, 'user'), env: { ...firstLaunch, USERPROFILE: home, HOME: home }, waitForExport: false })
     try {
-      const setup = page.getByRole('dialog', { name: /KapeCut needs/ })
+      const setup = page.getByRole('dialog', { name: /DOME needs/ })
       await expect(setup.locator('#setup-status')).toHaveText(/Update it, or Re-check to go on/)
       // Enabled once the launch has decided about the Guide: it stays shut while Setup shows.
       await expect(page.locator('#guide')).toBeEnabled({ timeout: 15_000 })
@@ -101,7 +101,7 @@ test('the model warning sits on the empty editor and beside Connect your agent',
   await expect(page.locator('#stage .error .model-warning')).toBeVisible()
   await app.close()
 
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-guide-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-guide-'))
   try {
     const folder = join(root, 'Lumen')
     mkdirSync(folder)

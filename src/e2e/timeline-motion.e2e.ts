@@ -11,7 +11,7 @@ import { join } from 'node:path'
 
 // Three `total` s Scenes (1.5 s by default) and tone.wav from 0 s.
 function project(total: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-tl-motion-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-tl-motion-'))
   const scenes = ['a.html', 'b.html', 'c.html']
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Motion', size: { w: 108, h: 192 }, fps: 30, scenes, audio: [{ file: 'tone.wav', start: 0 }] }))
   for (const s of scenes) writeFileSync(join(dir, s), `<canvas id="c" width="108" height="192"></canvas><script>window.TOTAL = ${total}; window.renderAt = () => {}</script>`)

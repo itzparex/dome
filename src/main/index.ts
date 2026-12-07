@@ -13,7 +13,8 @@ import { ownLanded, ownTemp, ownWrite } from './owned-writes'
 import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-files'
 import { writeSession } from './session-file'
 import { handleUpdates } from './updates'
-import { blurs, ground, readSettings, withIdleMinutes, withTheme, writeSettings, type Settings } from './settings'
+import { blurs, ground, readSettings, withHandoffAgent, withIdleMinutes, withTheme, writeSettings, type Settings } from './settings'
+import { handoffTask } from './handoff'
 import { runInstall } from './terminal'
 import { allPass, installSkill, mediaChecks, refreshPath, runChecks, skillState, withInstallDirs, type Checks } from './setup-checks'
 
@@ -21,7 +22,7 @@ if (process.platform !== 'win32') process.env.PATH = withInstallDirs(process.env
 
 // The app page and the Project's Scenes share one origin so the viewer can call renderAt() inside the Scene frame.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'kapecut', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: 'dome', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
 // The open Project folder, or null. Every /project/ URL is served from it, so switching re-points the path guard too.
@@ -59,13 +60,13 @@ function useProject(win: BrowserWindow, dir: string) {
   projectDir = watched
   opens++
   // Claude checks this file names the folder it works in before any job (ADR 0005). The Project still opens without it.
-  writeSession(sessionFile(), watched).catch((e) => console.error('[kapecut] could not write the Session file:', e))
+  writeSession(sessionFile(), watched).catch((e) => console.error('[dome] could not write the Session file:', e))
   stopWatch = watchProject(watched, (file) => {
     // The app's own notes.json writes never reach the page, so they reload nothing (no loop with Claude's writes).
     if (file === 'notes.json' && ownNotesWrite(watched)) return
     if (file === 'project.json' && ownWrite(join(watched, 'project.json'))) return // the Timeline's own edits
     // The rest of the app's own writes: temp files, Note pictures, an Export's scratch. Not Claude activity (ADR 0005).
-    if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.kapecut-export-/.test(file)) return
+    if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-export-/.test(file)) return
     // An Export's MP4 saved in the Project: Files lists it, but it is the app's own (own = true, not Claude activity).
     if (!win.isDestroyed()) win.webContents.send('file-saved', file, ownLanded(join(watched, file)))
   })
@@ -74,12 +75,12 @@ function useProject(win: BrowserWindow, dir: string) {
 // A fresh page per Project, so nothing of the old one (Scene frame, transport, listeners) survives.
 function openProject(win: BrowserWindow, dir: string) {
   if (!passed) return 'Install what the Setup window lists first'
-  if (!isFolder(dir)) return `${dir} is not a folder KapeCut can open`
+  if (!isFolder(dir)) return `${dir} is not a folder DOME can open`
   useProject(win, dir)
   try {
     writeFileSync(recentFile(), JSON.stringify(addRecent(savedRecent(), projectDir!)))
   } catch (e) {
-    console.error('[kapecut] could not save recent Projects:', e) // the Project still opens
+    console.error('[dome] could not save recent Projects:', e) // the Project still opens
   }
   win.webContents.reload()
 }
@@ -115,8 +116,8 @@ function serve(req: Request) {
 // shortcut: a quarantined Mac app run outside Applications is translocated to a temp path that goes when it quits;
 // install-mac.sh puts it in /Applications unquarantined. Warn in Setup if users hit it.
 // out/main/ -> repo root: the installer keeps that layout, unpacked (package-files.test.ts), like the icon.
-const SKILL_FROM = join(__dirname, '../../skills/kapecut')
-const skillTo = () => join(homedir(), '.claude', 'skills', 'kapecut') // per call: USERPROFILE / HOME decide it
+const SKILL_FROM = join(__dirname, '../../skills/dome')
+const skillTo = () => join(homedir(), '.claude', 'skills', 'dome') // per call: USERPROFILE / HOME decide it
 // Until every check passes no Project opens, here as well as in the page (the launch one waits in onPass).
 let passed = false
 let onPass = () => {} // runs once, on the first pass
@@ -156,13 +157,17 @@ async function copyAll(paths: string[]) {
 }
 
 app.whenReady().then(() => {
-  protocol.handle('kapecut', serve)
+  protocol.handle('dome', serve)
   handleProjectFiles()
   // Text only, size capped: the page copies the prompts it builds. Scenes cannot reach the bridge (ADR 0003).
   handle('clipboard:write', (_e, text: unknown) => {
     if (typeof text !== 'string' || text.length > MAX_CLIPBOARD) throw new Error('Nothing to copy, or too much')
     clipboard.writeText(text)
   })
+  // Hands off a task prompt to the selected AI agent CLI (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent) or clipboard.
+  handle('agent:handoff', (_e, target: unknown, prompt: unknown) =>
+    handoffTask({ target, prompt, projectDir, copy: (text) => clipboard.writeText(text) }),
+  )
   // The page's first ask gets checks begun now, while the window and page load, so a launch waits on them less.
   let early: Promise<Checks> | null = checks()
   handle('tools', () => {
@@ -176,9 +181,9 @@ app.whenReady().then(() => {
   handle('tools:run', (_e, id: unknown) => runInstall(id))
   handleExport(() => projectDir)
   let settings = readSettings(settingsFile())
-  // e2e and shots set KAPECUT_GUIDE_SEEN=1 (scripts/ready-env.mjs): every launch has a fresh profile, so the Guide
+  // e2e and shots set DOME_GUIDE_SEEN=1 (scripts/ready-env.mjs): every launch has a fresh profile, so the Guide
   // would open over the editor in each; guide.e2e.ts clears it to test the first launch.
-  handle('settings:get', () => ({ ...settings, guideSeen: settings.guideSeen || process.env.KAPECUT_GUIDE_SEEN === '1' }))
+  handle('settings:get', () => ({ ...settings, guideSeen: settings.guideSeen || process.env.DOME_GUIDE_SEEN === '1' }))
   // The window's ground before CSS paints: kept on the theme's --bg, also when System follows an OS change. Glass (#20)
   // blurs the desktop behind a clear ground, switched live: Windows acrylic, Mac vibrancy, none on Linux.
   // Off where the OS cannot blur or the user asked for less transparency: there Glass is solid ink. Set on a change only.
@@ -210,16 +215,17 @@ app.whenReady().then(() => {
     paintGround()
     return theme
   })
+  handle('settings:handoff-agent', async (_e, target: unknown) => (await save(withHandoffAgent(settings, target))).handoffAgent)
   // The Guide opened by itself once (#27): never again.
   handle('settings:guide-seen', async () => (await save({ ...settings, guideSeen: true })).guideSeen)
   // Read in step by the preload, so the page has its theme before it first paints (#114).
   on('settings:theme-now', (e) => (e.returnValue = settings.theme))
 
-  // e2e and shots set KAPECUT_HIDDEN=1: see-through, click-through, shown without focus, so a run never covers or steals
+  // e2e and shots set DOME_HIDDEN=1: see-through, click-through, shown without focus, so a run never covers or steals
   // from the user's work. Shown, as one left hidden stalls screenshots; on screen, as off it a resize gets a wrong inset.
-  const hidden = process.env.KAPECUT_HIDDEN === '1'
+  const hidden = process.env.DOME_HIDDEN === '1'
   // The Mac Dock ignores the window icon and shows the running bundle's: Electron.app in dev and e2e.
-  if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../resources/logo/kapecut-512.png'))
+  if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../resources/logo/dome-512.png'))
   const win = new BrowserWindow({
     ...(hidden && { show: false, opacity: 0, type: 'toolbar' }), // toolbar: no taskbar or Alt+Tab entry
     width: 1280,
@@ -236,10 +242,10 @@ app.whenReady().then(() => {
     // header's controls, while the app hides its own buttons (app.css, data-platform from the preload).
     // active: Glass's vibrancy stays blurred while another app has focus.
     ...(process.platform === 'darwin' && { trafficLightPosition: { x: 24, y: 27 }, visualEffectState: 'active' }),
-    title: 'KapeCut',
+    title: 'DOME',
     // Window and taskbar icon (docs/design/logo.md). The .ico carries the hand-checked 16-48 px sizes, a PNG would be
     // shrunk from 256. out/main/ -> repo root, in dev and in the build.
-    icon: join(__dirname, '../../resources/logo', process.platform === 'win32' ? 'kapecut.ico' : 'kapecut-256.png'),
+    icon: join(__dirname, '../../resources/logo', process.platform === 'win32' ? 'dome.ico' : 'dome-256.png'),
     webPreferences: { preload: join(__dirname, '../preload/index.js') },
   })
   paintGround() // Glass blurs from the first frame
@@ -276,12 +282,12 @@ app.whenReady().then(() => {
   win.on('leave-full-screen', () => sendFullScreen(false))
   on('window:full-screen-now', (e) => (e.returnValue = win.isFullScreen()))
   handleUpdates(win.webContents)
-  // KAPECUT_PROJECT (set by the e2e tests) wins over the last opened Project.
-  const start = [process.env.KAPECUT_PROJECT, readRecent()[0]].find(isFolder)
+  // DOME_PROJECT (set by the e2e tests) wins over the last opened Project.
+  const start = [process.env.DOME_PROJECT, readRecent()[0]].find(isFolder)
   if (start) onPass = () => useProject(win, start)
   // Update replaces the folder whole and the user may have edited their copy, so main asks, whatever the page did.
   handle('tools:install-skill', async () => {
-    const ask: Electron.MessageBoxOptions = { type: 'question', buttons: ['Update', 'Cancel'], defaultId: 1, cancelId: 1, message: "Replace your ~/.claude/skills/kapecut with this KapeCut's copy?", detail: 'Your changes to it are lost.' }
+    const ask: Electron.MessageBoxOptions = { type: 'question', buttons: ['Update', 'Cancel'], defaultId: 1, cancelId: 1, message: "Replace your ~/.claude/skills/dome with this DOME's copy?", detail: 'Your changes to it are lost.' }
     const state = skillState(SKILL_FROM, skillTo())
     if (state === 'missing' || (state === 'outdated' && (await dialog.showMessageBox(win, ask)).response === 0)) installSkill(SKILL_FROM, skillTo())
     return checks()
@@ -322,11 +328,11 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => app.quit())
-// With KapeCut closed no Project is open: Claude finds no Session file and stops, instead of trusting the last one.
+// With DOME closed no Project is open: Claude finds no Session file and stops, instead of trusting the last one.
 app.on('will-quit', () => {
   try {
     rmSync(sessionFile(), { force: true })
   } catch (e) {
-    console.error('[kapecut] could not remove the Session file:', e)
+    console.error('[dome] could not remove the Session file:', e)
   }
 })

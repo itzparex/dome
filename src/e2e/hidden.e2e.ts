@@ -16,11 +16,11 @@ const ignoreMouse = (app: ElectronApplication, ignore: boolean) =>
   app.evaluate(({ BrowserWindow }, ignore) => BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(ignore), ignore)
 
 test('under e2e the window is see-through, click-through, out of Alt+Tab and never takes focus, and still paints', async () => {
-  test.skip(process.env.KAPECUT_HIDDEN !== '1', 'windows shown on purpose (KAPECUT_HIDDEN=0)')
+  test.skip(process.env.DOME_HIDDEN !== '1', 'windows shown on purpose (DOME_HIDDEN=0)')
   test.skip(process.platform !== 'win32', 'opacity and the window checks are Windows only')
   const { app, page } = await launch({ waitForExport: false })
   try {
-    await expect(page.getByRole('heading', { name: 'KapeCut', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'DOME', exact: true })).toBeVisible()
     const win = await app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows()[0]
       const b = w.getBounds()

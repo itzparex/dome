@@ -35,6 +35,10 @@ body {
 /* Light and Glass (tokens.css): the wash or tint in place of grain, and every floating surface frosts what is under it. */
 :root[data-theme='light'] body { background: var(--wash), var(--bg); background-blend-mode: normal; }
 :root[data-theme='glass'] body { background: var(--tint); }
+:root[data-platform='web'][data-theme='glass'] body {
+  background: radial-gradient(120% 80% at 0% 0%, rgb(140 168 115 / 0.14) 0%, transparent 55%),
+    radial-gradient(100% 80% at 100% 100%, rgb(67 53 40 / 0.32) 0%, transparent 65%), var(--bg);
+}
 :root[data-theme='glass'] .segmented { background: var(--tint); } /* a see-through well, not a solid hole in the card */
 :root:is([data-theme='light'], [data-theme='glass']) :is(.window, #settings, #agent-status, .pop, .toast) { backdrop-filter: var(--frost); box-shadow: inset 0 1px 0 var(--edge), var(--shadow); }
 :root:is([data-theme='light'], [data-theme='glass']) :is(#settings-panel, #guide-panel) { background: var(--panel-2); backdrop-filter: var(--frost); }
@@ -49,9 +53,10 @@ body {
 header { padding: 18px var(--gutter); display: flex; gap: 14px; align-items: baseline; }
 header h1 { margin: 0; font: 22px/var(--lead-display) var(--display); letter-spacing: var(--track-display); }
 header h1 b { color: var(--accent); font-weight: inherit; }
-/* The mark (resources/logo/kapecut-mark.svg without its tile): the wordmark's cap height, standing on its baseline */
-header h1 svg { height: 0.72em; width: auto; margin-right: 0.4em; fill: var(--accent); }
-header h1 .bar { fill: var(--text); }
+/* The mark (resources/logo/dome-mark.svg without its tile): aligned with the wordmark's cap height */
+header h1 svg { height: 0.78em; width: auto; margin-right: 0.35em; vertical-align: -0.05em; }
+header h1 .dome { fill: var(--brand-dome); }
+header h1 .play { fill: var(--brand-play); }
 header #export-status { margin-left: auto; color: var(--muted); }
 header > :not(#export-status, #project) { flex-shrink: 0; white-space: nowrap; } /* a long status wraps, the controls never do */
 /* The header is the window's title bar (frameless window): it drags the window, its controls do not. */
@@ -89,7 +94,7 @@ body:has(.files.dropping) header { -webkit-app-region: no-drag; }
 /* macOS draws its own traffic lights at the header's left (trafficLightPosition in main, x on the gutter): the app's
    buttons give way and the logo starts past the three 14 px lights and their 6 px gaps, plus the header's gap. Full
    screen hides the lights, so the room goes too. */
-:root[data-platform='darwin'] .win-buttons { display: none; }
+:root[data-platform='darwin'] .win-buttons, :root[data-platform='web'] .win-buttons { display: none; }
 :root[data-platform='darwin']:not([data-full-screen]) header { padding-left: calc(var(--gutter) + 3 * 14px + 2 * 6px + 14px); }
 #resolution {
   align-self: center;
@@ -150,7 +155,12 @@ iframe.export { position: fixed; top: 0; left: 0; border: 0; visibility: hidden;
 #recent > div:hover .del, #recent:focus-within .del { opacity: 1; }
 #recent .del:hover { color: var(--text); }
 
+.error .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--control-gap); margin-top: 8px; }
 .error .primary { justify-self: center; margin-top: 8px; }
+.error .actions .primary { margin-top: 0; }
+.error .handoff { display: flex; align-items: center; gap: var(--control-gap); height: var(--control-h); padding: 0 var(--control-pad-x); border: 1.5px solid var(--frame); border-radius: 999px; background: var(--panel); color: var(--text); font: 600 var(--control-font)/var(--lead-label) var(--sans); cursor: pointer; }
+.error .handoff:hover { background: var(--panel-2); border-color: var(--accent); color: var(--accent); }
+.error .handoff:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 
 .primary {
   align-self: center;
@@ -261,7 +271,11 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 #settings-recent button { text-align: right; }
 #settings-recent > span { padding: 0 var(--control-pad-x-small); color: var(--dim); font-size: 13px; line-height: var(--lead-dense); }
 #idle-minutes { width: 64px; flex-shrink: 0; height: var(--control-h); padding: 0 var(--control-pad-x-small); border: 1.5px solid var(--frame); border-radius: 8px; background: var(--panel); color: var(--text); font: 500 var(--control-font)/var(--lead-label) var(--mono); }
-#idle-minutes:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+#idle-minutes:focus-visible, #handoff-agent:focus-visible, .agent-pick:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+#handoff-agent, .agent-pick { flex-shrink: 0; height: var(--control-h); padding: 0 var(--control-pad-x-small); border: 1.5px solid var(--frame); border-radius: 8px; background: var(--panel-2); color: var(--text); font: 500 var(--control-font)/var(--lead-label) var(--sans); cursor: pointer; }
+#handoff-agent option, .agent-pick option { background: var(--panel-2); color: var(--text); }
+#setup-list .agent-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#setup-list .agent-pick { height: var(--control-h-small); font-size: 11px; line-height: var(--lead-label); }
 /* Theme: a segmented radio group. Each radio covers its label unseen, so it is what a click or a key lands on. */
 .segmented { display: flex; flex-shrink: 0; padding: 2px; border: 1.5px solid var(--frame); border-radius: 10px; background: var(--bg); }
 .segmented label { position: relative; display: flex; align-items: center; height: var(--control-h); padding: 0 var(--control-pad-x); border-radius: 7px; color: var(--muted); font: 500 var(--control-font)/var(--lead-label) var(--mono); text-transform: uppercase; letter-spacing: var(--track-caps); }
@@ -608,10 +622,86 @@ main:has(> .timeline[hidden]) { grid-template-rows: minmax(0, 1fr); } /* no empt
 @container (max-width: 700px) {
   #view .titlebar .model-warning { display: none; }
 }
+@container (max-width: 500px) {
+  #handoff-menu .label { display: none; }
+  #handoff-menu summary { padding: 0 var(--control-pad-x-small); }
+}
 @container (max-width: 440px) {
   .connect .label { display: none; }
   #view .connect { padding: 0 var(--control-pad-x-small); } /* the id outweighs the connected face's pill padding */
 }
+
+/* Multi-AI handoff dropdown (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent, or copy for any AI) */
+.handoff-menu { position: relative; flex: none; }
+.handoff-menu summary {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--control-gap) - 1px);
+  height: var(--control-h);
+  padding: 0 var(--control-pad-x-small);
+  border: 1.5px solid var(--frame);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: 500 var(--control-font)/var(--lead-label) var(--sans);
+  list-style: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.handoff-menu summary::-webkit-details-marker { display: none; }
+.handoff-menu summary:hover { background: var(--panel); border-color: var(--accent); color: var(--accent); }
+.handoff-menu summary:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.handoff-menu[open] summary { border-color: var(--accent); color: var(--accent); }
+.handoff-menu[data-disabled='true'] { opacity: 0.4; pointer-events: none; }
+.handoff-menu .menu {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 224px;
+  max-height: 260px;
+  overflow-y: auto;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: var(--panel-2);
+  border: 1.5px solid var(--frame);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.handoff-menu.drop-up .menu { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
+.handoff-menu:not([open]) .menu { display: none; }
+.handoff-menu .menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--control-gap);
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 4px var(--control-pad-x-small);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: 500 var(--control-font)/var(--lead-label) var(--sans);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.handoff-menu .menu button:hover, .handoff-menu .menu button:focus-visible { background: var(--panel); outline: none; }
+.handoff-menu .menu button[data-selected='true'] { color: var(--accent); }
+.handoff-menu .menu button.missing .agent-name { color: var(--muted); }
+.handoff-menu .menu .agent-tag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--dim);
+  font: 500 10px/var(--lead-label) var(--mono);
+  text-transform: uppercase;
+  letter-spacing: var(--track-mono);
+}
+.handoff-menu .menu button:not(.missing) .agent-tag { color: var(--accent); }
+.handoff-menu .menu .sep { height: 1px; margin: 3px 4px; background: var(--frame); }
 
 .toast {
   position: fixed;
@@ -721,9 +811,9 @@ main:has(> .timeline[hidden]) { grid-template-rows: minmax(0, 1fr); } /* no empt
 }
 .notes .titlebar .filter[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 
-/* Copy Prompt (#56) at the foot of Notes: amber while Notes are open, a plain frame when none are. */
-#notes-foot { flex: none; margin-top: auto; padding: 10px; }
-#copy-prompt { width: 100%; display: flex; align-items: center; justify-content: center; gap: var(--control-gap); white-space: nowrap; }
+/* Copy Prompt (#56) + Send to AI menu at the foot of Notes: accent while Notes are open, a plain frame when none are. */
+#notes-foot { flex: none; margin-top: auto; padding: 10px; display: flex; align-items: center; gap: var(--control-gap); }
+#copy-prompt { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: var(--control-gap); white-space: nowrap; }
 #copy-prompt:disabled { opacity: 1; background: none; box-shadow: inset 0 0 0 1.5px var(--frame); color: var(--dim); }
 #copy-prompt svg { stroke-width: 2.4; }
 

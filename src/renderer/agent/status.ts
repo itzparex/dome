@@ -4,10 +4,10 @@
 export const IDLE_MS = 15 * 60_000
 
 /** The Agent's handshake in the Project (ADR 0005, 0008): the Connect prompt asks for it, its existence means connected. */
-export const HANDSHAKE = '.kapecut/agent.json'
+export const HANDSHAKE = '.dome/agent.json'
 
 /** The handshake Projects connected before agent.json hold: still means connected (ADR 0008). */
-export const OLD_HANDSHAKE = '.kapecut/claude.json'
+export const OLD_HANDSHAKE = '.dome/claude.json'
 
 /** Every file that means connected. */
 export const HANDSHAKES = [HANDSHAKE, OLD_HANDSHAKE]

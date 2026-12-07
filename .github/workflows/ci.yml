@@ -7,7 +7,7 @@ on:
 
 jobs:
   check:
-    # Windows, the platform KapeCut ships on, and macOS, which gets the .dmg. Electron e2e runs headed on both without a
+    # Windows, the platform DOME ships on, and macOS, which gets the .dmg. Electron e2e runs headed on both without a
     # display server.
     strategy:
       fail-fast: false

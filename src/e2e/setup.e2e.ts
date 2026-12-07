@@ -8,7 +8,7 @@ import { basename, delimiter, dirname, join, resolve } from 'node:path'
 
 // The Setup window (#89). Every other e2e passes it through scripts/ready-env.mjs (a temp home holding the skill, a
 // dummy codex on PATH); these launch without that to prove the gate.
-const SKILL = resolve('skills/kapecut')
+const SKILL = resolve('skills/dome')
 const PATH_KEY = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH' // Windows spells it Path
 // Off Windows main appends the usual install dirs to PATH: an ffmpeg there is found whatever PATH the launch gets.
 const ffmpegAppended = process.platform !== 'win32' && withInstallDirs('', homedir()).split(':').some((d) => existsSync(join(d, 'ffmpeg')))
@@ -25,7 +25,7 @@ const cleanUp = (root: string) => {
 
 test('with ffmpeg and every Agent off PATH the Setup window blocks Open folder; Re-check after a fix lets the user in', async () => {
   test.skip(ffmpegAppended, FFMPEG_APPENDED)
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = join(root, 'Alpha')
     mkdirSync(dir)
@@ -33,7 +33,7 @@ test('with ffmpeg and every Agent off PATH the Setup window blocks Open folder; 
     writeFileSync(join(dir, 'a.html'), '<canvas id="c" width="200" height="200"></canvas><script>window.TOTAL = 1; window.renderAt = () => {}</script>')
     const { app, page } = await launch({ project: dir, userData: join(root, 'user'), env: { [PATH_KEY]: '' }, waitForExport: false })
     try {
-      const setup = page.getByRole('dialog', { name: /KapeCut needs/ })
+      const setup = page.getByRole('dialog', { name: /DOME needs/ })
       await expect(setup).toBeVisible()
       await expect(setup.locator('li[data-check="ffmpeg"]')).toHaveClass(/\bno\b/)
       await expect(setup.locator('li[data-check="ffmpeg"] code')).toBeVisible()
@@ -71,7 +71,7 @@ test('with ffmpeg and every Agent off PATH the Setup window blocks Open folder; 
       await expect(setup.locator('#setup-status')).toHaveText('All set')
       expect(await setup.locator('#setup-recheck').isVisible()).toBe(false)
       await expect(setup).toBeHidden()
-      await expect(page).toHaveTitle('Alpha - KapeCut') // the launch Project opens once they pass
+      await expect(page).toHaveTitle('Alpha - DOME') // the launch Project opens once they pass
       expect(existsSync(join(root, 'user', 'session.json'))).toBe(true)
       await page.locator('#projects summary').click()
       await expect(page.locator('#open-folder')).toBeEnabled()
@@ -85,14 +85,14 @@ test('with ffmpeg and every Agent off PATH the Setup window blocks Open folder; 
 
 test('with an Agent found and ffmpeg missing, Copy Prompt copies the ffmpeg command for the Agent to run', async () => {
   test.skip(ffmpegAppended, FFMPEG_APPENDED)
-  const bin = process.env.KAPECUT_DUMMY_BIN
-  if (!bin) throw new Error('KAPECUT_DUMMY_BIN is unset: run through playwright.config.ts, whose globalSetup (scripts/ready-env.mjs) sets it')
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const bin = process.env.DOME_DUMMY_BIN
+  if (!bin) throw new Error('DOME_DUMMY_BIN is unset: run through playwright.config.ts, whose globalSetup (scripts/ready-env.mjs) sets it')
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const { app, page } = await launch({ userData: join(root, 'user'), env: { [PATH_KEY]: bin }, waitForExport: false })
     const had = await app.evaluate(({ clipboard }) => clipboard.readText()) // the user's clipboard, given back after
     try {
-      const setup = page.getByRole('dialog', { name: /KapeCut needs/ })
+      const setup = page.getByRole('dialog', { name: /DOME needs/ })
       await expect(setup.locator('li[data-check="ffmpeg"]')).toHaveClass(/\bno\b/)
       await expect(setup.locator('li[data-check="agent"]')).toHaveClass(/\bok\b/)
       await app.evaluate(({ clipboard }) => clipboard.writeText(''))
@@ -114,7 +114,7 @@ test('with an Agent found and ffmpeg missing, Copy Prompt copies the ffmpeg comm
 test("Run on a missing row opens a terminal running that row's command (spawn stubbed: nothing installs)", async () => {
   // Off Windows main appends the install dirs to PATH: an Agent there leaves no missing Agent row to Run.
   test.skip(process.platform !== 'win32' && !!findAgent({ PATH: withInstallDirs('', homedir()) }), 'main finds an Agent in an install dir it appends to PATH')
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const { app, page } = await launch({ userData: join(root, 'user'), env: { [PATH_KEY]: '' }, waitForExport: false })
     try {
@@ -132,7 +132,7 @@ test("Run on a missing row opens a terminal running that row's command (spawn st
           return child
         }) as never
       }, nowhere)
-      const row = page.getByRole('dialog', { name: /KapeCut needs/ }).locator('li[data-check="agent"]')
+      const row = page.getByRole('dialog', { name: /DOME needs/ }).locator('li[data-check="agent"]')
       const command = await row.locator('code').textContent()
       const run = row.getByRole('button', { name: 'Run the Claude Code command' })
       await run.click()
@@ -150,17 +150,17 @@ test("Run on a missing row opens a terminal running that row's command (spawn st
 
 test('the optional skill: Install skill copies it while another check fails; a changed copy asks before Update overwrites it', async () => {
   test.skip(ffmpegAppended, FFMPEG_APPENDED)
-  const bin = process.env.KAPECUT_DUMMY_BIN
-  if (!bin) throw new Error('KAPECUT_DUMMY_BIN is unset: run through playwright.config.ts')
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const bin = process.env.DOME_DUMMY_BIN
+  if (!bin) throw new Error('DOME_DUMMY_BIN is unset: run through playwright.config.ts')
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   const home = join(root, 'home')
-  const installed = join(home, '.claude', 'skills', 'kapecut')
+  const installed = join(home, '.claude', 'skills', 'dome')
   // Both launches: ffmpeg missing keeps the window up, so the skill row and its button show.
   const asHome = { userData: join(root, 'user'), env: { USERPROFILE: home, HOME: home, [PATH_KEY]: bin }, waitForExport: false }
   try {
     let { app, page } = await launch(asHome)
     try {
-      const setup = page.getByRole('dialog', { name: /KapeCut needs/ })
+      const setup = page.getByRole('dialog', { name: /DOME needs/ })
       const row = setup.locator('li[data-check="skill"]')
       await expect(row).toHaveClass(/\bopt\b/)
       await expect(row.locator('.state')).toHaveText('Optional')
@@ -209,7 +209,7 @@ test('the optional skill: Install skill copies it while another check fails; a c
 
 test('only a non-Claude Agent on PATH and no skill: Setup passes', async () => {
   test.skip(process.platform === 'linux', 'Linux finds Chrome or Edge on PATH, which this test cuts down')
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     // PATH: a fake codex and the machine's ffmpeg and ffprobe, so no Claude Code this machine has is found. A tool beside
     // a real Agent (Claude Code shares ~/.local/bin with ffmpeg on a dev machine) is copied in instead of its folder.
@@ -239,24 +239,24 @@ test('only a non-Claude Agent on PATH and no skill: Setup passes', async () => {
 })
 
 test('an outdated skill never blocks: Setup says so once, with Update skill, and Re-check goes on', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const home = join(root, 'home')
-    cpSync(SKILL, join(home, '.claude', 'skills', 'kapecut'), { recursive: true })
-    writeFileSync(join(home, '.claude', 'skills', 'kapecut', 'SKILL.md'), 'my own edit')
+    cpSync(SKILL, join(home, '.claude', 'skills', 'dome'), { recursive: true })
+    writeFileSync(join(home, '.claude', 'skills', 'dome', 'SKILL.md'), 'my own edit')
     const { app, page } = await launch({ userData: join(root, 'user'), env: { USERPROFILE: home, HOME: home }, waitForExport: false })
     try {
-      const setup = page.getByRole('dialog', { name: /KapeCut needs/ })
+      const setup = page.getByRole('dialog', { name: /DOME needs/ })
       await expect(setup.locator('li[data-check="skill"]')).toHaveClass(/\bopt\b/)
       await expect(setup.locator('li[data-check="skill"]').getByRole('button', { name: 'Update skill' })).toBeVisible()
-      await expect(setup.locator('#setup-status')).toHaveText('Your KapeCut skill differs from this KapeCut. Update it, or Re-check to go on')
+      await expect(setup.locator('#setup-status')).toHaveText('Your DOME skill differs from this DOME. Update it, or Re-check to go on')
       await page.locator('#projects summary').click() // in, not blocked: a Project may open
 
       await expect(page.locator('#open-folder')).toBeEnabled()
       await page.keyboard.press('Escape')
       await setup.getByRole('button', { name: 'Re-check' }).click()
       await expect(setup).toBeHidden()
-      expect(readFileSync(join(home, '.claude', 'skills', 'kapecut', 'SKILL.md'), 'utf8')).toBe('my own edit')
+      expect(readFileSync(join(home, '.claude', 'skills', 'dome', 'SKILL.md'), 'utf8')).toBe('my own edit')
     } finally {
       await app.close().catch(() => {})
     }
@@ -266,10 +266,10 @@ test('an outdated skill never blocks: Setup says so once, with Update skill, and
 })
 
 test('every check passing shows no Setup window', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const home = join(root, 'home')
-    cpSync(SKILL, join(home, '.claude', 'skills', 'kapecut'), { recursive: true })
+    cpSync(SKILL, join(home, '.claude', 'skills', 'dome'), { recursive: true })
     const { app, page } = await launch({ userData: join(root, 'user'), env: { USERPROFILE: home, HOME: home }, waitForExport: false })
     try {
       await expect(page.locator('.error')).toBeVisible() // the No Project state: past the gate
@@ -283,19 +283,19 @@ test('every check passing shows no Setup window', async () => {
 })
 
 test('a long status line wraps beside the buttons, never into them: Copy Prompt and Re-check stay one line', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     // No Agent anywhere main looks (the launch's temp home has none): the Setup window stays.
     const { page, app } = await launch({ userData: join(root, 'user'), env: { [PATH_KEY]: '' }, waitForExport: false })
     try {
-      const setup = page.getByRole('dialog', { name: /KapeCut needs/ })
+      const setup = page.getByRole('dialog', { name: /DOME needs/ })
       await expect(setup).toBeVisible()
       const prompt = setup.locator('#setup-prompt')
       await prompt.evaluate((b: HTMLButtonElement) => (b.hidden = false)) // shown while an Agent is found: both buttons share the row
       const boxes = () => Promise.all(['#setup-prompt', '#setup-recheck'].map((s) => setup.locator(s).boundingBox()))
       const before = await boxes()
       // The longest status the row gets: a Mac Run that Automation refused (macOS check, #15).
-      await setup.locator('#setup-status').evaluate((p) => (p.textContent = 'Could not open a terminal (exit code 1): 73:160: execution error: Not authorized to send Apple events to Terminal. (-1743). Allow KapeCut to control Terminal in System Settings > Privacy & Security > Automation'))
+      await setup.locator('#setup-status').evaluate((p) => (p.textContent = 'Could not open a terminal (exit code 1): 73:160: execution error: Not authorized to send Apple events to Terminal. (-1743). Allow DOME to control Terminal in System Settings > Privacy & Security > Automation'))
       const after = await boxes()
       for (const [i, box] of after.entries()) expect({ w: box!.width, h: box!.height }).toEqual({ w: before[i]!.width, h: before[i]!.height })
     } finally {

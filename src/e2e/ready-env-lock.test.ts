@@ -8,7 +8,7 @@ import { holdLock } from '../../scripts/ready-env.mjs'
 
 // Parallel agents each ran the full e2e at once and starved the machine into false failures (retro, 2026-11-24):
 // readyEnv() holds one lock per repo, so Electron runs from every worktree queue instead.
-const lockFile = () => join(mkdtempSync(join(tmpdir(), 'kapecut-lock-')), 'e2e.lock')
+const lockFile = () => join(mkdtempSync(join(tmpdir(), 'dome-lock-')), 'e2e.lock')
 
 test('takes a free lock and gives it back', () => {
   const file = lockFile()

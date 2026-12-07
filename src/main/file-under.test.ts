@@ -23,8 +23,8 @@ it('refuses backslashes on every platform', () => {
 })
 
 it('refuses a link inside the root that points outside it, keeps one that stays inside', () => {
-  const real = mkdtempSync(join(tmpdir(), 'kapecut-root-'))
-  const outside = mkdtempSync(join(tmpdir(), 'kapecut-outside-'))
+  const real = mkdtempSync(join(tmpdir(), 'dome-root-'))
+  const outside = mkdtempSync(join(tmpdir(), 'dome-outside-'))
   writeFileSync(join(outside, 'secret.txt'), 'x')
   mkdirSync(join(real, 'assets'))
   writeFileSync(join(real, 'assets', 'a.png'), 'x')

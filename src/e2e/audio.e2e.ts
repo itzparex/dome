@@ -14,7 +14,7 @@ const scene = (color: string) => `<canvas id="c" width="200" height="200"></canv
 // Three 0.5 s Scenes; tone.wav starts with Scene b, bad.wav is not audio, gone.wav does not exist, late.wav starts
 // after the video ends (and does not exist either).
 function project() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-audio-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-audio-'))
   const audio = [
     { file: 'tone.wav', start: 0.5 },
     { file: 'bad.wav', start: 0 },
@@ -57,7 +57,7 @@ test('one lane per Audio file with its waveform at its start; a bad file marks o
 
     // Fixing an Audio file clears its lane's error; an edit to the audio list re-lays the lanes.
     // Whole, in one rename: a save event mid-write would decode half a file.
-    const fixed = join(mkdtempSync(join(tmpdir(), 'kapecut-wav-')), 'bad.wav')
+    const fixed = join(mkdtempSync(join(tmpdir(), 'dome-wav-')), 'bad.wav')
     writeFileSync(fixed, wav(1))
     renameSync(fixed, join(dir, 'bad.wav'))
     await expect(lane(page, 1).locator('.badge')).toBeHidden()

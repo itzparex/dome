@@ -8,7 +8,7 @@ import { scenePixel } from './scene-pixel'
 // One 1 s Scene at 1280x720, 30 fps: red before 0.5 s, green from there. From 0.7 s (past the 0.5 s thumbnail) a draw waits on
 // window.openGate(), so the Export holds mid-file.
 function project() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 1280, h: 720 }, fps: 30, scenes: ['s.html'] }))
   writeFileSync(
     join(dir, 's.html'),
@@ -33,7 +33,7 @@ function project() {
 for (const resolution of ['720p', '1080p']) {
   test(`while an Export at ${resolution} runs the viewer says the preview is paused and play is off; after it the playhead's Frame is back`, async () => {
     const dir = project()
-    const out = join(mkdtempSync(join(tmpdir(), 'kapecut-out-')), 'out.mp4')
+    const out = join(mkdtempSync(join(tmpdir(), 'dome-out-')), 'out.mp4')
     const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
     await page.locator('#resolution').selectOption(resolution)
     const paused = page.locator('#export-paused')

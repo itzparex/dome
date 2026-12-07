@@ -12,7 +12,7 @@ import { dragAudio } from './drag-audio'
 
 // A one-Scene Project at Design size w x h. No Agent handshake unless a test writes one (Connect shows its amber main face).
 function project(w: number, h: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-layout-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-layout-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Layout', size: { w, h }, fps: 30, scenes: ['a.html'] }))
   writeFileSync(join(dir, 'a.html'), `<canvas id="c" width="${w}" height="${h}"></canvas><script>window.TOTAL = 1; window.renderAt = () => {}</script>`)
   return dir

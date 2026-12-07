@@ -32,7 +32,7 @@ const panel = (page: Page) => page.getByRole('dialog', { name: 'Settings' })
 const section = (page: Page, name: string) => panel(page).getByRole('navigation').getByRole('button', { name })
 
 test('Settings opens as a modal panel: a section nav, a header naming the section, and Escape, outside click and Close shut it', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const { app, page } = await launch({ project: project(root, 'Alpha'), userData: join(root, 'user') })
     await expect(page.locator('footer')).toHaveCount(0)
@@ -59,10 +59,10 @@ test('Settings opens as a modal panel: a section nav, a header naming the sectio
 
     // Setup: the tool checks.
     await section(page, 'Setup').click()
-    for (const label of ['H.264 hardware', 'H.264 software', 'ffmpeg 4.4+', 'ffprobe', 'Agent', 'KapeCut skill', 'Chrome or Edge'])
+    for (const label of ['H.264 hardware', 'H.264 software', 'ffmpeg 4.4+', 'ffprobe', 'Agent', 'DOME skill', 'Chrome or Edge'])
       await expect(panel(page).locator('#encoder > span', { hasText: label })).toHaveText(new RegExp(`^${label.replace(/[.+]/g, '\\$&')} (yes|no)$`))
     // The Setup window let the editor open, so its checks all passed (scripts/ready-env.mjs).
-    for (const label of ['Agent', 'KapeCut skill', 'Chrome or Edge'])
+    for (const label of ['Agent', 'DOME skill', 'Chrome or Edge'])
       await expect(panel(page).locator('#encoder > span', { hasText: label })).toHaveText(`${label} yes`)
     // The same fact the app finds: ffmpeg on the PATH it inherits from this process.
     const ffmpeg = (() => {
@@ -119,7 +119,7 @@ test('Settings opens as a modal panel: a section nav, a header naming the sectio
 })
 
 test('clicking a recent Project in Settings opens it', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const alpha = project(root, 'Alpha')
     const beta = project(root, 'Beta')
@@ -127,12 +127,12 @@ test('clicking a recent Project in Settings opens it', async () => {
     mkdirSync(userData)
     writeFileSync(join(userData, 'recent-projects.json'), JSON.stringify([alpha, beta]))
     const { app, page } = await launch({ userData })
-    await expect(page).toHaveTitle('Alpha - KapeCut')
+    await expect(page).toHaveTitle('Alpha - DOME')
     await settingsButton(page).click()
     const recent = panel(page).getByRole('group', { name: 'Recent Projects' }).getByRole('button')
     await expect(recent).toHaveText(['Alpha', 'Beta'])
     await recent.filter({ hasText: 'Beta' }).click()
-    await expect(page).toHaveTitle('Beta - KapeCut')
+    await expect(page).toHaveTitle('Beta - DOME')
     await app.close()
   } finally {
     cleanUp(root)
@@ -140,7 +140,7 @@ test('clicking a recent Project in Settings opens it', async () => {
 })
 
 test('idle minutes change the pill live and survive a restart', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = project(root, 'Alpha')
     const userData = join(root, 'user')
@@ -155,7 +155,7 @@ test('idle minutes change the pill live and survive a restart', async () => {
     await input.press('Enter') // a key in the app is activity: the pill turns active
     const saved = join(userData, 'settings.json')
     const file = () => existsSync(saved) && JSON.parse(readFileSync(saved, 'utf8'))
-    await expect.poll(file).toEqual({ version: 2, idleMinutes: 2, theme: 'dark', guideSeen: false })
+    await expect.poll(file).toEqual({ version: 2, idleMinutes: 2, theme: 'dark', guideSeen: false, handoffAgent: 'auto' })
     await expect(pill).toHaveAttribute('data-s', 'active')
     await page.clock.fastForward(60_000)
     await expect(pill).toHaveAttribute('data-s', 'active') // not yet: 2 minutes, not 1
@@ -172,19 +172,19 @@ test('idle minutes change the pill live and survive a restart', async () => {
     await settingsButton(page).click()
     await expect(input).toHaveValue('2')
     await expect(page.locator('#settings-status')).toBeHidden()
-    expect(file()).toEqual({ version: 2, idleMinutes: 2, theme: 'dark', guideSeen: false })
+    expect(file()).toEqual({ version: 2, idleMinutes: 2, theme: 'dark', guideSeen: false, handoffAgent: 'auto' })
     // A click outside keeps what was typed, like any field losing focus; a theme picked straight after keeps it too.
     await input.fill('3')
     await panel(page).getByRole('navigation').getByRole('button', { name: 'Appearance' }).click()
     await panel(page).getByRole('radio', { name: 'Light' }).check()
-    await expect.poll(file).toEqual({ version: 2, idleMinutes: 3, theme: 'light', guideSeen: false })
+    await expect.poll(file).toEqual({ version: 2, idleMinutes: 3, theme: 'light', guideSeen: false, handoffAgent: 'auto' })
     await panel(page).getByRole('radio', { name: 'Dark' }).check()
-    await expect.poll(file).toEqual({ version: 2, idleMinutes: 3, theme: 'dark', guideSeen: false })
+    await expect.poll(file).toEqual({ version: 2, idleMinutes: 3, theme: 'dark', guideSeen: false, handoffAgent: 'auto' })
     await section(page, 'General').click()
     await input.fill('2')
     await page.mouse.click(5, 5)
     await expect(panel(page)).toBeHidden()
-    await expect.poll(file).toEqual({ version: 2, idleMinutes: 2, theme: 'dark', guideSeen: false })
+    await expect.poll(file).toEqual({ version: 2, idleMinutes: 2, theme: 'dark', guideSeen: false, handoffAgent: 'auto' })
     await app.close()
 
     ;({ app, page } = await launch({ project: dir, userData }))
@@ -202,7 +202,7 @@ test('idle minutes change the pill live and survive a restart', async () => {
 })
 
 test('the theme repaints the app at once, survives a restart, and System follows the OS live', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = project(root, 'Alpha')
     const userData = join(root, 'user')
@@ -231,7 +231,7 @@ test('the theme repaints the app at once, survives a restart, and System follows
         ;(win as unknown as Record<string, unknown>)[k] = (v: unknown) => (calls.push(v), real(v))
       }
     })
-    for (const [name, bg, hex] of [['Light', 'rgb(238, 241, 246)', '#eef1f6'], ['Glass', reduced ? 'rgb(13, 11, 10)' : 'rgba(13, 11, 10, 0.8)', glassGround], ['Coffee', 'rgb(244, 239, 230)', '#f4efe6']]) {
+    for (const [name, bg, hex] of [['Light', 'rgb(241, 240, 236)', '#f1f0ec'], ['Glass', reduced ? 'rgb(16, 13, 11)' : 'rgba(16, 13, 11, 0.8)', glassGround], ['Coffee', 'rgb(244, 239, 230)', '#f4efe6']]) {
       await radio(name).check()
       await expect.poll(look).toEqual({ theme: name.toLowerCase(), bg })
       await expect.poll(saved).toBe(name.toLowerCase())
@@ -257,7 +257,7 @@ test('the theme repaints the app at once, survives a restart, and System follows
     await expect.poll(async () => (await look()).theme).toBe('dark')
     expect((await look()).bg).toBe(dark.bg)
     await page.emulateMedia({ colorScheme: 'light' })
-    await expect.poll(look).toEqual({ theme: 'light', bg: 'rgb(238, 241, 246)' })
+    await expect.poll(look).toEqual({ theme: 'light', bg: 'rgb(241, 240, 236)' })
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect.poll(async () => (await look()).theme).toBe('dark')
     expect(saved()).toBe('system')
@@ -268,7 +268,7 @@ test('the theme repaints the app at once, survives a restart, and System follows
 })
 
 test('a 0.0.1 settings file keeps its look (its light opens as Coffee, its glass as Light), and a saved Glass opens clear', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = project(root, 'Alpha')
     const userData = join(root, 'user')
@@ -291,7 +291,7 @@ test('a 0.0.1 settings file keeps its look (its light opens as Coffee, its glass
 })
 
 test('a theme that cannot be saved is not kept: the picker, the page and the next reload stay on the old one', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const userData = join(root, 'user')
     mkdirSync(join(userData, 'settings.json'), { recursive: true }) // a folder where the file goes: every write fails
@@ -312,7 +312,7 @@ test('a theme that cannot be saved is not kept: the picker, the page and the nex
 })
 
 test('Settings grows in and fades out on the motion tokens; reduced motion only fades', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const { app, page } = await launch({ project: project(root, 'Alpha'), userData: join(root, 'user') })
     const button = settingsButton(page)
@@ -369,7 +369,7 @@ test('Settings grows in and fades out on the motion tokens; reduced motion only 
 })
 
 test('a theme switch, from Settings or System following the OS, recolours the Note marks and the next Note picture at once (#125)', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   try {
     const dir = project(root, 'Alpha') // a 200 x 200 Frame
     const when = '2026-11-24T10:00:00.000Z'

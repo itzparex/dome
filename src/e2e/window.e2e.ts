@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 function oneScene() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 200, h: 200 }, fps: 30, scenes: ['a.html'] }))
   writeFileSync(join(dir, 'a.html'), `<canvas id="c" width="200" height="200"></canvas><script>
     window.TOTAL = 1
@@ -210,11 +210,11 @@ test('caption buttons: hover lifts them onto the panel step, a press darkens the
 // the profile, so it came back after a relaunch. The Timeline's own zoom (+ / -, Ctrl+wheel) is not page zoom.
 test('page zoom stays 1: a zoom kept in the profile is reset, Ctrl+plus / minus and Ctrl+wheel never zoom the page', async () => {
   const dir = oneScene()
-  const userData = mkdtempSync(join(tmpdir(), 'kapecut-zoom-'))
+  const userData = mkdtempSync(join(tmpdir(), 'dome-zoom-'))
   const zoom = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor())
   let { app, page } = await launch({ project: dir, userData })
   try {
-    // A zoom from an older KapeCut, saved in the profile on close.
+    // A zoom from an older DOME, saved in the profile on close.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.5))
     await app.close()
     expect(readFileSync(join(userData, 'Preferences'), 'utf8')).toMatch(/per_host_zoom_levels.*:2\.22/) // level 2.22 = 1.5x, kept for the relaunch

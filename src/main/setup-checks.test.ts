@@ -2,11 +2,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { AGENTS, ffmpegNewEnough, ffmpegVersion, findAgent, findOnPath, hashFolder, installSkill, mergePath, skillState, withInstallDirs } from './setup-checks'
+import { AGENTS, ffmpegNewEnough, ffmpegVersion, findAgent, findAgents, findOnPath, hashFolder, installSkill, mergePath, skillState, withInstallDirs } from './setup-checks'
 
 const made: string[] = []
 afterEach(() => made.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
-const folder = () => (made.push(mkdtempSync(join(tmpdir(), 'kapecut-checks-'))), made.at(-1)!)
+const folder = () => (made.push(mkdtempSync(join(tmpdir(), 'dome-checks-'))), made.at(-1)!)
 const skill = (dir: string) => {
   mkdirSync(join(dir, 'sub'), { recursive: true })
   writeFileSync(join(dir, 'SKILL.md'), 'the skill')
@@ -52,6 +52,8 @@ it('finds the first known Agent on PATH, any of them, Claude Code first', () => 
   expect(findAgent(env)).toBe('codex')
   shim('claude')
   expect(findAgent(env)).toBe('claude')
+  shim('gemini')
+  expect(findAgents(env)).toEqual(['claude', 'codex', 'gemini', 'cursor-agent'])
 })
 
 it('hashes every file in a folder: any change, added or removed file changes it', () => {
@@ -68,7 +70,7 @@ it('hashes every file in a folder: any change, added or removed file changes it'
 
 it('says the installed skill is missing, outdated or current, and installs it whole', () => {
   const from = skill(folder())
-  const to = join(folder(), '.claude', 'skills', 'kapecut')
+  const to = join(folder(), '.claude', 'skills', 'dome')
   expect(skillState(from, to)).toBe('missing')
   installSkill(from, to)
   expect(skillState(from, to)).toBe('current')
@@ -83,19 +85,19 @@ it('says the installed skill is missing, outdated or current, and installs it wh
 })
 
 it('a plain file where the skill goes is the user\'s, so it asks (outdated), never missing', () => {
-  const to = join(folder(), 'kapecut')
+  const to = join(folder(), 'dome')
   writeFileSync(to, 'not a folder')
   expect(skillState(skill(folder()), to)).toBe('outdated')
 })
 
 it('a failed install leaves the installed copy as it was', () => {
   const from = skill(folder())
-  const to = join(folder(), '.claude', 'skills', 'kapecut')
+  const to = join(folder(), '.claude', 'skills', 'dome')
   installSkill(from, to)
   writeFileSync(join(to, 'SKILL.md'), 'my own edit')
   expect(() => installSkill(join(from, 'gone'), to)).toThrow(/missing/)
   expect(readFileSync(join(to, 'SKILL.md'), 'utf8')).toBe('my own edit')
-  expect(readdirSync(dirname(to))).toEqual(['kapecut']) // nothing left beside it for Claude Code to load as a skill
+  expect(readdirSync(dirname(to))).toEqual(['dome']) // nothing left beside it for Claude Code to load as a skill
 })
 
 it('off Windows, adds the folders Homebrew and the Claude Code installer use, once each', () => {

@@ -11,11 +11,37 @@ const FFMPEG = { win: 'winget install Gyan.FFmpeg', mac: 'brew install ffmpeg', 
 const BROWSER = { win: 'winget install Google.Chrome', mac: 'brew install --cask google-chrome', linux: 'sudo snap install chromium' }
 // The native installer: needs no Node, updates itself. Wrapped in powershell so cmd runs it too.
 const CLAUDE = { win: 'powershell -c "irm https://claude.ai/install.ps1 | iex"', mac: 'curl -fsSL https://claude.ai/install.sh | bash', linux: 'curl -fsSL https://claude.ai/install.sh | bash' }
+const GEMINI = { win: 'npm install -g @google/gemini-cli', mac: 'npm install -g @google/gemini-cli', linux: 'npm install -g @google/gemini-cli' }
+const CODEX = { win: 'npm install -g @openai/codex', mac: 'npm install -g @openai/codex', linux: 'npm install -g @openai/codex' }
+const OPENCODE = { win: 'npm install -g opencode-ai', mac: 'npm install -g opencode-ai', linux: 'npm install -g opencode-ai' }
+const GROK = { win: 'npm install -g @vibe-kit/grok-cli', mac: 'npm install -g @vibe-kit/grok-cli', linux: 'npm install -g @vibe-kit/grok-cli' }
+const CURSOR = { win: 'powershell -c "irm \'https://cursor.com/install?win32=true\' | iex"', mac: 'curl https://cursor.com/install -fsS | bash', linux: 'curl https://cursor.com/install -fsS | bash' }
+
+/** Install command for each supported AI agent CLI, by OS. */
+export const AGENT_INSTALL: Record<Agent, Record<Os, string>> = {
+  claude: CLAUDE,
+  codex: CODEX,
+  opencode: OPENCODE,
+  gemini: GEMINI,
+  grok: GROK,
+  'cursor-agent': CURSOR,
+}
 // Homebrew's own one-line installer (brew.sh): the Mac's brew rows need it first.
 export const BREW = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
 
 /** Every row's install command by OS: the one table the rows show and main's Run runs. */
-const COMMANDS: Record<string, Partial<Record<Os, string>>> = { ffmpeg: FFMPEG, agent: CLAUDE, browser: BROWSER, brew: { mac: BREW } }
+const COMMANDS: Record<string, Partial<Record<Os, string>>> = {
+  ffmpeg: FFMPEG,
+  agent: CLAUDE,
+  'agent:claude': CLAUDE,
+  'agent:gemini': GEMINI,
+  'agent:codex': CODEX,
+  'agent:opencode': OPENCODE,
+  'agent:grok': GROK,
+  'agent:cursor-agent': CURSOR,
+  browser: BROWSER,
+  brew: { mac: BREW },
+}
 
 /** The command for a row id from the page, or null: Run never takes the command itself, only the id. */
 export const installCommand = (id: unknown, os: Os) => (typeof id === 'string' && Object.hasOwn(COMMANDS, id) && COMMANDS[id][os]) || null
@@ -38,16 +64,20 @@ const OTHERS = (Object.keys(AGENT_NAMES) as Agent[]).filter((a) => a !== 'claude
 export const passes = (rows: Row[]) => rows.every((r) => r.ok || r.optional)
 
 export function setupRows(c: Checks, os: Os): Row[] {
+  const found = c.agents ?? (c.agent ? [c.agent] : [])
+  const agentDetail = found.length
+    ? `${found.map((a) => AGENT_NAMES[a]).join(', ')} on PATH`
+    : `No Agent on PATH. Also works: ${OTHERS}`
   const rows: Row[] = [
     tool('ffmpeg', 'ffmpeg 4.4+', c.ffmpeg && c.ffprobe, ffmpegDetail(c), FFMPEG[os]),
-    // With none found, Claude Code is the suggested install (ADR 0008).
-    tool('agent', c.agent ? 'Agent' : AGENT_NAMES.claude, !!c.agent, c.agent ? `${AGENT_NAMES[c.agent]} on PATH` : `No Agent on PATH. Also works: ${OTHERS}`, CLAUDE[os]),
+    // With none found, Claude Code is the default suggested install, and Setup also lets users pick Gemini CLI, Codex, etc.
+    tool('agent', found.length ? 'Agent' : AGENT_NAMES.claude, found.length > 0, agentDetail, CLAUDE[os]),
     {
       id: 'skill',
-      name: 'KapeCut skill',
+      name: 'DOME skill',
       ok: c.skill === 'current',
       optional: true,
-      detail: { current: 'In ~/.claude/skills, the same as this KapeCut', missing: 'Lets Claude Code load the KapeCut instructions as a skill', outdated: 'Your copy in ~/.claude/skills differs from this KapeCut' }[c.skill],
+      detail: { current: 'In ~/.claude/skills, the same as this DOME', missing: 'Lets Claude Code load the DOME instructions as a skill', outdated: 'Your copy in ~/.claude/skills differs from this DOME' }[c.skill],
       skill: c.skill === 'current' ? undefined : c.skill,
     },
     tool('browser', 'Chrome or Edge', c.browser, c.browser ? 'Installed' : 'Not found. The Agent checks each Scene with a still from it', BROWSER[os]),
@@ -67,10 +97,10 @@ const OS_NAME = { win: 'Windows', mac: 'macOS', linux: 'Linux' }
 export function setupPrompt(rows: Row[], os: Os): string | null {
   const fix = rows.filter((r) => r.command && r.id !== 'brew')
   if (!fix.length || fix.some((r) => r.id === 'agent')) return null
-  const brew = rows.some((r) => r.id === 'brew') ? "Homebrew is not installed: I install it myself first (Run on its row in KapeCut's Setup window), then you run the brew commands.\n" : ''
-  return `KapeCut needs these tools on this ${OS_NAME[os]} computer. Run each install command in a terminal and check it worked:
+  const brew = rows.some((r) => r.id === 'brew') ? "Homebrew is not installed: I install it myself first (Run on its row in DOME's Setup window), then you run the brew commands.\n" : ''
+  return `DOME needs these tools on this ${OS_NAME[os]} computer. Run each install command in a terminal and check it worked:
 ${fix.map((r) => `- ${r.name} (${r.detail}): ${r.command}`).join('\n')}
 ${brew}A tool that is there but too old: upgrade it and make sure the new one comes first on PATH.
 A command that stops for my password (sudo) or an agreement (winget): give it to me to run in my own terminal.
-When they are all installed, tell me to press Re-check in KapeCut's Setup window.`
+When they are all installed, tell me to press Re-check in DOME's Setup window.`
 }

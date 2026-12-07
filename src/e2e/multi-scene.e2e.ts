@@ -17,7 +17,7 @@ const GREEN = [0, 255, 0]
 const BLUE = [0, 0, 255]
 
 function threeScenes() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   writeProject(dir, ['a.html', 'b.html', 'c.html'])
   writeFileSync(join(dir, 'a.html'), sceneHtml('#ff0000'))
   writeFileSync(join(dir, 'b.html'), sceneHtml('#00ff00'))

@@ -52,7 +52,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: kapecut-${{ matrix.os }}
+          name: dome-${{ matrix.os }}
           path: |
             release/*.exe
             release/*.dmg
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: kapecut-* # the installers only: the smoke shots (shots-*) landed on the v0.0.3 Release as assets
+          pattern: dome-* # the installers only: never attach the smoke shots (shots-*) as release assets
           merge-multiple: true
       # A re-run finds the draft it made before and replaces its files.
       - run: |
@@ -82,7 +82,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Goes above the generated notes: the DMG is not notarized, so a browser download meets Gatekeeper.
           MAC_INSTALL: |
-            **Mac (Intel or Apple silicon, one universal dmg):** install from Terminal, no Gatekeeper prompt:
-            ```sh
-            curl -fsSL https://kapecut.brewedops.cloud/install.sh | bash
-            ```
+            **Mac (Intel or Apple silicon, one universal dmg):** download the `.dmg` asset below, or run `DOME_REPO="${{ github.repository }}" bash scripts/install-mac.sh`.

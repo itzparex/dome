@@ -1,16 +1,21 @@
-/* KapeCut look: ink + amber + grain (docs/design/look.md). Every colour in the app comes from here. */
+/* DOME look: espresso + olive + warm stone, matching the DOME logo. Every colour in the app comes from here. */
 :root {
-  --bg: #12100e;
-  --panel: #1b1815;
-  --panel-2: #221e19;
-  --frame: #3a332b;
-  --accent: #f0a726;  --text: #f6f2ea;
-  --ok: #3fbf6f; /* Agent active */
-  --warn: #f0a726; /* Agent idle */
-  --bad: #e5484d; /* Agent not connected */
+  --bg: #15120f;
+  --panel: #1f1a15;
+  --panel-2: #28211a;
+  --frame: #433528;
+  --accent: #8ca873;  --text: #f4efe6;
+  --brand-tile: #f4efe6; /* DOME mark tile and light-ground emblem colours */
+  --brand-dome-dark: #433528;
+  --brand-play-dark: #505843;
+  --brand-dome: #f4efe6; /* DOME mark in the header on dark grounds */
+  --brand-play: #8ca873;
+  --ok: #68b86b; /* Agent active */
+  --warn: #c79a52; /* Agent idle */
+  --bad: #d9534f; /* Agent not connected */
   --muted: #cfc6b6;
-  --dim: #8a7d6b;
-  --scrim: rgb(8 7 6 / 0.6); /* behind a modal panel (Settings) */
+  --dim: #928473;
+  --scrim: rgb(14 11 8 / 0.62); /* behind a modal panel (Settings) */
   --shadow: 0 18px 50px rgb(0 0 0 / 0.5); /* under a floating panel */
   --grain-blend: overlay; /* how the grain tile lies on --bg */
   --radius-card: 12px; /* a card of rows inside a panel (Settings) */
@@ -67,64 +72,66 @@
   --pop-scale: 0.94; /* the Settings panel grows in from this scale and shrinks back to it as it fades out (#80, #114) */
 }
 
-/* Coffee (#114, #19, docs/design/look.md): the same tokens on warm paper. Set by data-theme on <html> (src/preload/index.ts, before
-   the first paint). The amber darkens to 5:1 on --bg, so it still reads as text and carries --bg text on it. */
+/* Coffee / Warm Stone: the exact DOME logo palette (warm stone #f4efe6, espresso #433528, olive #505843). */
 :root[data-theme='coffee'] {
   --bg: #f4efe6;
-  --panel: #fbf8f2;
-  --panel-2: #ece4d6;
-  --frame: #d6cab6;
-  --accent: #965400;
-  --ok: #1f8a4c;
-  --warn: #b26a00;
-  --bad: #c4302b;
-  --text: #1b1815;
-  --muted: #4a4136;
-  --dim: #6e6151;
-  --scrim: rgb(27 24 21 / 0.3);
-  --shadow: 0 18px 50px rgb(27 24 21 / 0.18);
+  --panel: #fbf9f4;
+  --panel-2: #eae2d5;
+  --frame: #d5cab9;
+  --accent: #505843;
+  --ok: #3e7a48;
+  --warn: #9a6c27;
+  --bad: #b83b36;
+  --text: #433528;
+  --brand-dome: #433528;
+  --brand-play: #505843;
+  --muted: #5d4d3e;
+  --dim: #796857;
+  --scrim: rgb(42 33 25 / 0.3);
+  --shadow: 0 18px 50px rgb(42 33 25 / 0.18);
   --grain-blend: soft-light; /* the grain, lighter on paper */
 }
 
-/* Light (apple-design section 12; 0.0.1 saved it as theme "glass", #19): frosted white panels over a cool white wash, Apple blue as the one accent. No grain:
-   app.css lays --wash on body and blurs what sits under each panel (--frost). The blue is 5:1 on --bg. */
+/* Light: frosted alabaster stone panels over a soft warm wash, DOME olive green as the accent. */
 :root[data-theme='light'] {
-  --bg: #eef1f6;
-  --wash: radial-gradient(120% 80% at 0% 0%, #ffffff 0%, transparent 60%), radial-gradient(90% 70% at 100% 100%, #dfe6f2 0%, transparent 70%),
-    linear-gradient(160deg, #fbfcfe 0%, #eef1f6 50%, #e4e9f2 100%);
-  --panel: rgb(255 255 255 / 0.58);
-  --panel-2: rgb(246 248 252 / 0.86);
-  --frame: rgb(40 52 76 / 0.12);
+  --bg: #f1f0ec;
+  --wash: radial-gradient(120% 80% at 0% 0%, #ffffff 0%, transparent 60%), radial-gradient(90% 70% at 100% 100%, #e5e1d8 0%, transparent 70%),
+    linear-gradient(160deg, #faf9f6 0%, #f1f0ec 50%, #e8e5dd 100%);
+  --panel: rgb(255 255 255 / 0.62);
+  --panel-2: rgb(247 245 240 / 0.88);
+  --frame: rgb(67 53 40 / 0.14);
   --edge: rgb(255 255 255 / 0.85); /* the bright top edge: light catching the material */
   --frost: blur(28px) saturate(180%);
-  --accent: #0066cc;
-  --ok: #248a3d;
-  --warn: #c27400;
-  --bad: #d70015;
-  --text: #1d1d1f;
-  --muted: #424245;
-  --dim: #6e6e73;
-  --scrim: rgb(20 26 38 / 0.22);
-  --shadow: 0 24px 60px rgb(30 42 66 / 0.16), 0 2px 6px rgb(30 42 66 / 0.06);
+  --accent: #505843;
+  --ok: #3a7a45;
+  --warn: #9a6c27;
+  --bad: #c43632;
+  --text: #2a2119;
+  --brand-dome: #433528;
+  --brand-play: #505843;
+  --muted: #4f4236;
+  --dim: #736556;
+  --scrim: rgb(35 28 21 / 0.22);
+  --shadow: 0 24px 60px rgb(42 33 25 / 0.16), 0 2px 6px rgb(42 33 25 / 0.06);
 }
-/* Glass (#20): Dark's ink and amber, see-through to the desktop. Main gives the window Windows acrylic or Mac vibrancy
+/* Glass (#20): Dark's espresso and olive, see-through to the desktop. Main gives the window Windows acrylic or Mac vibrancy
    and a clear ground; --tint over it keeps text readable on any wallpaper. Where the OS has no blur (Linux) the window
-   paints --bg under the same tint: solid ink, panels slightly see-through on it. Reduced transparency turns the blur off. */
+   paints --bg under the same tint: solid espresso, panels slightly see-through on it. Reduced transparency turns the blur off. */
 :root[data-theme='glass'] {
-  --bg: #0d0b0a;
-  --tint: rgb(13 11 10 / 0.8);
-  --panel: rgb(27 24 21 / 0.72);
-  --panel-2: rgb(34 30 25 / 0.82);
+  --bg: #100d0b;
+  --tint: rgb(16 13 11 / 0.8);
+  --panel: rgb(31 26 21 / 0.72);
+  --panel-2: rgb(40 33 26 / 0.82);
   --dim: #a89a86; /* lighter than Dark's: 4.5:1 on a panel over a white wallpaper's blur */
-  --frame: rgb(246 242 234 / 0.14);
-  --edge: rgb(246 242 234 / 0.08); /* the faint top edge of a frosted panel */
+  --frame: rgb(244 239 230 / 0.14);
+  --edge: rgb(244 239 230 / 0.08); /* the faint top edge of a frosted panel */
   --frost: blur(28px) saturate(140%);
 }
 /* Mac: any backdrop-filter on the page paints the whole window opaque over the vibrancy, which already blurs the
    desktop (#15). So no frost there: the panels' own alpha sits on the OS blur. */
-:root[data-theme='glass'][data-platform='darwin'] { --frost: none; }
+:root[data-platform='darwin'][data-theme='glass'] { --frost: none; }
 /* Reduced transparency: the same glass, solid. */
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-theme='light'] { --panel: #fbfcfe; --panel-2: #f1f4f9; --frost: none; }
-  :root[data-theme='glass'] { --tint: #0d0b0a; --panel: #1b1815; --panel-2: #221e19; --frost: none; }
+  :root[data-theme='light'] { --panel: #fbf9f5; --panel-2: #f1eee7; --frost: none; }
+  :root[data-theme='glass'] { --tint: #100d0b; --panel: #1f1a15; --panel-2: #28211a; --frost: none; }
 }

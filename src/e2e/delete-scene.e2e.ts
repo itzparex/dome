@@ -15,7 +15,7 @@ const note = (n: number, scene: string, extra: object = { point: { x: 100, y: 10
 })
 
 function project(scenes: string[]) {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 200, h: 200 }, fps: 30, scenes }))
   for (const [i, f] of scenes.entries()) writeFileSync(join(dir, f), sceneHtml(['#ff0000', '#00ff00', '#0000ff'][i]))
   return dir
@@ -57,7 +57,7 @@ const names = (page: Page) => page.locator('#scene-list .name').allTextContents(
 
 test('the trash icon deletes a Scene, its page goes to the trash, its Notes go, and nothing counts as Claude activity', async () => {
   const dir = project(['a.html', 'b.html', 'c.html'])
-  const trash = mkdtempSync(join(tmpdir(), 'kapecut-trash-'))
+  const trash = mkdtempSync(join(tmpdir(), 'dome-trash-'))
   // Notes 2 and 3 go: a point on b.html and a span that starts in it. Note 4 is a span from a.html into b.html: it stays.
   mkdirSync(join(dir, 'notes'))
   writeFileSync(join(dir, 'notes', 'note-2.png'), 'x')
@@ -116,7 +116,7 @@ test('the trash icon deletes a Scene, its page goes to the trash, its Notes go, 
 
 test('Delete or Backspace on the selected Scene opens the confirm; a Scene with no Notes says so; a failed delete can be tried again', async () => {
   const dir = project(['a.html', 'b.html', 'c.html'])
-  const trash = mkdtempSync(join(tmpdir(), 'kapecut-trash-'))
+  const trash = mkdtempSync(join(tmpdir(), 'dome-trash-'))
   const { app, page } = await launch({ project: dir, onLaunch: fakeTrash(trash, true) })
   try {
     const confirm = page.getByRole('dialog', { name: 'Delete Scene' })
@@ -162,7 +162,7 @@ test('Delete or Backspace on the selected Scene opens the confirm; a Scene with 
 
 test('the last Scene cannot be deleted: its button is off with a tooltip, and main refuses it too', async () => {
   const dir = project(['a.html'])
-  const trash = mkdtempSync(join(tmpdir(), 'kapecut-trash-'))
+  const trash = mkdtempSync(join(tmpdir(), 'dome-trash-'))
   const { app, page } = await launch({ project: dir, onLaunch: fakeTrash(trash) })
   try {
     const del = rows(page).nth(0).getByRole('button', { name: 'Delete Scene a.html' })

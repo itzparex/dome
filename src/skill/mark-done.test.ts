@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { editNote, mergeNotes, parseNotes } from '../renderer/notes/notes'
 
-// The script the KapeCut skill runs to set done on the Notes Claude fixed (skills/kapecut/mark-done.mjs).
-const SCRIPT = fileURLToPath(new URL('../../skills/kapecut/mark-done.mjs', import.meta.url))
+// The script the DOME skill runs to set done on the Notes Claude fixed (skills/dome/mark-done.mjs).
+const SCRIPT = fileURLToPath(new URL('../../skills/dome/mark-done.mjs', import.meta.url))
 const T = '2026-11-23T10:00:00.000Z'
 const at = { scene: 'scene-1.html', sceneTime: 0.5, time: 0.5, frame: 15, created: T, updated: T }
-// One Note per Mark as KapeCut writes them; Note 5 was deleted, so next stays 7 although the highest n is 6.
+// One Note per Mark as DOME writes them; Note 5 was deleted, so next stays 7 although the highest n is 6.
 const seed = {
   version: 1,
   next: 7,
@@ -27,7 +27,7 @@ const seedText = JSON.stringify(seed, null, 2) + '\n'
 const dirs: string[] = []
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
 function project(text = seedText) {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-mark-done-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-mark-done-'))
   dirs.push(dir)
   writeFileSync(join(dir, 'notes.json'), text)
   return dir
@@ -52,7 +52,7 @@ describe('mark-done.mjs', () => {
     expect(readdirSync(dir)).toEqual(['notes.json'])
   })
 
-  it("KapeCut's next write keeps Claude's done and the user's own edit made meanwhile", () => {
+  it("DOME's next write keeps Claude's done and the user's own edit made meanwhile", () => {
     const dir = project()
     const base = parseNotes(seed)
     const mine = editNote(base, 2, { text: 'Warmer, more orange' }, T)
@@ -99,7 +99,7 @@ describe('mark-done.mjs', () => {
     expect(disk(dir)).toBe(seedText)
   })
 
-  // Windows refuses a rename over a read-only file, the same EPERM a long KapeCut read gives.
+  // Windows refuses a rename over a read-only file, the same EPERM a long DOME read gives.
   it.runIf(process.platform === 'win32')('reports no Note done when the write fails, and leaves no temp file', () => {
     const dir = project()
     chmodSync(join(dir, 'notes.json'), 0o444)

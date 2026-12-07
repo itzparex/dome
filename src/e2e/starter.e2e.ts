@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-// The 2D canvas starter the KapeCut skill copies for every Scene (skills/kapecut).
-const STARTER = resolve('skills/kapecut/starter-2d.html')
+// The 2D canvas starter the DOME skill copies for every Scene (skills/dome).
+const STARTER = resolve('skills/dome/starter-2d.html')
 const FPS = 30
 const TOTAL = 3 // the starter's window.TOTAL
 
@@ -22,7 +22,7 @@ const writeProject = (dir: string, size: Size, scene: string) =>
 
 // A Project holding the starter as its only Scene, its canvas set to the Design size as the skill tells Claude to.
 function starterProject(size: Size) {
-  const dir = temp('kapecut-e2e-')
+  const dir = temp('dome-e2e-')
   writeProject(dir, size, 'scene-1.html')
   const starter = readFileSync(STARTER, 'utf8')
   const tag = 'width="1080" height="1920"'
@@ -45,10 +45,10 @@ async function withApp(dir: string, out: string, use: (app: ElectronApplication,
 }
 
 test('the starter Scene opens, plays and exports unchanged at 9:16, and draws a still under ?t=&scale=', async () => {
-  const dir = temp('kapecut-e2e-')
+  const dir = temp('dome-e2e-')
   writeProject(dir, { w: 1080, h: 1920 }, 'starter-2d.html')
   copyFileSync(STARTER, join(dir, 'starter-2d.html'))
-  const out = join(temp('kapecut-out-'), 'out.mp4')
+  const out = join(temp('dome-out-'), 'out.mp4')
   await withApp(dir, out, async (app, page) => {
     await page.keyboard.press('Space')
     await expect(page.locator('#frame-no')).not.toHaveText('F 0')
@@ -67,8 +67,8 @@ test('the starter Scene opens, plays and exports unchanged at 9:16, and draws a 
         win.destroy()
         return result
       }, `${pathToFileURL(STARTER).href}?t=${t}&scale=0.25`)
-    expect(await still(1.5)).toEqual([270, 480, 0xf0, 0xa7, 0x26, 255])
-    expect(await still(0)).toEqual([270, 480, 0x12, 0x10, 0x0e, 255])
+    expect(await still(1.5)).toEqual([270, 480, 0x8c, 0xa8, 0x73, 255])
+    expect(await still(0)).toEqual([270, 480, 0x15, 0x12, 0x0f, 255])
 
     await page.locator('#export').click()
     await expect(page.locator('#export-status')).toHaveText(/^Exported /, { timeout: 60_000 })
@@ -81,7 +81,7 @@ test('the starter Scene opens, plays and exports unchanged at 9:16, and draws a 
 
 test('the starter exports at another Export resolution: 720p draws it at 720x1280 through ?scale=', async () => {
   const dir = starterProject({ w: 1080, h: 1920 })
-  const out = join(temp('kapecut-out-'), 'out.mp4')
+  const out = join(temp('dome-out-'), 'out.mp4')
   await withApp(dir, out, async (_app, page) => {
     await page.locator('#resolution').selectOption('720p')
     await page.locator('#export').click()

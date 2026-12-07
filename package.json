@@ -1,5 +1,5 @@
 {
-  "name": "kapecut",
+  "name": "dome",
   "version": "0.0.5",
   "private": true,
   "description": "Desktop video editor where your AI Agent writes every scene as code",
@@ -10,6 +10,8 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
+    "web": "electron-vite build && node out/main/server.js",
+    "serve": "node out/main/server.js",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
@@ -37,22 +39,23 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.1"
   },
-  "productName": "KapeCut",
-  "author": "brewed-ops",
+  "productName": "DOME",
+  "author": "DOME",
   "build": {
-    "appId": "com.brewedops.kapecut",
+    "appId": "com.dome.app",
     "directories": {
       "output": "release"
     },
     "asar": false,
     "files": [
       "out/**",
-      "skills/kapecut/**",
-      "resources/logo/**"
+      "skills/dome/**",
+      "resources/logo/**",
+      "LICENSE"
     ],
     "win": {
       "target": "nsis",
-      "icon": "resources/logo/kapecut.ico"
+      "icon": "resources/logo/dome.ico"
     },
     "nsis": {
       "artifactName": "${productName}-Setup-${version}.${ext}",
@@ -61,16 +64,11 @@
     },
     "mac": {
       "target": [{ "target": "dmg", "arch": ["universal"] }],
-      "icon": "resources/logo/kapecut-512.png",
+      "icon": "resources/logo/dome-512.png",
       "identity": "-",
       "extendInfo": {
-        "NSAppleEventsUsageDescription": "KapeCut opens Terminal to run a Setup install command you chose."
+        "NSAppleEventsUsageDescription": "DOME opens Terminal to run a Setup install command you chose."
       }
-    },
-    "publish": {
-      "provider": "github",
-      "owner": "brewed-ops",
-      "repo": "KapeCut"
     }
   }
 }

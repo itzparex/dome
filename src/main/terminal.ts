@@ -21,7 +21,7 @@ export function terminalArgv(os: Os, command: string, env: Record<string, string
     const powershell = win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     // `start` opens the new console window; a detached spawn gets no console and never runs the script. Verbatim: the
     // line is all fixed text and base64, and cmd must see start's quoted title as written.
-    const line = `/d /c start "KapeCut" "${powershell}" -NoProfile -NoExit -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`
+    const line = `/d /c start "DOME" "${powershell}" -NoProfile -NoExit -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`
     return [win32.join(root, 'System32', 'cmd.exe'), [line], { stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true }]
   }
   if (os === 'mac') {
@@ -32,7 +32,7 @@ export function terminalArgv(os: Os, command: string, env: Record<string, string
     return ['/usr/bin/osascript', script.flatMap((line) => ['-e', line]), { stdio: ['ignore', 'ignore', 'pipe'] }]
   }
   // shortcut: x-terminal-emulator is Debian and Ubuntu's (where the apt and snap rows run); other distros Copy instead.
-  // Detached: the terminal outlives KapeCut.
+  // Detached: the terminal outlives DOME.
   return ['x-terminal-emulator', ['-e', 'bash', '-c', `echo ${sq(`> ${command}`)}; ${command}; exec bash`], { detached: true, stdio: 'ignore' }]
 }
 
@@ -50,8 +50,8 @@ export function runInstall(id: unknown, os: Os = HOST, spawn = nodeSpawn) {
     let said = ''
     child.stderr?.on('data', (d) => (said += d))
     child.on('error', (e) => fail(new Error(`Could not open a terminal: ${e.message}`)))
-    // macOS asks once whether KapeCut may control Terminal; after a Don't Allow it never asks again.
-    const hint = os === 'mac' ? '. Allow KapeCut to control Terminal in System Settings > Privacy & Security > Automation' : ''
+    // macOS asks once whether DOME may control Terminal; after a Don't Allow it never asks again.
+    const hint = os === 'mac' ? '. Allow DOME to control Terminal in System Settings > Privacy & Security > Automation' : ''
     if (os === 'linux') child.on('spawn', () => (child.unref(), done()))
     else child.on('close', (code) => (code === 0 ? done() : fail(new Error(`Could not open a terminal (exit code ${code})${said.trim() ? `: ${said.trim()}` : ''}${hint}`))))
   })

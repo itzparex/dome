@@ -1,4 +1,4 @@
-import { kapecut } from '../bridge'
+import { dome } from '../bridge'
 import { $ } from '../dom'
 import { agentStatus, HANDSHAKES, IDLE_MS } from './status'
 
@@ -65,7 +65,7 @@ export async function wireAgentStatus(opened: number) {
   }
   // Listening before the first check, so a handshake written meanwhile is not missed. Deleting it (or its folder)
   // disconnects; the skill leaves one handshake, deleting an old claude.json once it writes agent.json.
-  kapecut.onFileSaved(async (file, own) => {
+  dome.onFileSaved(async (file, own) => {
     if (HANDSHAKES.some((h) => file === h || h.startsWith(file + '/'))) await check()
     if (own) show()
     else activity()
@@ -75,5 +75,5 @@ export async function wireAgentStatus(opened: number) {
   setInterval(show, 60_000) // also catches a timer the OS held back while asleep
   redraw = show
   show()
-  pill.hidden = connect.hidden = $('connect-warning').hidden = false // only now: never a flash of the wrong state before the check
+  pill.hidden = connect.hidden = $('handoff-menu').hidden = $('connect-warning').hidden = false // only now: never a flash of the wrong state before the check
 }

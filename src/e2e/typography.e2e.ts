@@ -18,7 +18,7 @@ const ROLES: [string, string | null, string][] = [
 ]
 
 function project() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-type-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-type-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Type', size: { w: 108, h: 192 }, fps: 30, scenes: ['a.html'] }))
   writeFileSync(join(dir, 'a.html'), '<canvas id="c" width="108" height="192"></canvas><script>window.TOTAL = 1; window.renderAt = () => {}</script>')
   const T = '2026-11-23T10:00:00.000Z'

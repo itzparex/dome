@@ -85,7 +85,7 @@ const isNote = (n: Partial<Note>) =>
 export function parseNotes(json: unknown): NotesFile {
   if (json == null) return { version: 1, next: 1, notes: [] }
   const { version, next, notes } = json as Partial<NotesFile>
-  if (version !== 1) throw new Error(`notes.json version ${version} is not one this KapeCut can read`)
+  if (version !== 1) throw new Error(`notes.json version ${version} is not one this DOME can read`)
   if (!Array.isArray(notes) || !notes.every(isNote)) throw new Error('notes.json has no valid notes list')
   if (new Set(notes.map((n) => n.n)).size < notes.length) throw new Error('notes.json has two Notes with one number')
   const after = Math.max(0, ...notes.map((n) => n.n)) + 1

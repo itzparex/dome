@@ -12,14 +12,14 @@
     <!-- Design size: set width and height to project.json's size {w, h}. Everything below reads them from here. -->
     <canvas id="c" width="1080" height="1920"></canvas>
     <script>
-      // KapeCut Scene (ADR 0001). Every pixel comes from Scene time t alone: same t, same picture.
+      // DOME Scene (ADR 0001). Every pixel comes from Scene time t alone: same t, same picture.
       const c = document.getElementById('c')
       if (!c) throw new Error('Scene needs <canvas id="c">')
       const W = c.width
       const H = c.height
       const query = new URLSearchParams(location.search)
       // ?scale= draws the same Frame smaller or larger: a still check at 0.25 is a small image, and an Export at another
-      // resolution than the Design size passes its own. Even sides, as KapeCut checks (ADR 0001).
+      // resolution than the Design size passes its own. Even sides, as DOME checks (ADR 0001).
       const scale = Number(query.get('scale')) > 0 ? Number(query.get('scale')) : 1
       c.width = 2 * Math.round((W * scale) / 2)
       c.height = 2 * Math.round((H * scale) / 2)
@@ -40,22 +40,22 @@
         const show = tween(t, 0.2, 0.6) * (1 - tween(t, window.TOTAL - 0.5, 0.4))
 
         g.globalAlpha = 1
-        g.fillStyle = '#12100e'
+        g.fillStyle = '#15120f'
         g.fillRect(0, 0, W, H)
 
         g.globalAlpha = show
-        g.fillStyle = '#f6f2ea'
+        g.fillStyle = '#f4efe6'
         g.font = `900 ${Math.round(s * 0.12)}px sans-serif`
         g.textAlign = 'center'
         g.textBaseline = 'middle'
         g.fillText('TITLE', W / 2, H / 2 + (1 - tween(t, 0.2, 0.6)) * s * 0.05)
 
         const bar = tween(t, 0.5, 0.6) * s * 0.4
-        g.fillStyle = '#f0a726'
+        g.fillStyle = '#8ca873'
         g.fillRect(W / 2 - bar / 2, H / 2 + s * 0.1, bar, s * 0.015)
       }
 
-      // ?t= shows one Frame on its own, for checking a Scene outside KapeCut.
+      // ?t= shows one Frame on its own, for checking a Scene outside DOME.
       if (query.has('t'))
         window.ready.then(
           () => window.renderAt(Number(query.get('t'))),

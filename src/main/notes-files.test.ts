@@ -6,7 +6,7 @@ import { ownNotesWrite, writeNoteImage, writeNotes } from './notes-files'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 const NOTES = JSON.stringify({ version: 1, next: 1, notes: [] })
-const project = () => mkdtempSync(join(tmpdir(), 'kapecut-notes-'))
+const project = () => mkdtempSync(join(tmpdir(), 'dome-notes-'))
 
 describe('Notes files', () => {
   it('writes notes.json and a Note picture, leaving no temp file', async () => {
@@ -68,7 +68,7 @@ describe('Notes files', () => {
 describe('Notes files behind a link', () => {
   it('refuses to write or delete a Note picture through a notes folder that links outside the Project', async () => {
     const dir = project()
-    const outside = mkdtempSync(join(tmpdir(), 'kapecut-outside-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-outside-'))
     symlinkSync(outside, join(dir, 'notes'), 'junction')
     await expect(writeNoteImage(dir, 1, PNG)).rejects.toThrow(/outside the Project/)
     await expect(writeNoteImage(dir, 1, null)).rejects.toThrow(/outside the Project/)

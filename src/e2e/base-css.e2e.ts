@@ -5,7 +5,7 @@ import { launch } from './launch'
 test('a hidden element stays hidden under an ID rule that sets display', async () => {
   const { app, page } = await launch({ waitForExport: false })
   try {
-    await expect(page.getByRole('heading', { name: 'KapeCut', exact: true })).toBeVisible() // app.css is in
+    await expect(page.getByRole('heading', { name: 'DOME', exact: true })).toBeVisible() // app.css is in
     await page.evaluate(() => {
       const style = document.createElement('style')
       style.textContent = '#base-hidden-probe { display: flex; }'

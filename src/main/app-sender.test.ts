@@ -12,16 +12,16 @@ vi.mock('electron', () => ({
 }))
 const { handle, on } = await import('./app-sender')
 
-const top = { url: 'kapecut://app/index.html', parent: null }
+const top = { url: 'dome://app/index.html', parent: null }
 const event = (senderFrame: unknown) => ({ senderFrame }) as { senderFrame: unknown; returnValue?: unknown }
 // What a message can come from besides the app page: a Scene frame, the window sent to another page (a Scene can set
 // top.location), a frame already gone.
 const strangers = [
-  { url: 'kapecut://app/project/a.html', parent: top },
-  { url: 'kapecut://app/project/a.html', parent: null }, // a Project page in the window: same origin, not the app
+  { url: 'dome://app/project/a.html', parent: top },
+  { url: 'dome://app/project/a.html', parent: null }, // a Project page in the window: same origin, not the app
   { url: 'https://example.com/', parent: null },
-  { url: 'kapecut://evil/index.html', parent: null },
-  { url: 'file:///C:/kapecut/index.html', parent: null },
+  { url: 'dome://evil/index.html', parent: null },
+  { url: 'file:///C:/dome/index.html', parent: null },
   null,
 ]
 

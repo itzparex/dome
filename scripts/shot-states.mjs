@@ -41,14 +41,14 @@ const dropEnv = readyEnv() // past the Setup window, the real home untouched
 
 const out = resolve(process.argv[2] ?? 'test-results/states')
 mkdirSync(out, { recursive: true })
-const dir = mkdtempSync(join(tmpdir(), 'kapecut-states-'))
-const userData = mkdtempSync(join(tmpdir(), 'kapecut-shot-'))
-const exportDir = mkdtempSync(join(tmpdir(), 'kapecut-shot-out-')) // the MP4 goes outside the Project
+const dir = mkdtempSync(join(tmpdir(), 'dome-states-'))
+const userData = mkdtempSync(join(tmpdir(), 'dome-shot-'))
+const exportDir = mkdtempSync(join(tmpdir(), 'dome-shot-out-')) // the MP4 goes outside the Project
 cpSync(resolve('examples/three-scenes'), dir, { recursive: true })
 // The Agent's handshake: the Agent status pill shows connected.
 const handshake = (folder) => {
-  mkdirSync(join(folder, '.kapecut'), { recursive: true })
-  writeFileSync(join(folder, '.kapecut', 'agent.json'), JSON.stringify({ version: 1, connected: new Date().toISOString() }))
+  mkdirSync(join(folder, '.dome'), { recursive: true })
+  writeFileSync(join(folder, '.dome', 'agent.json'), JSON.stringify({ version: 1, connected: new Date().toISOString() }))
 }
 handshake(dir) // opened with it: idle
 // A copy button writes the system clipboard: give back what the user had on it.
@@ -67,11 +67,11 @@ const settled = (page, selector) => page.locator(selector).evaluate((el) => Prom
 // The Setup window: an empty PATH and a home without the skill (setup-window.png: commands to copy, no Agent, the optional
 // skill),
 // then PATH back and Install skill pressed (setup-window-pass.png).
-const bare = mkdtempSync(join(tmpdir(), 'kapecut-home-bare-'))
+const bare = mkdtempSync(join(tmpdir(), 'dome-home-bare-'))
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH' // Windows spells it Path
 const gate = await electron.launch({
-  args: ['.', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'kapecut-shot-'))}`],
-  env: { ...process.env, KAPECUT_PROJECT: '', USERPROFILE: bare, HOME: bare, [pathKey]: '' },
+  args: ['.', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'dome-shot-'))}`],
+  env: { ...process.env, DOME_PROJECT: '', USERPROFILE: bare, HOME: bare, [pathKey]: '' },
 })
 try {
   const page = await gate.firstWindow()
@@ -91,10 +91,10 @@ try {
 // (setup-window-prompt-copied.png).
 // shortcut: off Windows main appends Homebrew's dirs to PATH, so a brew ffmpeg hides this state (and setup-window.png's
 // ffmpeg row); shoot it on Windows, or point those dirs elsewhere when a Mac shoots it.
-const agentOnlyData = mkdtempSync(join(tmpdir(), 'kapecut-shot-'))
+const agentOnlyData = mkdtempSync(join(tmpdir(), 'dome-shot-'))
 const agentOnly = await electron.launch({
   args: ['.', `--user-data-dir=${agentOnlyData}`],
-  env: { ...process.env, KAPECUT_PROJECT: '', [pathKey]: process.env.KAPECUT_DUMMY_BIN },
+  env: { ...process.env, DOME_PROJECT: '', [pathKey]: process.env.DOME_DUMMY_BIN },
 })
 try {
   const page = await agentOnly.firstWindow()
@@ -114,8 +114,8 @@ try {
 
 // The same empty PATH as a Mac sees it (navigator.platform faked, main finds no brew on Windows): Homebrew first, then
 // the brew rows, each with Run (setup-window-mac.png).
-const macData = mkdtempSync(join(tmpdir(), 'kapecut-shot-'))
-const mac = await electron.launch({ args: ['.', `--user-data-dir=${macData}`], env: { ...process.env, KAPECUT_PROJECT: '', [pathKey]: '' } })
+const macData = mkdtempSync(join(tmpdir(), 'dome-shot-'))
+const mac = await electron.launch({ args: ['.', `--user-data-dir=${macData}`], env: { ...process.env, DOME_PROJECT: '', [pathKey]: '' } })
 try {
   const page = await mac.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -130,13 +130,13 @@ try {
 }
 
 // Every check passing but the skill copy edited: the once-a-launch notice over the editor (setup-window-stale.png).
-const staleHome = mkdtempSync(join(tmpdir(), 'kapecut-home-stale-'))
-cpSync(resolve('skills/kapecut'), join(staleHome, '.claude', 'skills', 'kapecut'), { recursive: true })
-writeFileSync(join(staleHome, '.claude', 'skills', 'kapecut', 'SKILL.md'), 'my own edit')
-const staleData = mkdtempSync(join(tmpdir(), 'kapecut-shot-'))
+const staleHome = mkdtempSync(join(tmpdir(), 'dome-home-stale-'))
+cpSync(resolve('skills/dome'), join(staleHome, '.claude', 'skills', 'dome'), { recursive: true })
+writeFileSync(join(staleHome, '.claude', 'skills', 'dome', 'SKILL.md'), 'my own edit')
+const staleData = mkdtempSync(join(tmpdir(), 'dome-shot-'))
 const stale = await electron.launch({
   args: ['.', `--user-data-dir=${staleData}`],
-  env: { ...process.env, KAPECUT_PROJECT: '', USERPROFILE: staleHome, HOME: staleHome },
+  env: { ...process.env, DOME_PROJECT: '', USERPROFILE: staleHome, HOME: staleHome },
 })
 try {
   const page = await stale.firstWindow()
@@ -151,8 +151,8 @@ try {
 }
 
 // Set-up state: an empty folder (setup.png), then files copied in from outside (setup-files.png).
-const empty = mkdtempSync(join(tmpdir(), 'kapecut-setup-'))
-const setUp = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, KAPECUT_PROJECT: empty } })
+const empty = mkdtempSync(join(tmpdir(), 'dome-setup-'))
+const setUp = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, DOME_PROJECT: empty } })
 try {
   const page = await setUp.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -187,8 +187,8 @@ try {
 
 // A first launch (#27): the Guide opens by itself over the empty editor (guide.png, guide-min.png at the minimum
 // window), then the empty editor with its model warning line (empty-editor.png).
-const firstData = mkdtempSync(join(tmpdir(), 'kapecut-shot-first-'))
-const first = await electron.launch({ args: ['.', `--user-data-dir=${firstData}`], env: { ...process.env, KAPECUT_PROJECT: '', KAPECUT_GUIDE_SEEN: '' } })
+const firstData = mkdtempSync(join(tmpdir(), 'dome-shot-first-'))
+const first = await electron.launch({ args: ['.', `--user-data-dir=${firstData}`], env: { ...process.env, DOME_PROJECT: '', DOME_GUIDE_SEEN: '' } })
 try {
   const page = await first.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -213,7 +213,7 @@ try {
 writeFileSync(join(userData, 'recent-projects.json'), JSON.stringify([dir])) // Settings lists a recent Project
 const app = await electron.launch({
   args: ['.', `--user-data-dir=${userData}`], // never touches the real recent-Projects list
-  env: { ...process.env, KAPECUT_PROJECT: dir },
+  env: { ...process.env, DOME_PROJECT: dir },
 })
 try {
   const page = await app.firstWindow()
@@ -254,7 +254,7 @@ try {
     { state: 'downloading', version: '9.9.9', percent: 42 },
     { state: 'ready', version: '9.9.9' },
     { state: 'out', version: '9.9.9' },
-    { state: 'error', message: 'Cannot find latest.yml in the latest release artifacts (https://github.com/brewed-ops/KapeCut/releases/download/v9.9.9/latest.yml): HttpError: 404' },
+    { state: 'error', message: 'Cannot find latest.yml in the latest release artifacts (https://github.com/dome/dome/releases/download/v9.9.9/latest.yml): HttpError: 404' },
   ]) {
     await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('updates:status', s), status)
     await page.locator('#update-text', { hasText: /./ }).waitFor()

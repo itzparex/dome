@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { HandoffResult, HandoffTarget } from '../main/handoff'
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
@@ -45,6 +46,9 @@ const bridge = {
     choose: (): Promise<string> => ipcRenderer.invoke('files:choose'),
   },
   clipboard: { write: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text) },
+  agent: {
+    handoff: (target: HandoffTarget, prompt: string): Promise<HandoffResult> => ipcRenderer.invoke('agent:handoff', target, prompt),
+  },
   window: {
     minimize: (): Promise<void> => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: (): Promise<void> => ipcRenderer.invoke('window:toggle-maximize'),
@@ -61,7 +65,7 @@ const bridge = {
   media: (): Promise<Media> => ipcRenderer.invoke('tools:media'),
   // Re-reads PATH from the registry first (Windows), so a tool installed since launch is found.
   recheckTools: (): Promise<Checks> => ipcRenderer.invoke('tools:recheck'),
-  // Copies the repo's skills/kapecut over ~/.claude/skills/kapecut. Main fixes both paths.
+  // Copies the repo's skills/dome over ~/.claude/skills/dome. Main fixes both paths.
   installSkill: (): Promise<Checks> => ipcRenderer.invoke('tools:install-skill'),
   // Only the row id: main picks the command from its fixed table.
   runInstall: (id: string): Promise<void> => ipcRenderer.invoke('tools:run', id),
@@ -69,6 +73,7 @@ const bridge = {
     get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
     setIdleMinutes: (n: number): Promise<number> => ipcRenderer.invoke('settings:idle-minutes', n),
     setTheme: async (t: Theme): Promise<Theme> => ((theme = await ipcRenderer.invoke('settings:theme', t)), paint(), theme),
+    setHandoffAgent: (target: HandoffTarget): Promise<HandoffTarget> => ipcRenderer.invoke('settings:handoff-agent', target),
     markGuideSeen: (): Promise<boolean> => ipcRenderer.invoke('settings:guide-seen'),
   },
   // Nothing takes a URL or a version: main acts on the status it holds (src/main/updates.ts).
@@ -101,12 +106,12 @@ const bridge = {
   },
 }
 
-// Scenes are same-origin frames of the app page and can read parent.kapecut. The app's first module takes the bridge
+// Scenes are same-origin frames of the app page and can read parent.dome. The app's first module takes the bridge
 // before any Scene loads; every later take() throws, so a Scene can never open folders, write Notes or Export.
 let taken = false
-contextBridge.exposeInMainWorld('kapecut', {
+contextBridge.exposeInMainWorld('dome', {
   take: () => {
-    if (taken) throw new Error('The KapeCut bridge is already taken')
+    if (taken) throw new Error('The DOME bridge is already taken')
     taken = true
     return bridge
   },

@@ -14,7 +14,7 @@ const KINDS = ['#export', '#play', '#zoom-fit', '#zoom-in', '#file-list li:not([
 const TONE_KINDS = ['#scene-list li > button:first-child', '#file-list li[draggable] button', ...(process.platform === 'darwin' ? [] : ['#win-min'])]
 
 function project() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-motion-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-motion-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Motion', size: { w: 108, h: 192 }, fps: 30, scenes: ['a.html'], audio: [] }))
   writeFileSync(join(dir, 'a.html'), '<canvas id="c" width="108" height="192"></canvas><script>window.TOTAL = 1; window.renderAt = () => {}</script>')
   writeFileSync(join(dir, 'v.txt'), '') // a Files row with its small in-row copy button

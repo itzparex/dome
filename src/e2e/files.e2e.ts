@@ -15,7 +15,7 @@ const scene = `<canvas id="c" width="108" height="192"></canvas><script>
 
 // Three 0.5 s 9:16 Scenes (1.5 s), tone.wav and img/logo.png in the folder; project.json names sub/old.wav.
 function project(sub = '') {
-  const dir = join(mkdtempSync(join(tmpdir(), 'kapecut-files-')), sub)
+  const dir = join(mkdtempSync(join(tmpdir(), 'dome-files-')), sub)
   mkdirSync(dir, { recursive: true })
   const audio = [{ file: 'sub/old.wav', start: 0 }]
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'Files', size: { w: 108, h: 192 }, fps: 30, scenes: ['a.html', 'b.html', 'c.html'], audio }))
@@ -57,7 +57,7 @@ test('Files sits above the Scenes with the Project folder path; Note and Pencil 
     await page.setViewportSize({ width: 1280, height: 800 })
     const [files, scenes] = await Promise.all([page.locator('#files').boundingBox(), page.locator('.scenes').boundingBox()])
     expect(files!.y + files!.height).toBeLessThanOrEqual(scenes!.y)
-    // The path main opened (it resolves KAPECUT_PROJECT), whole on hover; on screen one line clipped with an ellipsis.
+    // The path main opened (it resolves DOME_PROJECT), whole on hover; on screen one line clipped with an ellipsis.
     const opened = resolve(dir)
     const path = page.locator('#files-path')
     await expect(path).toBeVisible()
@@ -106,7 +106,7 @@ test('Files lists the Project with kinds and follows the folder; a file dropped 
     await expect(names(page)).toHaveText(['img/logo.png', 'sub/old.wav', 'tone.wav'])
     await expect(page.locator('#file-list .kind')).toHaveText(['image', 'audio', 'audio'])
     await markScene(page)
-    const src = mkdtempSync(join(tmpdir(), 'kapecut-drop-'))
+    const src = mkdtempSync(join(tmpdir(), 'dome-drop-'))
     writeFileSync(join(src, 'beep.wav'), wav(1))
     writeFileSync(join(src, 'Geist.woff2'), 'font')
     writeFileSync(join(src, 'data.json'), '{}')

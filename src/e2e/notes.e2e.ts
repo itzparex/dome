@@ -14,7 +14,7 @@ const sceneHtml = (color: string) => `<canvas id="c" width="200" height="200"></
 </script>`
 
 function twoScenes() {
-  const dir = mkdtempSync(join(tmpdir(), 'kapecut-e2e-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
   writeFileSync(join(dir, 'project.json'), JSON.stringify({ size: { w: 200, h: 200 }, fps: 30, scenes: ['a.html', 'b.html'] }))
   writeFileSync(join(dir, 'a.html'), sceneHtml('#ff0000'))
   writeFileSync(join(dir, 'b.html'), sceneHtml('#00ff00'))
@@ -23,7 +23,7 @@ function twoScenes() {
 
 // The tests keep a profile across their relaunches (and read session.json in it): removed after each test.
 const profiles: string[] = []
-const profile = () => (profiles.push(mkdtempSync(join(tmpdir(), 'kapecut-user-'))), profiles.at(-1)!)
+const profile = () => (profiles.push(mkdtempSync(join(tmpdir(), 'dome-user-'))), profiles.at(-1)!)
 test.afterEach(() => Promise.all(profiles.splice(0).map((d) => rm(d, { recursive: true, force: true, maxRetries: 10 }).catch(() => {}))))
 
 async function open(dir: string, userData: string) {
@@ -166,7 +166,7 @@ test('done Notes: Claude marks one live, the user marks and undoes, a filter hid
   await expect(page.locator('#frame-no')).toHaveText('F 2')
   await expect(page.locator('#marks > .pin')).toHaveText('1')
 
-  // A notes.json from a newer KapeCut: a message, and the app never writes over it.
+  // A notes.json from a newer DOME: a message, and the app never writes over it.
   const future = JSON.stringify({ version: 2, notes: [] })
   writeFileSync(join(dir, 'notes.json'), future)
   await expect(page.locator('#notes-status')).toContainText('version 2')
@@ -544,11 +544,11 @@ test('Copy Prompt copies the fix prompt for the open Notes only, counts them liv
   await expect(page.getByRole('status').filter({ has: page.locator('#toast') })).toContainText('Prompt copied')
   await expect(status).toHaveText('')
   const prompt = await clipboard()
-  const skill = join(process.cwd(), 'skills', 'kapecut', 'SKILL.md')
+  const skill = join(process.cwd(), 'skills', 'dome', 'SKILL.md')
   expect(prompt.split('\n')[0]).toContain(`\`${skill}\``) // the shipped instructions first, real in this build (ADR 0008)
   expect(existsSync(skill)).toBe(true)
   expect(prompt).toContain('follow fix-notes.md')
-  expect(prompt).toContain(`Project folder (open in KapeCut now): ${dir}\n`)
+  expect(prompt).toContain(`Project folder (open in DOME now): ${dir}\n`)
   expect(prompt).toContain(`read ${join(realpathSync(userData), 'session.json')} and confirm`)
   expect(prompt).toContain('Fix these open Notes in notes.json: 2, 3.') // not done Note 1
   expect(prompt).not.toContain('Text of Note') // numbers only: Note text stays in notes.json
