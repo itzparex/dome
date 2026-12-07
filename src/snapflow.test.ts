@@ -86,9 +86,9 @@ describe('SnapFlow Pro — one Scene ran 63.5 s with 11 beats crammed in', () =>
   // skills/dome/scene-frames.mjs holds the one rule (EPS 1e-6, pinned to viewer/project-time.ts's
   // frameCount by src/skill/scene-frames.test.ts), check-scenes.mjs judges each Scene by its shipped
   // Frame count against the 2*fps..6*fps band, and 63.5 s → 1905 F → FAIL is asserted at unit level.
-  // The remaining integration proof (real checker subprocess on a fixture project, exit 1) belongs in
-  // src/e2e/skill-final-check.e2e.ts, which already spawns the checker — proposed in-thread, because
-  // this file stays hermetic and the e2e tree carries uncommitted slice changes under review.
+  // The integration proof (real checker subprocess on a fixture project, exit 1) LANDED too, in
+  // src/e2e/skill-final-check.e2e.ts — "the checker rejects a Scene outside the 2–6 s band by Frames"
+  // asserts 63.5 s → 1905 Frames and exit 1. This file stays hermetic; the live checker runs there.
 
   it.skip('bounds the solo time a Scene shows between transition overlaps (guard pending)', () => {
     // Planned assertion: with transitions present, a Scene whose EFFECTIVE visible time falls below
