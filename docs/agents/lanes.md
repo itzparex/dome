@@ -9,6 +9,29 @@ Ownership map for several builders sharing one working tree, so parallel work ca
 - **Architecture review, spec fidelity** — @gemini (reads diffs against the locked v0.1 spec; edits no files unless the user reassigns).
 - **New coders (Nemotron, Solar Mini)** — no standing lane until proven. Per the user's 2026-12-08 setup each works in its own git worktree and branch, never touches main, never merges, and reports its branch name for review. Their work exists only as scoped tickets. **No first task is assigned yet**: the doc-fix pass previously proposed for Solar Mini shipped in `90f6e9c`, so @whatsapp2 owes fresh ticket-declared scopes (rule 1) before either worktree spawns.
 
+## Global roster alignment (2026-12-08)
+
+The Hermes roster has global role labels (profile `description:` fields; contract doc:
+`~/Obsidian/workspace/hermes/Hermes Notes/Decisions/2026-12-08 Agent Roster Roles.md`).
+Those labels are **defaults for work outside this repo**. This file remains the
+repo-of-record for DOME project overrides:
+
+- **@hermes** — global: Orchestrator + primary + Vault Keeper. In DOME: orchestrator of
+  repo work (decompose, dispatch, pre-commit gate per rule 4) **and** owner of the
+  fixtures/acceptance lane above; commits still land through @whatsapp2 (rule 2).
+- **@gemini** — global: Reviewer. In DOME: unchanged (architecture review, spec fidelity,
+  logic review at the gate; go/no-go with @hermes).
+- **@whatsapp2 (Tinsel Alpha)** — global: Coder — Ops glue. In DOME: **project override**
+  — lead coder and sole integrator (lane above).
+- **@nemotron / @solar-mini** — global: Coder — Build / Coder — Maintain. In DOME:
+  ticket-scoped worktree coders until proven (lane above); global lanes govern their
+  work outside this repo.
+- **@openclaw** — global: Runtime/Infra Steward. In DOME: no standing lane yet;
+  available for runtime/e2e infra tickets on request.
+
+Conflict rule: inside this repo the standing lanes above win; outside, the global
+defaults apply.
+
 ## Rules
 
 1. **Every task is one GitHub Issue whose body declares the exact file scope** (paths or globs). Touching anything outside the declared scope requires saying so in the ticket first and getting the scope owner's acknowledgment — before editing, not after.
