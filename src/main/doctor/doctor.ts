@@ -9,6 +9,7 @@ import type { Project } from '../../renderer/viewer/project'
 
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mkv', '.webm', '.m4v'])
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg'])
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']) // @gemini's cross-lane ruling: #63 grows kind 'image' so #64's image.src can resolve
 const SKIP_DIRS = new Set(['node_modules', 'output']) // dot-directories are skipped by the name rule in walkMedia
 const VO_WORDS = new Set(['vo', 'voiceover'])
 const MUSIC_WORDS = new Set(['music', 'bg', 'bed'])
@@ -47,7 +48,20 @@ export type VideoMedia = {
   hdr: boolean
 }
 
-export type MediaEntry = AudioMedia | VideoMedia
+/** @whatsapp2's pin: duration null present-not-omitted, no video-only fields. There is no domeImage and no
+ *  scene-JSON image scan in v0 — the doctor inventories stills; #64 resolves image.src and reports missing_asset. */
+export type ImageMedia = {
+  file: string
+  kind: 'image'
+  role: Role
+  referencedBy: string[]
+  duration: null
+  width: number | null
+  height: number | null
+  codec: string | null
+}
+
+export type MediaEntry = AudioMedia | VideoMedia | ImageMedia
 export type MissingEntry = { file: string; referencedBy: string[] }
 export type AssetsManifest = {
   version: 1
@@ -154,6 +168,8 @@ const inside = (f: string): string => {
   return t
 }
 
+type Kind = 'video' | 'audio' | 'image'
+
 /**
  * Every media file under the Project folder, '/'-separated and sorted. Dot-directories, node_modules and the
  * output folder are skipped; non-media files are ignored. Symlinks are followed once: a link is resolved to
@@ -196,32 +212,52 @@ async function walkMedia(root: string): Promise<string[]> {
   return found.sort()
 }
 
-const kindOf = (file: string): 'video' | 'audio' | null => {
+const kindOf = (file: string): Kind | null => {
   const ext = extname(file).toLowerCase()
   if (VIDEO_EXT.has(ext)) return 'video'
   if (AUDIO_EXT.has(ext)) return 'audio'
+  if (IMAGE_EXT.has(ext)) return 'image'
   return null
 }
 
 /**
- * The contract's four roles, in the ticket's order. Name matching is by whole word of the file name without
- * extension, so "vo/snapflow-vo.mp3" — the contract's own example — is a voiceover. A video is footage; any
- * other audio falls through to unwired. Flagged in #63 for spec review.
+ * The contract's four roles. Name matching is by whole word of the file name without extension — so
+ * "vo/snapflow-vo.mp3", the contract's own example, is a voiceover — and @gemini's ruling gates the name
+ * roles on kind === 'audio': a video named vo-clip.mp4 is footage, not voiceover. Video and image are
+ * footage; audio that matches no name word falls through to unwired. Wiring checks consume
+ * referencedBy.length === 0, never role === 'unwired'.
  */
-function roleOf(file: string, kind: 'video' | 'audio'): Role {
-  const words = basename(file, extname(file)).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-  if (words.some((w) => VO_WORDS.has(w))) return 'voiceover'
-  if (words.some((w) => MUSIC_WORDS.has(w))) return 'music'
-  if (kind === 'video') return 'footage'
+function roleOf(file: string, kind: Kind): Role {
+  if (kind === 'audio') {
+    const words = basename(file, extname(file)).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    if (words.some((w) => VO_WORDS.has(w))) return 'voiceover'
+    if (words.some((w) => MUSIC_WORDS.has(w))) return 'music'
+  }
+  if (kind === 'video' || kind === 'image') return 'footage'
   return 'unwired'
 }
 
-async function probeMedia(root: string, file: string, kind: 'video' | 'audio', referencedBy: string[]): Promise<MediaEntry> {
+async function probeMedia(root: string, file: string, kind: Kind, referencedBy: string[]): Promise<MediaEntry> {
   const { streams, format } = await probeJson(file, join(root, file))
+  const role = roleOf(file, kind)
+  if (kind === 'image') {
+    // ffprobe reports stills as single video streams (png/mjpeg/webp); the pin carries no duration.
+    const still = (streams ?? []).find((s) => s.codec_type === 'video')
+    if (!still) throw new Error(`ffprobe found no picture stream in ${file}`)
+    return {
+      file,
+      kind,
+      role,
+      referencedBy,
+      duration: null,
+      width: num(still.width),
+      height: num(still.height),
+      codec: still.codec_name ?? null,
+    }
+  }
   const stream = (streams ?? []).find((s) => s.codec_type === kind)
   if (!stream) throw new Error(`ffprobe found no ${kind} stream in ${file}`)
   const duration = seconds(format?.duration ?? stream.duration)
-  const role = roleOf(file, kind)
   if (kind === 'audio') {
     const { lufs, range } = await loudness(join(root, file))
     return {

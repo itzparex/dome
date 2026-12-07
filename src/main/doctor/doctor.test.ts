@@ -43,6 +43,8 @@ describe('doctor: full media manifest at drop', () => {
     make(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1', '-c:a', 'libmp3lame', '-q:a', '4'], join(root, 'vo', 'snapflow-vo.mp3'))
     // 1 s loose wav: media, referenced by nothing.
     make(['-f', 'lavfi', '-i', 'sine=frequency=660:duration=1', '-c:a', 'pcm_s16le'], join(root, 'loose.wav'))
+    // A still for the contract's image kind: probed for width/height/codec, duration null.
+    make(['-f', 'lavfi', '-i', 'testsrc2=size=540x960', '-frames:v', '1'], join(root, 'poster.png'))
     writeFileSync(join(root, 'intro.html'), SCENE)
     writeFileSync(
       join(root, 'project.json'),
@@ -63,7 +65,7 @@ describe('doctor: full media manifest at drop', () => {
     expect(m.project).toEqual({ name: 'SnapFlow Pro', size: { w: 1080, h: 1920 }, fps: 30 })
     expect(m.tools.ffmpeg).toMatch(/\d/)
     expect(m.tools.ffprobe).toMatch(/\d/)
-    expect(m.media.map((e) => e.file)).toEqual(['loose.wav', 'speaker.mp4', 'vo/snapflow-vo.mp3'])
+    expect(m.media.map((e) => e.file)).toEqual(['loose.wav', 'poster.png', 'speaker.mp4', 'vo/snapflow-vo.mp3'])
 
     const wav = m.media[0]
     expect(wav.kind).toBe('audio')
@@ -71,7 +73,13 @@ describe('doctor: full media manifest at drop', () => {
     expect(wav.duration).toBeGreaterThan(0.8)
     expect(wav.duration).toBeLessThan(1.5)
 
-    const vid = m.media[1]
+    const img = m.media[1]
+    expect(img.kind).toBe('image')
+    // @whatsapp2's pin: duration null present-not-omitted, and no video-only fields ride along.
+    expect(img).toMatchObject({ file: 'poster.png', role: 'footage', referencedBy: [], duration: null, width: 540, height: 960, codec: 'png' })
+    expect(Object.keys(img).sort()).toEqual(['codec', 'duration', 'file', 'height', 'kind', 'referencedBy', 'role', 'width'])
+
+    const vid = m.media[2]
     if (vid.kind !== 'video') throw new Error(`expected video, got ${vid.kind}`)
     expect(vid).toMatchObject({
       file: 'speaker.mp4', role: 'footage', referencedBy: ['scene:intro.html:domeVideo'],
@@ -81,7 +89,7 @@ describe('doctor: full media manifest at drop', () => {
     expect(vid.duration).toBeGreaterThan(0.8)
     expect(vid.duration).toBeLessThan(1.5)
 
-    const vo = m.media[2]
+    const vo = m.media[3]
     if (vo.kind !== 'audio') throw new Error(`expected audio, got ${vo.kind}`)
     expect(vo).toMatchObject({ file: 'vo/snapflow-vo.mp3', role: 'voiceover', referencedBy: ['project.json:audio[0]'], codec: 'mp3', sampleRate: 48000 })
     expect(typeof vo.channels).toBe('number')
@@ -90,6 +98,26 @@ describe('doctor: full media manifest at drop', () => {
     // loudnorm runs on every real audio file here; a null would mean the measurement silently gave up.
     expect(Number.isFinite(vo.loudnessLufs ?? NaN)).toBe(true)
     expect(vo.loudnessRange === null || Number.isFinite(vo.loudnessRange)).toBe(true)
+  }, 60_000)
+
+  it('gates voiceover/music roles on audio: a video named vo-clip is footage, a music-named audio is music', async () => {
+    // @gemini's ruling on the verified bug: roleOf checked VO/MUSIC words before the kind branch, so
+    // vo-clip.mp4 was classified voiceover. Name roles apply to audio only; the 4-role enum stays.
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-gate-'))
+    try {
+      make(['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30:duration=0.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast'], join(dir, 'vo-clip.mp4'))
+      make(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5', '-c:a', 'libmp3lame'], join(dir, 'bg-loop.mp3'))
+      const m = await inspectProject(p(), dir)
+      expect(m.media.map((e) => e.file)).toEqual(['bg-loop.mp3', 'vo-clip.mp4'])
+      const bed = m.media[0]
+      expect(bed.kind).toBe('audio')
+      expect(bed).toMatchObject({ role: 'music' }) // the gate keeps audio name roles working
+      const clip = m.media[1]
+      expect(clip.kind).toBe('video')
+      expect(clip).toMatchObject({ role: 'footage' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   }, 60_000)
 
   it('missing carries every reference that is not on disk, from both sources', async () => {
@@ -148,7 +176,7 @@ describe('doctor: full media manifest at drop', () => {
     symlinkSync(root, link)
     try {
       const m = await inspectProject(project, root)
-      expect(m.media.map((e) => e.file)).toEqual(['loose.wav', 'speaker.mp4', 'vo/snapflow-vo.mp3'])
+      expect(m.media.map((e) => e.file)).toEqual(['loose.wav', 'poster.png', 'speaker.mp4', 'vo/snapflow-vo.mp3'])
     } finally {
       rmSync(link, { force: true })
     }
