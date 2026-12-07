@@ -1,4 +1,4 @@
-# KapeCut
+# DOME
 
 A desktop video editor where Claude writes every scene as code. You hand it references and a direction, it builds
 the scenes, you mark notes on frames, it fixes them, you export MP4. No AI image or video model.
@@ -13,7 +13,7 @@ the scenes, you mark notes on frames, it fixes them, you export MP4. No AI image
 | Built in | Pixel KAPE mascot (poses, lip sync) + Kenneth's ElevenLabs voice |
 | Presets | Short-form: 9:16 safe zone guide, FB / Reels / YouTube export presets, captions from the voice track |
 | Audience | Open source under brewed-ops, like KAPEVault. Repo stays private until it is ready |
-| Name | KapeCut |
+| Name | DOME |
 
 First grilling answers: `docs/first-grilling.md`, `GLOSSARY.md`, `docs/adr/`.
 

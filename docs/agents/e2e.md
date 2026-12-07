@@ -2,7 +2,7 @@
 
 `npm run e2e` builds, then runs Playwright `_electron` over `src/e2e/*.e2e.ts` (`playwright.config.ts`). It tests the
 build only. Filter by file path (`npx playwright test src/e2e/logo.e2e.ts`): a bare word matches the full path, so a
-worktree whose name holds the word runs every file. `KAPECUT_HIDDEN=0 npm run e2e` shows the windows. A test that
+worktree whose name holds the word runs every file. `DOME_HIDDEN=0 npm run e2e` shows the windows. A test that
 is flaky locally and fails on CI is a real bug, not noise.
 
 ## Launching
@@ -10,23 +10,23 @@ is flaky locally and fails on CI is a real bug, not noise.
 Every spec launches through `launch(opts)` in `src/e2e/launch.ts`, which returns `{ app, page }`:
 `launch({ project?, userData?, env?, waitForExport? = true, onLaunch? })`. It passes args `'.'` plus
 `--user-data-dir` (a temp folder removed on close, unless you pass `userData` to keep one across launches), env
-`{ ...process.env, KAPECUT_PROJECT: project, ...env }`, and waits 15 s for Export to enable. Pass
+`{ ...process.env, DOME_PROJECT: project, ...env }`, and waits 15 s for Export to enable. Pass
 `waitForExport: false` for a launch with no Scenes to open. `onLaunch(app)` runs before the window: stubs such as
 `answerSave(out)` for the save dialog, and stderr listeners. `src/e2e/launch-env.test.ts` (Vitest) fails on any
 `electron.launch` outside the helper and the shot scripts, and on any launch whose env does not start with
 `...process.env`.
 
 - The fresh `--user-data-dir`: the app reopens the last Project from `<userData>/recent-projects.json`, and a temp
-  folder keeps the real list untouched. `KAPECUT_PROJECT` wins over that list; `''` with a fresh folder opens none.
+  folder keeps the real list untouched. `DOME_PROJECT` wins over that list; `''` with a fresh folder opens none.
 - `scripts/ready-env.mjs` gets every launch past the Setup window: a temp `USERPROFILE` / `HOME` holding
-  `skills/kapecut`, a dummy `codex` on `PATH` (any Agent passes, ADR 0008), `KAPECUT_GUIDE_SEEN=1` (the Guide's
-  first-launch open would cover every fresh profile; `guide.e2e.ts` passes `''` to test it) and `KAPECUT_HIDDEN=1`
+  `skills/dome`, a dummy `codex` on `PATH` (any Agent passes, ADR 0008), `DOME_GUIDE_SEEN=1` (the Guide's
+  first-launch open would cover every fresh profile; `guide.e2e.ts` passes `''` to test it) and `DOME_HIDDEN=1`
   unless set. Playwright runs it as globalSetup; the shot scripts call it. ffmpeg 4.4+ and Chrome or Edge come from
   the machine.
-- `readyEnv()` also holds `kapecut-e2e.lock` in the git dir every worktree shares, so runs from parallel agents
-  queue ("Waiting for another KapeCut e2e or shot run") instead of starving each other into timeouts. A crashed run's
-  lock is taken over once its pid is gone. Run the specs your change touches; CI runs the full suite. An edit to `skills/kapecut/SKILL.md` touches
-  `skill-final-check.e2e.ts`, which runs the skill's checker (`skills/kapecut/check-scenes.mjs`) as the Final check names it.
+- `readyEnv()` also holds `dome-e2e.lock` in the git dir every worktree shares, so runs from parallel agents
+  queue ("Waiting for another DOME e2e or shot run") instead of starving each other into timeouts. A crashed run's
+  lock is taken over once its pid is gone. Run the specs your change touches; CI runs the full suite. An edit to `skills/dome/SKILL.md` touches
+  `skill-final-check.e2e.ts`, which runs the skill's checker (`skills/dome/check-scenes.mjs`) as the Final check names it.
 - A new launcher (script or config) spreads `process.env` (or calls `readyEnv()`) and deletes
   `ELECTRON_RUN_AS_NODE` at its top, as `scripts/shot.mjs` does. With it set, every test fails in 0.3 s with
   "Process failed to launch!".
@@ -53,7 +53,7 @@ blob host).
 
 ## Hidden windows
 
-`KAPECUT_HIDDEN=1` makes the window see-through, click-through, a tool window (no taskbar or Alt+Tab entry) and shown
+`DOME_HIDDEN=1` makes the window see-through, click-through, a tool window (no taskbar or Alt+Tab entry) and shown
 without focus. Why it stays shown and on screen: the comment above it in `src/main/index.ts`.
 
 - Only `window.e2e.ts` takes focus, since menu accelerators need it: `focus()`, then poll `isFocused()` before

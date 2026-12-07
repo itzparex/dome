@@ -1,4 +1,4 @@
-# KapeCut Glossary
+# DOME Glossary
 
 ## Language
 
@@ -72,7 +72,7 @@ A sound file a Project places at a start (Project time) with a volume. Played wi
 _Avoid_: track, clip
 
 **Video file**:
-A video in the Project folder that a Scene draws, one exact picture per Frame, through KapeCut's `kc-video.js` (ADR 0007). Its picture only: its sound is not played or exported.
+A video in the Project folder that a Scene draws, one exact picture per Frame, through DOME's `dome-video.js` (ADR 0007). Its picture only: its sound is not played or exported.
 _Avoid_: clip, footage, media
 
 **Files**:
@@ -84,40 +84,40 @@ A Project folder opened before it has a project.json: Files works, the Scene lis
 _Avoid_: empty project, new project
 
 **Agent**:
-The AI coding tool the user builds and fixes Scenes with: Claude Code, Codex, OpenCode or any other that can read and write files. KapeCut never talks to it; the user pastes KapeCut's prompts into it.
+The AI coding tool the user builds and fixes Scenes with: Claude Code, Codex, OpenCode or any other that can read and write files. DOME never talks to it; the user pastes DOME's prompts into it.
 _Avoid_: Claude (except for what only Claude Code has), AI, bot, model
 
 **Setup window**:
-What KapeCut shows instead of the editor, on any launch where ffmpeg 4.4+, an Agent or Chrome/Edge is missing. Nothing opens until Re-check finds them all. About this computer, never a Project: not the Set-up state.
+What DOME shows instead of the editor, on any launch where ffmpeg 4.4+, an Agent or Chrome/Edge is missing. Nothing opens until Re-check finds them all. About this computer, never a Project: not the Set-up state.
 _Avoid_: onboarding, installer, wizard
 
 **Connect prompt**:
-The text the "Connect your agent" button copies: where the KapeCut instructions are, the Project folder, the Session file to check, and what to ask the user first.
+The text the "Connect your agent" button copies: where the DOME instructions are, the Project folder, the Session file to check, and what to ask the user first.
 
 **Fix prompt**:
-The text the Notes window's **Copy Prompt** copies: where the KapeCut instructions are, the Project folder, the Session file to check, fix-notes.md and the open Notes by number (never their text). The SCENE ERROR overlay's **Copy fix prompt** copies one for a Scene error: the same first lines, then the Scene file and the error text.
+The text the Notes window's **Copy Prompt** copies: where the DOME instructions are, the Project folder, the Session file to check, fix-notes.md and the open Notes by number (never their text). The SCENE ERROR overlay's **Copy fix prompt** copies one for a Scene error: the same first lines, then the Scene file and the error text.
 
 **Setup prompt**:
 The text the Setup window's **Copy Prompt** copies, while an Agent is found: each missing tool with its row's install command for this OS, for the Agent to run, then a Re-check. Each row also has its own **Run** button, which opens a terminal with the command typed in for the user to watch.
 
 **Session file**:
-`session.json` in KapeCut's app data folder, naming the Project open now. The Agent reads it to check it is working on that Project (ADR 0005).
+`session.json` in DOME's app data folder, naming the Project open now. The Agent reads it to check it is working on that Project (ADR 0005).
 
 **Agent status**:
-What the header pill shows: not connected, active or idle. Connected once the Agent has written its handshake (`.kapecut/agent.json`); idle after the idle time with no activity in the Project or the app.
+What the header pill shows: not connected, active or idle. Connected once the Agent has written its handshake (`.dome/agent.json`); idle after the idle time with no activity in the Project or the app.
 _Avoid_: Claude status, presence, online
 
 **Idle time**:
 How long without activity before the Agent status turns idle: 15 minutes by default, set in Settings as idle minutes (1 to 120).
 
 **Settings**:
-The app-wide options, in a panel the Settings row at the foot of the left column opens: General (idle minutes, recent Projects), Appearance (the Theme), Setup (the encoder and tool checks) and Updates. Kept in `settings.json` in KapeCut's app data folder, beside the recent Projects list.
+The app-wide options, in a panel the Settings row at the foot of the left column opens: General (idle minutes, recent Projects), Appearance (the Theme), Setup (the encoder and tool checks) and Updates. Kept in `settings.json` in DOME's app data folder, beside the recent Projects list.
 
 **Theme**:
 The app's palette: Dark (the default), Light (cool grey-white), Coffee (cream and amber), Glass (dark, see-through to the desktop), or System (Dark or Light, whichever the OS uses, followed live). Set in Settings > Appearance. Scenes are not themed.
 
 **Update**:
-A newer published GitHub Release of KapeCut, found by the check at launch or Check for updates in Settings > Updates. Windows and Linux download and install it there in two clicks; the Mac opens its Release page (ADR 0006).
+A newer published GitHub Release of DOME, found by the check at launch or Check for updates in Settings > Updates. Windows and Linux download and install it there in two clicks; the Mac opens its Release page (ADR 0006).
 
 **Guide**:
 The short step panel the header's Guide button opens: open a folder, connect your Agent, watch the Scenes arrive, reorder them and pin Notes, copy the Fix prompt, Export. Opens by itself on the first launch only.
