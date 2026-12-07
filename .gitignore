@@ -10,3 +10,4 @@ test-results/
 playwright-report/
 .scratch/
 release/
+spike/step0/out/
