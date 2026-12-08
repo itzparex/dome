@@ -3,10 +3,12 @@
 // the way parseProject does. All errors are collected and sorted by path — nothing short-circuits
 // except an input shape too broken to walk.
 import type { Size } from '../viewer/project'
+// #64 wires to #63's landed producer contract: the manifest is typed against the real MediaEntry union via a
+// type-only import (erased at compile time — no runtime coupling to the main process), so any producer/consumer
+// divergence is a type error, not a runtime surprise. Stills carry duration null — present, not omitted.
+import type { MediaEntry } from '../../main/doctor/doctor'
 
-/** v0 subset of #63's assets.json (MediaEntry union): stills carry duration null — present, not omitted. */
-export type ManifestEntry = { file: string; kind?: string; duration: number | null }
-export type Manifest = { media: ManifestEntry[] }
+export type Manifest = { media: MediaEntry[] }
 
 export type SceneContext = { size: Size; manifest: Manifest }
 
