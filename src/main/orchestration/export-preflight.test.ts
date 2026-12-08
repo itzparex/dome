@@ -1,0 +1,59 @@
+// A4 (Slice 3 live wiring): the wired export path, exercised end-to-end through validateProjectExport —
+// real readTier1Scenes reading real Project folders, real validateScene, real ingestProject producer. These are
+// not the seam module's injected-adapter tests: this proves the call site itself fails closed. Red-first: the
+// deliberately broken Scene must refuse the wired path, and a missing manifest must never fall back to { media: [] }.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { validateProjectExport } from './export-preflight'
+
+const DESIGN = { w: 1080, h: 1920 }
+let dir: string
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'dome-preflight-'))
+})
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const write = (name: string, text: string) => writeFileSync(join(dir, name), text)
+const projectJson = (scenes: string[]) => write('project.json', JSON.stringify({ size: DESIGN, fps: 30, scenes, audio: [] }))
+// The schema suite's valid v0 Scene, copied so a broken fixture differs from valid by exactly one pinned key.
+const textPrim = () => ({ id: 'title', kind: 'text', from: 0, to: 4, props: { text: 'Hello', x: 100, y: 100, size: 72, color: '#ffffff' } })
+const validScene = (over: Record<string, unknown> = {}) => ({ version: 1, id: 'intro', duration: 4, size: DESIGN, primitives: [textPrim()], ...over })
+
+describe('validateProjectExport — the wired export path fails closed', () => {
+  it('refuses an Export whose Tier 1 .json Scene is broken, naming the pinned error code', async () => {
+    projectJson(['broken.json'])
+    write('broken.json', JSON.stringify(validScene({ version: 2 }))) // bad_version, and nothing else broken
+    await expect(validateProjectExport(dir)).rejects.toThrow(/bad_version/)
+  })
+
+  it('never falls back to an empty manifest — a missing manifest is a refusal, not a silent pass', async () => {
+    await expect(validateProjectExport(dir, async () => null)).rejects.toThrow(/manifest is missing/i)
+  })
+
+  it('propagates the producer named error when project.json is malformed', async () => {
+    write('project.json', JSON.stringify({ size: { w: 1081, h: 1920 }, fps: 30, scenes: ['a.html'], audio: [] })) // odd size
+    await expect(validateProjectExport(dir)).rejects.toThrow(/project\.json/)
+  })
+
+  it('passes Tier 2 .html Scenes through untouched — an .html-only Project validates zero Scenes', async () => {
+    projectJson(['one.html'])
+    write('one.html', '<canvas id="c"></canvas>')
+    await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 0 })
+  })
+
+  it('fails closed on invalid JSON inside a .json Scene rather than skipping it', async () => {
+    projectJson(['bad.json'])
+    write('bad.json', '{ this is not valid JSON')
+    await expect(validateProjectExport(dir)).rejects.toThrow(/invalid JSON/i)
+  })
+
+  it('lets a valid Tier 1 .json Scene through', async () => {
+    projectJson(['good.json'])
+    write('good.json', JSON.stringify(validScene()))
+    await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 1 })
+  })
+})

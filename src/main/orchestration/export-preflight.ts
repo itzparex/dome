@@ -1,0 +1,48 @@
+// A4 (Slice 3 live wiring): the export preflight — the call site that puts the Tier 1 Scene validator in front of
+// every Export. Pure and Electron-free so the wired path is testable without mocking IPC. It owns the seam call:
+// produce a fresh manifest, read only the Tier 1 .json Scenes, validate them, and fail closed. The manifest is
+// never read a second time and a missing one is never replaced with a { media: [] } fallback.
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { ingestProject } from '../ingest'
+import { validateScene } from '../../renderer/scene-schema/scene-schema'
+import { validateProjectScenes, type ManifestSource } from './project-validation'
+
+/**
+ * Reads the Project's Tier 1 .json Scenes for validation. project.json's scene list is partitioned by extension:
+ * only .json entries are read and returned for the validator, and every other Scene (Tier 2 .html today) passes
+ * through untouched and is never validated. A .json Scene that cannot be parsed fails closed with its own named
+ * error — it is never silently skipped.
+ */
+async function readTier1Scenes(dir: string): Promise<readonly unknown[]> {
+  const project = JSON.parse(await readFile(join(dir, 'project.json'), 'utf8'))
+  const scenes = project?.scenes
+  if (!Array.isArray(scenes)) return []
+  const out: unknown[] = []
+  for (const name of scenes) {
+    if (typeof name !== 'string' || !name.endsWith('.json')) continue // Tier 2 .html and anything else — untouched
+    let scene: unknown
+    try {
+      scene = JSON.parse(await readFile(join(dir, name), 'utf8'))
+    } catch (e) {
+      throw new Error(`Scene ${name}: invalid JSON — ${(e as Error).message}`)
+    }
+    out.push(scene)
+  }
+  return out
+}
+
+/**
+ * The wired export path: validates every Tier 1 .json Scene of the Project at `dir` against a freshly produced
+ * manifest, fail-closed. Resolves with the validated Scene count when the Project is exportable; throws when it
+ * is not — Scene failures (exit 1) name every error, and a missing manifest (exit 2) is never worked around with
+ * an empty one. The live producer is ingestProject (a fresh manifest, no stale assets.json trust); `produce` is
+ * injectable so the exit-2 path is provable without a missing file on disk.
+ */
+export async function validateProjectExport(dir: string, produce: ManifestSource = ingestProject): Promise<{ validated: number }> {
+  const result = await validateProjectScenes({ dir, produceManifest: produce, readScenes: readTier1Scenes, validate: validateScene })
+  if (result.ok) return { validated: result.validated }
+  if (result.exitCode === 2) throw new Error('Cannot export: the Project manifest is missing. Reopen the Project or run Doctor, then try again.')
+  const detail = result.failures.map((f) => `  ${f.scene} ${f.path} [${f.code}]: ${f.message}`).join('\n')
+  throw new Error(`Cannot export: ${result.failures.length} Scene error${result.failures.length === 1 ? '' : 's'}.\n${detail}`)
+}
