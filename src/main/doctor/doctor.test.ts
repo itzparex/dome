@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Project } from '../../renderer/viewer/project'
 import { inspectProject } from './doctor'
+import { lastOwnWrite, ownWrite } from '../owned-writes'
 
 // Issue #63 fixtures: real media generated with ffmpeg, so the probe path is proven on real containers, not stubs.
 const SCENE = `<!doctype html>
@@ -197,5 +198,12 @@ describe('doctor: full media manifest at drop', () => {
     expect(JSON.parse(onDisk)).toEqual(m)
     const again = await inspectProject(project, root)
     expect(JSON.stringify(again, null, 2) + '\n').toBe(onDisk)
+  }, 60_000)
+
+  it("marks assets.json as the app's own write, so the watcher tells it from someone else's save", async () => {
+    const m = await inspectProject(project, root)
+    const text = JSON.stringify(m, null, 2) + '\n'
+    expect(lastOwnWrite(join(root, 'assets.json'))).toBe(text)
+    expect(ownWrite(join(root, 'assets.json'))).toBe(true)
   }, 60_000)
 })

@@ -83,7 +83,7 @@ describe('listFiles', () => {
   it("lists every file in the Project but the app's own, hidden folders and anything behind a link", async () => {
     const dir = project()
     for (const d of ['img', 'notes', '.git', 'node_modules']) mkdirSync(join(dir, d))
-    for (const f of ['a.html', 'click.wav', 'img/logo.png', 'notes.json', 'notes/note-1.png', '.git/HEAD', 'node_modules/x.js', '.swp', 'project.json.12-3.tmp', 'notes.json.12-4.tmp'])
+    for (const f of ['a.html', 'click.wav', 'img/logo.png', 'notes.json', 'notes/note-1.png', '.git/HEAD', 'node_modules/x.js', '.swp', 'project.json.12-3.tmp', 'notes.json.12-4.tmp', 'assets.json', 'assets.json.12-5.tmp'])
       writeFileSync(join(dir, f), 'x')
     const out = temp('outside')
     writeFileSync(join(out, 'secret.txt'), 'x')
