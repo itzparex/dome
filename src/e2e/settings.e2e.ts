@@ -392,6 +392,7 @@ test('a theme switch, from Settings or System following the OS, recolours the No
         return {
           theme: document.documentElement.dataset.theme,
           accent,
+          bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
           marks: [...css('#marks .pin', 'background-color'), ...css('#marks .box', 'border-top-color'), ...css('#marks polyline', 'stroke'), ...css('.note-lane .marker', 'background-color')],
         }
       })
@@ -401,7 +402,22 @@ test('a theme switch, from Settings or System following the OS, recolours the No
       await expect.poll(async () => ((now = await colours()), now.theme)).toBe(theme)
       expect(now.marks).toHaveLength(8) // 3 pins, a box, a stroke, 3 Timeline markers
       expect(new Set(now.marks)).toEqual(new Set([now.accent]))
-      return now.accent
+      return now
+    }
+    // Token truth straight from tokens.css (the (B) ruling): the dark palette lives in :root (there is no
+    // [data-theme='dark'] block), Coffee and Light in theirs. Each theme's computed accent and its --bg ground
+    // must equal the sheet's declaration, so runtime and stylesheet cannot drift apart in either direction —
+    // and no hand-typed count prescribes how many accents must differ: the rebrand gives Coffee and Light the
+    // same DOME olive deliberately. What keeps the three themes visibly distinct is the ground, asserted below.
+    const sheet = readFileSync(join(process.cwd(), 'src/renderer/styles/tokens.css'), 'utf8')
+    const blockOf = (theme: string) => {
+      const m = sheet.match(theme === 'dark' ? /:root\s*{[^}]*/ : new RegExp(`:root\\[data-theme='${theme}'\\]\\s*{[^}]*`))
+      if (!m) throw new Error(`tokens.css carries no ${theme} palette block — the test and the sheet disagree`)
+      return m[0]
+    }
+    const accentFromSheet = (theme: string) => {
+      const hex = blockOf(theme).match(/--accent:\s*(#[0-9a-fA-F]{6})/)![1]
+      return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
     }
     const dark = await turnsTo('dark')
     await settingsButton(page).click()
@@ -409,16 +425,20 @@ test('a theme switch, from Settings or System following the OS, recolours the No
     const radio = (name: string) => panel(page).getByRole('radio', { name })
     await radio('Light').check()
     const light = await turnsTo('light')
-    expect(light).not.toBe(dark)
     await radio('Coffee').check()
-    expect(new Set([dark, light, await turnsTo('coffee')]).size).toBe(3)
+    const coffee = await turnsTo('coffee')
+    for (const [name, t] of [['dark', dark], ['light', light], ['coffee', coffee]] as const) {
+      expect(t.accent.match(/\d+/g)!.slice(0, 3).map(Number), `${name}: computed accent vs tokens.css`).toEqual(accentFromSheet(name))
+      expect(t.bg.toLowerCase(), `${name}: --bg ground vs tokens.css`).toBe(blockOf(name).match(/--bg:\s*(#[0-9a-fA-F]{6})/)![1])
+    }
+    expect(new Set([dark.bg, light.bg, coffee.bg]).size, 'the three themes stay distinct by ground').toBe(3)
 
     // System, both ways.
     await page.emulateMedia({ colorScheme: 'dark' })
     await radio('System').check()
-    expect(await turnsTo('dark')).toBe(dark)
+    expect((await turnsTo('dark')).accent).toBe(dark.accent)
     await page.emulateMedia({ colorScheme: 'light' })
-    expect(await turnsTo('light')).toBe(light)
+    expect((await turnsTo('light')).accent).toBe(light.accent)
 
     // A Note picture drawn after the switch takes the new accent too.
     await panel(page).getByRole('button', { name: 'Close' }).click()
@@ -429,7 +449,7 @@ test('a theme switch, from Settings or System following the OS, recolours the No
     await page.keyboard.press('Enter')
     await expect.poll(() => JSON.parse(readFileSync(join(dir, 'notes.json'), 'utf8')).notes.length).toBe(4)
     const [, , ...rgb] = await pngPixel(page, 'notes/note-4.png', 150, 42) // inside the pin, above its number
-    expect(`rgb(${rgb.join(', ')})`).toBe(light)
+    expect(`rgb(${rgb.join(', ')})`).toBe(light.accent)
     await app.close()
   } finally {
     cleanUp(root)
