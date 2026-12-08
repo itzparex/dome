@@ -11,6 +11,7 @@ import { addRecent, removeRecent } from './recent-projects'
 import { ownNotesWrite, writeNoteImage, writeNotes } from './notes-files'
 import { ownLanded, ownTemp, ownWrite } from './owned-writes'
 import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-files'
+import { ingestProject } from './ingest'
 import { writeSession } from './session-file'
 import { handleUpdates } from './updates'
 import { blurs, ground, readSettings, withHandoffAgent, withIdleMinutes, withTheme, writeSettings, type Settings } from './settings'
@@ -77,6 +78,9 @@ function openProject(win: BrowserWindow, dir: string) {
   if (!passed) return 'Install what the Setup window lists first'
   if (!isFolder(dir)) return `${dir} is not a folder DOME can open`
   useProject(win, dir)
+  // Runtime enforcement (Slice 1): the doctor pass runs first at open, producing assets.json. Fire-and-forget
+  // like the Session file — the Project still opens; a producer failure logs the producer's own named error.
+  ingestProject(dir).catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
   try {
     writeFileSync(recentFile(), JSON.stringify(addRecent(savedRecent(), projectDir!)))
   } catch (e) {
