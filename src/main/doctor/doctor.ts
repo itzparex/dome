@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
-import { readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { readFile, readdir, realpath, stat } from 'node:fs/promises'
+import { basename, extname, join, resolve } from 'node:path'
+import { writeOwned } from '../owned-writes'
 import type { Project } from '../../renderer/viewer/project'
 
 // Issue #63: the doctor pass runs before proxies and renders. It inventories every media file in the Project
@@ -131,9 +132,11 @@ export async function inspectProject(project: Project, rootDir: string): Promise
     tools: { ffmpeg, ffprobe },
   }
   const text = JSON.stringify(manifest, null, 2) + '\n'
-  const tmp = join(root, `assets.json.${process.pid}.tmp`)
-  await writeFile(tmp, text) // atomic: a half-written file never takes the place of the manifest
-  await rename(tmp, join(root, 'assets.json'))
+  // An owned write, not plain fs: writeAtomic keeps it crash-safe, and owned-writes remembers the bytes so the Project
+  // watcher tells this save from anyone else's (ownWrite). Keyed on resolve(rootDir), the same normalization the
+  // watcher applies to the folder, so a symlinked Project path still matches. The manifest is the app's internal one:
+  // listFiles hides it and the watcher callback skips it, so it never reloads the page or shows in the Files panel.
+  await writeOwned(resolve(rootDir, 'assets.json'), text)
   return manifest
 }
 

@@ -44,9 +44,10 @@ export function readDrop(paths: unknown): { open: string } | { copy: string[] } 
 }
 
 /**
- * Every file in the Project folder, '/'-separated and sorted, but the app's own (project.json, notes.json, notes/ and
- * their temp files), hidden ones (.git) and node_modules. Links are not followed, so nothing outside the Project is
- * listed. At most MAX_LISTED + 1: one more says the list was cut. A subfolder that cannot be read is left out.
+ * Every file in the Project folder, '/'-separated and sorted, but the app's own (project.json, notes.json,
+ * assets.json, notes/ and their temp files), hidden ones (.git) and node_modules. Links are not followed, so nothing
+ * outside the Project is listed. At most MAX_LISTED + 1: one more says the list was cut. A subfolder that cannot be
+ * read is left out.
  */
 export async function listFiles(dir: string) {
   const found: string[] = []
@@ -58,7 +59,7 @@ export async function listFiles(dir: string) {
     for (const d of entries) {
       const path = at ? `${at}/${d.name}` : d.name
       if (found.length > MAX_LISTED || d.name.startsWith('.') || d.name === 'node_modules') continue
-      if (/^(project\.json|notes\.json|notes)$|^(project|notes)\.json\..*\.tmp$/.test(path)) continue
+      if (/^(project\.json|notes\.json|assets\.json|notes)$|^(project|notes|assets)\.json\..*\.tmp$/.test(path)) continue
       if (d.isDirectory()) await walk(path)
       else if (d.isFile()) found.push(path)
     }
