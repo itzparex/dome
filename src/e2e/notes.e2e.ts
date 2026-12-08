@@ -227,7 +227,15 @@ test('point and box Notes: notes.json, PNGs, pins on their Frame, list jump, edi
   expect(two.point).toBeUndefined()
 
   // Each PNG is the Frame at Design size with its mark drawn: accent on the mark, the Scene's colour elsewhere.
-  const ACCENT = [240, 167, 38]
+  // Read the accent from the app's live theme token instead of baking in the brand RGB: the rebrand's
+  // palette change (#f0a726 amber -> #8ca873 sage) is what desynced a hardcoded copy, on every platform.
+  const ACCENT = await page.evaluate(() => {
+    const probe = Object.assign(document.createElement('i'), { style: 'color: var(--accent)' })
+    document.body.append(probe)
+    const [r, g, b] = getComputedStyle(probe).color.match(/\d+/g)!.map(Number)
+    probe.remove()
+    return [r, g, b]
+  })
   expect(await pngPixel(page, 'notes/note-1.png', 50, 52)).toEqual([200, 200, ...ACCENT]) // inside the pin, above its number
   expect(await pngPixel(page, 'notes/note-1.png', 180, 180)).toEqual([200, 200, 255, 0, 0])
   expect(await pngPixel(page, 'notes/note-2.png', 70, 30)).toEqual([200, 200, ...ACCENT]) // top edge of the box
@@ -366,7 +374,15 @@ test('pencil stroke and span Notes: notes.json shapes, stroke on Frame and PNG, 
   expect(two.range.end).toBeCloseTo(25 / 30, 5) // where Frame 24 ends
 
   // The stroke on the PNG: on the line, the pin at its first point, the Scene elsewhere.
-  const ACCENT = [240, 167, 38]
+  // Read the accent from the app's live theme token instead of baking in the brand RGB: the rebrand's
+  // palette change (#f0a726 amber -> #8ca873 sage) is what desynced a hardcoded copy, on every platform.
+  const ACCENT = await page.evaluate(() => {
+    const probe = Object.assign(document.createElement('i'), { style: 'color: var(--accent)' })
+    document.body.append(probe)
+    const [r, g, b] = getComputedStyle(probe).color.match(/\d+/g)!.map(Number)
+    probe.remove()
+    return [r, g, b]
+  })
   expect(await pngPixel(page, 'notes/note-1.png', 40, 30)).toEqual([200, 200, ...ACCENT]) // mid first segment
   expect(await pngPixel(page, 'notes/note-1.png', 80, 70)).toEqual([200, 200, ...ACCENT]) // mid second segment
   expect(await pngPixel(page, 'notes/note-1.png', 20, 12)).toEqual([200, 200, ...ACCENT]) // the pin, above its number

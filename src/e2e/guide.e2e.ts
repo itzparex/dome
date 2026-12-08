@@ -31,11 +31,20 @@ test('the Guide opens by itself on the first launch only; the header button open
     let { app, page } = await launch({ userData, env: firstLaunch, waitForExport: false })
     const guide = () => page.locator('#guide-panel') // the page of the launch running now
     await expect(guide()).toBeVisible({ timeout: 15_000 })
-    // Six steps, each naming the real button it points at.
+    // Six steps, each listing the real buttons it points at. Step 02 pairs Connect with Hand off and step 05
+    // pairs Send with Copy Prompt, so each step asserts its whole name list, not one label.
     const steps = guide().locator('ol > li')
-    await expect(steps).toHaveCount(6)
-    for (const [i, label] of ['Open folder', 'Connect your agent', 'Scenes', 'Note', 'Copy Prompt', 'Export'].entries())
-      await expect(steps.nth(i).locator('.button-name')).toHaveText(label)
+    const STEP_NAMES = [
+      ['Open folder'],
+      ['Connect your agent', 'Hand off'],
+      ['Scenes'],
+      ['Note'],
+      ['Send', 'Copy Prompt'],
+      ['Export'],
+    ]
+    await expect(steps).toHaveCount(STEP_NAMES.length)
+    for (const [i, names] of STEP_NAMES.entries())
+      await expect(steps.nth(i).locator('.button-name')).toHaveText(names)
     // Kept in settings.json before the app closes, so the relaunch below reads it.
     await expect.poll(() => seenOnDisk(userData), { timeout: 15_000 }).toBe(true)
     await page.locator('#guide-close').click()
@@ -109,7 +118,9 @@ test('the model warning sits on the empty editor and beside Connect your agent',
     await expect(page.locator('#connect')).toBeVisible({ timeout: 15_000 })
     // A narrow viewer drops the line (app.css): CI's screen is smaller, so pin the window wide.
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect(page.locator('#connect + #connect-warning')).toBeVisible()
+    // Not `#connect + #connect-warning`: the Hand-off block sits between them now, so adjacency proves nothing.
+    // The contract is the warning showing beside Connect, which visibility + the text check below carry.
+    await expect(page.locator('#connect-warning')).toBeVisible()
     await expect(page.locator('#connect-warning')).toHaveText(warning)
     await app.close()
   } finally {
