@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { HandoffResult, HandoffTarget } from '../main/handoff'
+import type {
+  HybridExportBeginRequest,
+  HybridExportBeginResult,
+  HybridExportFinishResult,
+} from '../main/hybrid/hybrid-export'
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
@@ -103,6 +108,13 @@ const bridge = {
     finish: (): Promise<void> => ipcRenderer.invoke('export:finish'),
     abort: (): Promise<void> => ipcRenderer.invoke('export:abort'),
     setRunning: (on: boolean): Promise<void> => ipcRenderer.invoke('export:running', on),
+  },
+  hybridExport: {
+    begin: (req: HybridExportBeginRequest): Promise<HybridExportBeginResult | null> =>
+      ipcRenderer.invoke('hybrid-export:begin', req),
+    writeFrame: (chunk: Uint8Array): Promise<void> => ipcRenderer.invoke('hybrid-export:write', chunk),
+    finish: (): Promise<HybridExportFinishResult> => ipcRenderer.invoke('hybrid-export:finish'),
+    abort: (): Promise<void> => ipcRenderer.invoke('hybrid-export:abort'),
   },
 }
 

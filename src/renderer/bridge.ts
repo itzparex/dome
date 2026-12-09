@@ -1,8 +1,21 @@
 import type { HandoffResult, HandoffTarget } from '../main/handoff'
+import type {
+  HybridExportBeginRequest,
+  HybridExportBeginResult,
+  HybridExportFinishResult,
+  HybridExportMode,
+} from '../main/hybrid/hybrid-export'
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
 import type { Audio } from './viewer/project'
+
+export type {
+  HybridExportBeginRequest,
+  HybridExportBeginResult,
+  HybridExportFinishResult,
+  HybridExportMode,
+}
 
 /** What main offers the app page (src/preload/index.ts). */
 export type Bridge = {
@@ -88,6 +101,12 @@ export type Bridge = {
     abort(): Promise<void>
     /** true from the Export click until it ends: the window then keeps full speed even when hidden or minimised. */
     setRunning(on: boolean): Promise<void>
+  }
+  hybridExport: {
+    begin(req: HybridExportBeginRequest): Promise<HybridExportBeginResult | null>
+    writeFrame(chunk: Uint8Array): Promise<void>
+    finish(): Promise<HybridExportFinishResult>
+    abort(): Promise<void>
   }
 }
 
