@@ -223,6 +223,148 @@ describe('doctor: full media manifest at drop', () => {
     }
   }, 60_000)
 
+  it('ignores an unreferenced non-media symlink that points outside the Project and omits it from assets.json', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-unreferenced-nonmedia-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-unreferenced-secret-'))
+    try {
+      copyFileSync(join(root, 'loose.wav'), join(dir, 'loose.wav'))
+      writeFileSync(join(outside, 'secret.txt'), 'TOPSECRET_OUTSIDE_TOKEN', 'utf8')
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'script.txt'))
+
+      const m = await inspectProject(p(), dir)
+      expect(m.media.map((e) => e.file)).toEqual(['loose.wav'])
+      expect(m.missing).toEqual([])
+      const assetsRaw = readFileSync(join(dir, 'assets.json'), 'utf8')
+      expect(assetsRaw).not.toContain('script.txt')
+      expect(assetsRaw).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects an escaping non-media symlink referenced in project.audio', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-audio-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-audio-secret-'))
+    try {
+      writeFileSync(join(outside, 'secret.txt'), 'TOPSECRET_OUTSIDE_TOKEN', 'utf8')
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'script.txt'))
+      await expect(
+        inspectProject(p({ audio: [{ file: 'script.txt', start: 0, volume: 1 }] }), dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects an escaping non-media symlink referenced by domeVideo in a Scene HTML', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-html-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-html-secret-'))
+    try {
+      writeFileSync(join(outside, 'secret.txt'), 'TOPSECRET_OUTSIDE_TOKEN', 'utf8')
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'script.txt'))
+      writeFileSync(join(dir, 'intro.html'), '<!doctype html><script>domeVideo("script.txt")</script>')
+      await expect(
+        inspectProject(p({ scenes: ['intro.html'] }), dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects an escaping non-media symlink referenced in project.footage', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-footage-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-footage-secret-'))
+    try {
+      writeFileSync(join(outside, 'secret.txt'), 'TOPSECRET_OUTSIDE_TOKEN', 'utf8')
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'notes.dat'))
+      await expect(
+        inspectProject({ ...p(), footage: 'notes.dat' } as Project & { footage: string }, dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
+
+      // Also verify containment when the escaping symlink sits in an excluded directory
+      rmSync(join(dir, 'notes.dat'))
+      mkdirSync(join(dir, 'output'))
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'output', 'hidden-notes.dat'))
+      await expect(
+        inspectProject({ ...p(), footage: 'output/hidden-notes.dat' } as Project & { footage: string }, dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects an escaping non-media symlink referenced in a Tier 1 .json Scene props.src', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-json-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-ref-json-secret-'))
+    try {
+      writeFileSync(join(outside, 'secret.txt'), 'TOPSECRET_OUTSIDE_TOKEN', 'utf8')
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'script.txt'))
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'notes.dat'))
+      writeFileSync(
+        join(dir, 'top.json'),
+        JSON.stringify({
+          version: 1,
+          id: 'top',
+          duration: 2,
+          size: { w: 1080, h: 1920 },
+          primitives: [{ id: 'bg', kind: 'image', from: 0, to: 2, props: { src: 'script.txt', x: 0, y: 0, w: 1080, h: 1920 } }],
+        }),
+      )
+      await expect(
+        inspectProject(p({ scenes: ['top.json'] }), dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
+
+      writeFileSync(
+        join(dir, 'nested.json'),
+        JSON.stringify({
+          version: 1,
+          id: 'nested',
+          duration: 2,
+          size: { w: 1080, h: 1920 },
+          primitives: [
+            {
+              id: 'wrap',
+              kind: 'group',
+              from: 0,
+              to: 2,
+              props: {
+                children: [{ id: 'bg', kind: 'image', props: { src: 'notes.dat', x: 0, y: 0, w: 1080, h: 1920 } }],
+              },
+            },
+          ],
+        }),
+      )
+      await expect(
+        inspectProject(p({ scenes: ['nested.json'] }), dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
+
+      rmSync(join(dir, 'script.txt'))
+      rmSync(join(dir, 'notes.dat'))
+      mkdirSync(join(dir, 'output'))
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'output', 'excluded-ref.txt'))
+      writeFileSync(
+        join(dir, 'excluded-ref.json'),
+        JSON.stringify({
+          version: 1,
+          id: 'excluded-ref',
+          duration: 2,
+          size: { w: 1080, h: 1920 },
+          primitives: [{ id: 'bg', kind: 'image', from: 0, to: 2, props: { src: 'output/excluded-ref.txt', x: 0, y: 0, w: 1080, h: 1920 } }],
+        }),
+      )
+      await expect(
+        inspectProject(p({ scenes: ['excluded-ref.json'] }), dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it('does not loop when a folder links back to the Project', async () => {
     const link = join(root, 'loop')
     symlinkSync(root, link)

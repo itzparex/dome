@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ingestProject } from './ingest'
 import { whisperCacheKey } from './whisper/whisper'
 import { getWhisperPaths } from './whisper/whisper-setup'
@@ -176,49 +176,94 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
 `,
     )
 
-    await ingestProject(dir, { whisper: { binary: shim, model: '/models/ggml-base.en.bin' } })
-    const savedV2 = JSON.parse(readFileSync(cacheFile, 'utf8'))
-    expect(savedV2.version).toBe(2)
-    expect(savedV2.words[2]).toEqual({ word: 'DOME,', start: 0.63, end: 0.89 })
-    expect(typeof savedV2.promptHash).toBe('string')
-    expect(typeof savedV2.scriptHash).toBe('string')
+    const consoleLogs: string[] = []
+    const formatLog = (...args: unknown[]) =>
+      args
+        .map((arg) => {
+          if (typeof arg === 'string') return arg
+          try {
+            return JSON.stringify(arg)
+          } catch {
+            return String(arg)
+          }
+        })
+        .join(' ')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...args) => {
+      consoleLogs.push(formatLog(...args))
+    })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation((...args) => {
+      consoleLogs.push(formatLog(...args))
+    })
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation((...args) => {
+      consoleLogs.push(formatLog(...args))
+    })
 
-    const calls = JSON.parse(readFileSync(callLog, 'utf8')) as string[][]
-    expect(calls).toHaveLength(1)
-    const promptArg = calls[0][calls[0].indexOf('--prompt') + 1]
-    expect(promptArg).toContain('DOME Launch')
-    if (symlinkCreated) {
-      expect(promptArg).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
-    }
+    try {
+      await ingestProject(dir, { whisper: { binary: shim, model: '/models/ggml-base.en.bin' } })
+      const cacheRaw = readFileSync(cacheFile, 'utf8')
+      const savedV2 = JSON.parse(cacheRaw)
+      expect(savedV2.version).toBe(2)
+      expect(savedV2.words[2]).toEqual({ word: 'DOME,', start: 0.63, end: 0.89 })
+      expect(typeof savedV2.promptHash).toBe('string')
+      expect(typeof savedV2.scriptHash).toBe('string')
 
-    // Warm re-run hits cache with 0 spawns
-    await ingestProject(dir, { whisper: { binary: shim, model: '/models/ggml-base.en.bin' } })
-    expect(JSON.parse(readFileSync(callLog, 'utf8'))).toHaveLength(1)
+      const calls = JSON.parse(readFileSync(callLog, 'utf8')) as string[][]
+      expect(calls).toHaveLength(1)
+      const promptArg = calls[0][calls[0].indexOf('--prompt') + 1]
+      expect(promptArg).toContain('DOME Launch')
 
-    // Test script.md discovery + zero-env managed dataDir
-    if (process.platform !== 'win32') {
-      rmSync(join(dir, 'launch-vo.txt'))
-      if (symlinkCreated) rmSync(join(dir, 'script.txt'))
-      writeFileSync(join(dir, 'script.md'), 'Welcome to DOME, every frame matters.', 'utf8')
-      const paths = getWhisperPaths({ dataDir: process.env.DOME_DATA_DIR! })
-      mkdirSync(paths.binDir, { recursive: true })
-      mkdirSync(paths.modelsDir, { recursive: true })
-      writeFileSync(paths.managedModelPath, 'model-bytes')
-      writeFileSync(paths.managedBinaryPath, readFileSync(shim), { mode: 0o755 })
-      chmodSync(paths.managedBinaryPath, 0o755)
+      const assetsRaw = readFileSync(join(dir, 'assets.json'), 'utf8')
+      const assetsJson = JSON.parse(assetsRaw) as { media: Array<{ file: string }>; missing: Array<{ file: string }> }
+      expect(assetsJson.media.map((e) => e.file)).toEqual(['launch-vo.mp3'])
+      expect(assetsJson.missing).toEqual([])
+      expect(assetsRaw).not.toContain('script.txt')
+      expect(assetsRaw).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
 
-      await ingestProject(dir)
-      expect(JSON.parse(readFileSync(callLog, 'utf8'))).toHaveLength(2)
-      const savedFromMd = JSON.parse(readFileSync(cacheFile, 'utf8'))
-      expect(savedFromMd.version).toBe(2)
-      expect(savedFromMd.words.map((w: { word: string }) => w.word)).toEqual([
-        'Welcome',
-        'to',
-        'DOME,',
-        'every',
-        'frame',
-        'matters.',
-      ])
+      if (symlinkCreated) {
+        for (const call of calls) {
+          for (const arg of call) {
+            expect(arg).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
+          }
+        }
+        expect(promptArg).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
+        expect(cacheRaw).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
+        expect(consoleLogs.join('\n')).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
+      }
+
+      // Warm re-run hits cache with 0 spawns
+      await ingestProject(dir, { whisper: { binary: shim, model: '/models/ggml-base.en.bin' } })
+      expect(JSON.parse(readFileSync(callLog, 'utf8'))).toHaveLength(1)
+
+      // Test script.md discovery + zero-env managed dataDir
+      if (process.platform !== 'win32') {
+        rmSync(join(dir, 'launch-vo.txt'))
+        if (symlinkCreated) rmSync(join(dir, 'script.txt'))
+        writeFileSync(join(dir, 'script.md'), 'Welcome to DOME, every frame matters.', 'utf8')
+        const paths = getWhisperPaths({ dataDir: process.env.DOME_DATA_DIR! })
+        mkdirSync(paths.binDir, { recursive: true })
+        mkdirSync(paths.modelsDir, { recursive: true })
+        writeFileSync(paths.managedModelPath, 'model-bytes')
+        writeFileSync(paths.managedBinaryPath, readFileSync(shim), { mode: 0o755 })
+        chmodSync(paths.managedBinaryPath, 0o755)
+
+        await ingestProject(dir)
+        expect(JSON.parse(readFileSync(callLog, 'utf8'))).toHaveLength(2)
+        const savedFromMd = JSON.parse(readFileSync(cacheFile, 'utf8'))
+        expect(savedFromMd.version).toBe(2)
+        expect(savedFromMd.words.map((w: { word: string }) => w.word)).toEqual([
+          'Welcome',
+          'to',
+          'DOME,',
+          'every',
+          'frame',
+          'matters.',
+        ])
+      }
+      expect(consoleLogs.join('\n')).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
+    } finally {
+      logSpy.mockRestore()
+      warnSpy.mockRestore()
+      errorSpy.mockRestore()
     }
   }, 60_000)
 })
