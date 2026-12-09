@@ -106,8 +106,8 @@ export async function inspectProject(project: Project, rootDir: string): Promise
   }
 
   const [ffmpeg, ffprobe] = await Promise.all([toolVersion('ffmpeg'), toolVersion('ffprobe')])
-  const refs = await collectReferences(project, root)
-  const files = await walkMedia(root)
+  const { refs, referencedFiles } = await collectReferences(project, root)
+  const files = await walkMedia(root, referencedFiles)
   const listed = new Set(files)
 
   const media: MediaEntry[] = []
@@ -145,30 +145,80 @@ export async function inspectProject(project: Project, rootDir: string): Promise
   return manifest
 }
 
-/** What project.json and the Scenes reference: audio[i] entries and every domeVideo('name') call, deduped and sorted. */
-async function collectReferences(project: Project, root: string): Promise<Map<string, string[]>> {
+/**
+ * What project.json and the Scenes reference: audio[i] entries and every domeVideo('name') call (recorded
+ * in `refs` for assets.json), plus explicit `project.footage` and Tier 1 `.json` Scene `props.src` entries
+ * validated for containment and tracked in `referencedFiles` so escaping non-media symlinks are always rejected.
+ */
+async function collectReferences(
+  project: Project,
+  root: string,
+): Promise<{ refs: Map<string, string[]>; referencedFiles: Set<string> }> {
   const refs = new Map<string, Set<string>>()
+  const referencedFiles = new Set<string>()
   const add = (file: string, by: string) => {
     const name = inside(file)
+    referencedFiles.add(name)
     let set = refs.get(name)
     if (!set) refs.set(name, (set = new Set()))
     set.add(by)
   }
+  const checkContainedRef = (file: string) => {
+    const name = inside(file)
+    if (!staysUnder(root, join(root, name))) {
+      throw new Error(`Reference ${name} must stay inside the Project folder`)
+    }
+    referencedFiles.add(name)
+  }
+
   project.audio.forEach((a, i) => add(a.file, `project.json:audio[${i}]`))
+  const footage = (project as { footage?: unknown }).footage
+  if (typeof footage === 'string' && footage.length > 0) {
+    checkContainedRef(footage)
+  }
+
   for (const scene of project.scenes) {
-    inside(scene) // the path rule everywhere: a Scene must be a file inside the Project folder
-    const scenePath = join(root, scene)
+    const sceneName = inside(scene) // the path rule everywhere: a Scene must be a file inside the Project folder
+    const scenePath = join(root, sceneName)
     if (!staysUnder(root, scenePath)) {
       throw new Error(`Scene ${scene} must stay inside the Project folder`)
     }
-    const html = await readFile(scenePath, 'utf8').catch(() => {
+    const content = await readFile(scenePath, 'utf8').catch(() => {
       throw new Error(`Scene ${scene} named in project.json is missing or cannot be read`)
     })
-    for (const m of html.matchAll(/domeVideo\(\s*(['"])(.+?)\1\s*\)/g)) add(m[2], `scene:${scene}:domeVideo`)
+    if (sceneName.toLowerCase().endsWith('.json')) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(content)
+      } catch {
+        parsed = null
+      }
+      if (parsed !== null) {
+        walkJsonPropsSrc(parsed, checkContainedRef)
+      }
+    } else {
+      for (const m of content.matchAll(/domeVideo\(\s*(['"])(.+?)\1\s*\)/g)) add(m[2], `scene:${scene}:domeVideo`)
+    }
   }
   const out = new Map<string, string[]>()
   for (const [file, set] of refs) out.set(file, [...set].sort())
-  return out
+  return { refs: out, referencedFiles }
+}
+
+/** Walks a parsed Tier 1 Scene JSON value for any object `props.src` string reference. */
+function walkJsonPropsSrc(node: unknown, onSrc: (src: string) => void): void {
+  if (Array.isArray(node)) {
+    for (const item of node) walkJsonPropsSrc(item, onSrc)
+    return
+  }
+  if (typeof node !== 'object' || node === null) return
+  const obj = node as Record<string, unknown>
+  const props = obj.props
+  if (typeof props === 'object' && props !== null && !Array.isArray(props)) {
+    const src = (props as Record<string, unknown>).src
+    if (typeof src === 'string') onSrc(src)
+  }
+  for (const value of Object.values(obj)) walkJsonPropsSrc(value, onSrc)
 }
 
 /** The path rule everywhere: no leading /, no backslashes, no .. segments; a file inside the Project folder. */
@@ -186,8 +236,10 @@ type Kind = 'video' | 'audio' | 'image'
  * Every media file under the Project folder, '/'-separated and sorted. Dot-directories, node_modules and the
  * output folder are skipped; non-media files are ignored. Symlinks are followed once: a link is resolved to
  * what it is, and a folder whose real path was already walked is not walked again, so a loop cannot spin.
+ * Unreferenced non-media symlinks pointing outside the Project are ignored here (readers enforce fileUnder);
+ * escaping directories, escaping media files, and any escaping symlink named in `refs` still fail closed.
  */
-async function walkMedia(root: string): Promise<string[]> {
+async function walkMedia(root: string, refs: Set<string>): Promise<string[]> {
   const found: string[] = []
   const seen = new Set<string>([root])
   const visit = async (dir: string, prefix: string) => {
@@ -209,7 +261,13 @@ async function walkMedia(root: string): Promise<string[]> {
         if (!real) continue
         if (st.isDirectory() && real === root) continue
         if (!real.startsWith(root + sep)) {
-          throw new Error(`Media ${path} must stay inside the Project folder`)
+          if (st.isDirectory() || (st.isFile() && kindOf(path) !== null)) {
+            throw new Error(`Media ${path} must stay inside the Project folder`)
+          }
+          if (refs.has(path)) {
+            throw new Error(`Reference ${path} must stay inside the Project folder`)
+          }
+          continue
         }
         if (st.isDirectory()) await visitDir(full, path)
         else if (st.isFile() && kindOf(path)) found.push(path)
