@@ -8,6 +8,7 @@ import { appCsp, sceneCsp } from '../main/csp'
 import { fileUnder } from '../main/file-under'
 import { handoffTask } from '../main/handoff'
 import { ingestProject } from '../main/ingest'
+import { ensureProjectManifest } from '../main/orchestration/export-preflight'
 import { ownNotesWrite, writeNoteImage, writeNotes } from '../main/notes-files'
 import { ownLanded, ownTemp, ownWrite } from '../main/owned-writes'
 import { copyIn, deleteScene, listFiles, writeAudio } from '../main/project-files'
@@ -428,6 +429,10 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
         return sendJson(res, 200, { scenes })
       }
 
+      if (method === 'GET' && path === '/api/project/manifest') {
+        return sendJson(res, 200, await ensureProjectManifest(requireProjectDir()))
+      }
+
       if (method === 'GET' && path === '/api/files/list') {
         const files = await listFiles(requireProjectDir())
         return sendJson(res, 200, { files })
@@ -550,8 +555,8 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
       }
 
       if (method === 'POST' && path === '/api/export/check') {
-        const { audio } = await readJson(req)
-        await webExport.check(audio)
+        const { audio, target } = await readJson(req)
+        await webExport.check(audio, target)
         return sendJson(res, 200, { ok: true })
       }
 

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { PROXY_SHORT_SIDE, assertSinglePlanResolution, exportResolutions, proxyResolution } from './resolution'
+import {
+  PROXY_SHORT_SIDE,
+  assertSinglePlanResolution,
+  exportResolutions,
+  hasTier1Scenes,
+  planResolutions,
+  proxyResolution,
+} from './resolution'
 import { scaleSize } from '../viewer/project'
 
 const all = async () => true
@@ -114,5 +121,39 @@ describe('assertSinglePlanResolution', () => {
     expect(() => assertSinglePlanResolution({ w: 0, h: 1920 }, { w: 1080, h: 1920 })).toThrow(
       'plan: size {w, h} must be positive even numbers',
     )
+  })
+})
+
+describe('hasTier1Scenes', () => {
+  it('returns true when at least one scene ends with .json (case-insensitive)', () => {
+    expect(hasTier1Scenes(['a.json'])).toBe(true)
+    expect(hasTier1Scenes(['intro.html', 'main.JSON'])).toBe(true)
+  })
+
+  it('returns false for .html-only or empty scene lists', () => {
+    expect(hasTier1Scenes(['a.html', 'b.html'])).toBe(false)
+    expect(hasTier1Scenes([])).toBe(false)
+  })
+})
+
+describe('planResolutions', () => {
+  it('locks Tier 1 projects to the single Plan size at scale 1', async () => {
+    await expect(planResolutions({ w: 1080, h: 1920 }, 30, all)).resolves.toEqual([
+      { label: '1080p', scale: 1, w: 1080, h: 1920, unsupported: undefined },
+    ])
+    await expect(planResolutions({ w: 1920, h: 1080 }, 60, all)).resolves.toEqual([
+      { label: '1080p', scale: 1, w: 1920, h: 1080, unsupported: undefined },
+    ])
+  })
+
+  it('marks the single resolution unsupported when encoder check returns false or throws', async () => {
+    await expect(planResolutions({ w: 1280, h: 720 }, 30, async () => false)).resolves.toEqual([
+      { label: '720p', scale: 1, w: 1280, h: 720, unsupported: 'not on this machine' },
+    ])
+    await expect(
+      planResolutions({ w: 1280, h: 720 }, 30, async () => {
+        throw new Error('encoder check failed')
+      }),
+    ).resolves.toEqual([{ label: '720p', scale: 1, w: 1280, h: 720, unsupported: 'not on this machine' }])
   })
 })

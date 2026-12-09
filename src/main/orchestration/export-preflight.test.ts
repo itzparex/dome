@@ -3,10 +3,11 @@
 // not the seam module's injected-adapter tests: this proves the call site itself fails closed. Red-first: the
 // deliberately broken Scene must refuse the wired path, and a missing manifest must never fall back to { media: [] }.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { validateProjectExport } from './export-preflight'
+import { ownWrite } from '../owned-writes'
+import { ensureProjectManifest, validateProjectExport } from './export-preflight'
 
 const DESIGN = { w: 1080, h: 1920 }
 let dir: string
@@ -107,5 +108,36 @@ describe('validateProjectExport — A11 one output resolution per plan', () => {
     await expect(validateProjectExport(dir, async () => null, { target: { w: 720, h: 1280 } })).rejects.toThrow(
       /manifest is missing/i,
     )
+  })
+})
+
+describe('ensureProjectManifest — fresh on-demand manifest producer', () => {
+  it('reads project.json, runs inspectProject, writes assets.json via writeOwned, and returns the manifest', async () => {
+    const png1x1 = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    writeFileSync(join(dir, 'hero.png'), png1x1)
+    projectJson(['one.json'])
+    write('one.json', JSON.stringify(validScene()))
+
+    const manifest = await ensureProjectManifest(dir)
+    expect(manifest.version).toBe(1)
+    expect(manifest.project.size).toEqual(DESIGN)
+    expect(manifest.media).toEqual([
+      expect.objectContaining({ file: 'hero.png', kind: 'image', duration: null, width: 1, height: 1 }),
+    ])
+    expect(existsSync(join(dir, 'assets.json'))).toBe(true)
+    expect(ownWrite(join(dir, 'assets.json'))).toBe(true)
+  })
+
+  it('fails closed on missing or invalid project.json and missing scene files without empty fallback', async () => {
+    await expect(ensureProjectManifest(dir)).rejects.toThrow(/project\.json/)
+
+    write('project.json', '{not json')
+    await expect(ensureProjectManifest(dir)).rejects.toThrow(/project\.json/)
+
+    projectJson(['missing.json'])
+    await expect(ensureProjectManifest(dir)).rejects.toThrow(/missing\.json/)
   })
 })

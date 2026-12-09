@@ -14,6 +14,7 @@ import { ownNotesWrite, writeNoteImage, writeNotes } from './notes-files'
 import { ownLanded, ownTemp, ownWrite } from './owned-writes'
 import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-files'
 import { ingestProject } from './ingest'
+import { ensureProjectManifest } from './orchestration/export-preflight'
 import { isDomeCachePath } from './proxies/proxies'
 import { writeSession } from './session-file'
 import { handleUpdates } from './updates'
@@ -146,6 +147,7 @@ function handleProjectFiles() {
   handle('notes:write', async (_e, json: unknown) => writeNotes(await dir(), json))
   handle('notes:image', async (_e, n: unknown, png: unknown) => writeNoteImage(await dir(), n, png))
   handle('files:list', async () => listFiles(await dir()))
+  handle('project:manifest', async () => ensureProjectManifest(await dir()))
   handle('project:audio', async (_e, list: unknown) => writeAudio(await dir(), list))
   // Not while an Export writes its file. The page turns the trash off for the whole Export, from the click on.
   handle('project:delete-scene', async (_e, index: unknown, file: unknown) => {

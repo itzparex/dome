@@ -162,6 +162,7 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
       removeRecent: async (dir) => (await api('POST', '/api/project/remove-recent', { dir })).recent,
       setAudio: async (list) => (await api('POST', '/api/project/audio', { list })).changed === true,
       deleteScene: async (index, file) => (await api('POST', '/api/project/delete-scene', { index, file })).scenes,
+      manifest: () => api('GET', '/api/project/manifest'),
     },
     files: {
       list: async () => (await api('GET', '/api/files/list')).files,
@@ -254,7 +255,7 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
       },
     },
     export: {
-      check: async (audio) => { await api('POST', '/api/export/check', { audio }); },
+      check: async (audio, target) => { await api('POST', '/api/export/check', target === undefined ? { audio } : { audio, target }); },
       begin: async (defaultName, audio) => (await api('POST', '/api/export/begin', { defaultName, audio })).target,
       write: async (data, position) => {
         await api('POST', '/api/export/write?position=' + encodeURIComponent(String(position)), data, { 'content-type': 'application/octet-stream' });

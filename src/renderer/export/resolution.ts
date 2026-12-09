@@ -19,6 +19,29 @@ export function exportResolutions(size: Size, fps: number, canEncode: (w: number
   )
 }
 
+/** True when at least one Scene in `scenes` is a Tier 1 `.json` Scene. */
+export function hasTier1Scenes(scenes: readonly string[]): boolean {
+  return scenes.some((s) => typeof s === 'string' && s.toLowerCase().endsWith('.json'))
+}
+
+/** Single-resolution Export picker option for Tier 1 `.json` Projects, locked to the Plan size (A11). */
+export async function planResolutions(
+  size: Size,
+  fps: number,
+  canEncode: (w: number, h: number, fps: number) => Promise<boolean>,
+): Promise<ExportResolution[]> {
+  const ok = await canEncode(size.w, size.h, fps).catch(() => false)
+  return [
+    {
+      label: `${Math.min(size.w, size.h)}p`,
+      scale: 1,
+      w: size.w,
+      h: size.h,
+      unsupported: ok ? undefined : 'not on this machine',
+    },
+  ]
+}
+
 /** Short side in pixels for the single allowed preview proxy alongside a Plan's one output resolution (A11). */
 export const PROXY_SHORT_SIDE = 540
 

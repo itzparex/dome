@@ -7,7 +7,16 @@ import { follow, rubberband, rulerTicks, unrubberband, zoomAt, zoomed } from './
 import { createAudio, loadLanes, peaks, wavePath, type Lane } from './viewer/audio'
 import { canEncodeVideo, exportVideo } from './export/export-video'
 import { captureOverlay, probeCanvasPixelFormat } from './export/capture-overlay'
-import { DEFAULT_RESOLUTION, exportResolutions, proxyResolution, type ExportResolution } from './export/resolution'
+import {
+  DEFAULT_RESOLUTION,
+  exportResolutions,
+  hasTier1Scenes,
+  planResolutions,
+  proxyResolution,
+  type ExportResolution,
+} from './export/resolution'
+import { validateScene, type Manifest } from './scene-schema/scene-schema'
+import { mountTier1Scene } from './scene-schema/tier1-player'
 import { wireNotes } from './notes/notes-ui'
 import { AUDIO_FILE_TYPE, wireFiles } from './files/files-ui'
 import { fileKind } from './files/kind'
@@ -124,7 +133,15 @@ function showName(name: string, detail = '') {
 }
 
 // total: unknown until it first opens. drawError: its renderAt threw, kept until a draw passes (error: it failed to open).
-type Slot = { file: string; frame: HTMLIFrameElement; total?: number; error?: string; drawError?: string; thumb?: string }
+type Slot = {
+  file: string
+  frame: HTMLIFrameElement
+  total?: number
+  error?: string
+  drawError?: string
+  thumb?: string
+  closeTier1?: () => void
+}
 
 // A small copy of the Scene canvas as it is now, longest side 192 px (sharp at 2x in the 96 px list slot).
 function thumbOf(c: HTMLCanvasElement) {
@@ -134,6 +151,42 @@ function thumbOf(c: HTMLCanvasElement) {
   return t.toDataURL()
 }
 const projectUrl = (file: string) => `/project/${file.split('/').map(encodeURIComponent).join('/')}`
+const isTier1Scene = (file: string) => file.toLowerCase().endsWith('.json')
+
+async function openTier1Scene(
+  frame: HTMLIFrameElement,
+  file: string,
+  size: Size,
+  t: number,
+  scale: number,
+  manifest: Manifest,
+): Promise<{ total: number; close: () => void }> {
+  const res = await fetch(`${projectUrl(file)}?v=${Date.now()}`, { cache: 'no-store' })
+  if (!res.ok) {
+    throw new Error(`Scene file ${file} ${res.status === 404 ? 'not found in the Project' : `could not be read (${res.status})`}`)
+  }
+  let rawJson: unknown
+  try {
+    rawJson = await res.json()
+  } catch (e) {
+    throw new Error(`invalid JSON (${errorText(e)})`)
+  }
+  const validated = validateScene(rawJson, { size, manifest })
+  if (!validated.ok) {
+    const detail = validated.errors.map((e) => `${e.path || '<scene>'} [${e.code}]: ${e.message}`).join('; ')
+    throw new Error(detail)
+  }
+  const mounted = await mountTier1Scene(frame, validated.value, manifest, { scale, cacheBust: Date.now() })
+  try {
+    const w = frame.contentWindow as unknown as SceneWindow | null
+    if (!w) throw new Error('Tier 1 Scene iframe has no window')
+    const { total } = await openScene(w, size, t, scale)
+    return { total, close: mounted.close }
+  } catch (e) {
+    mounted.close()
+    throw e
+  }
+}
 
 /** paths: the Session file's and the shipped SKILL.md's, which the fix prompt names. */
 async function openProject(dir: string, opened: Project & { name: string }, paths: { session: string; skill: string }) {
@@ -161,7 +214,13 @@ async function openProject(dir: string, opened: Project & { name: string }, path
 
   /** Matches the Scene pages to project.json: drops removed Scenes, adds new ones. Returns the new ones. */
   const sync = () => {
-    for (const [file, slot] of slots) if (!project.scenes.includes(file)) (slot.frame.remove(), slots.delete(file))
+    for (const [file, slot] of slots) {
+      if (!project.scenes.includes(file)) {
+        slot.closeTier1?.()
+        slot.frame.remove()
+        slots.delete(file)
+      }
+    }
     if (shown && !slots.has(shown.file)) shown = undefined
     const fresh = [...new Set(project.scenes)]
       .filter((f) => !slots.has(f))
@@ -179,23 +238,34 @@ async function openProject(dir: string, opened: Project & { name: string }, path
   }
 
   // (Re)loads one Scene page and draws Scene time t. ?v= makes each save a fresh fetch. A failure stays with that Scene.
-  const load = async (slot: Slot, t: number) => {
+  const load = async (slot: Slot, t: number, getManifest: () => Promise<Manifest>) => {
+    slot.closeTier1?.()
+    slot.closeTier1 = undefined
     try {
-      const src = projectUrl(slot.file)
-      const head = await fetch(src, { method: 'HEAD' })
-      if (!head.ok) throw new Error(`Scene file ${slot.file} ${head.status === 404 ? 'not found in the Project' : 'could not be read'}`)
-      const loaded = new Promise((r) => slot.frame.addEventListener('load', r, { once: true }))
-      slot.frame.src = `${src}?v=${Date.now()}`
-      await loaded
-      // The canvas is the Scene's output (ADR 0001): show it alone at 0,0, as Export does, whatever the page's own CSS.
-      slot.frame.contentDocument?.head.insertAdjacentHTML(
-        'beforeend',
-        '<style>html,body{margin:0!important;overflow:hidden!important}#c{display:block}</style>',
-      )
-      const w = win(slot)
-      const total = (slot.total = (await openScene(w, project.size, t)).total)
+      if (isTier1Scene(slot.file)) {
+        const manifest = await getManifest()
+        const mounted = await openTier1Scene(slot.frame, slot.file, project.size, t, 1, manifest)
+        slot.closeTier1 = mounted.close
+        slot.total = mounted.total
+      } else {
+        const src = projectUrl(slot.file)
+        const head = await fetch(src, { method: 'HEAD' })
+        if (!head.ok) throw new Error(`Scene file ${slot.file} ${head.status === 404 ? 'not found in the Project' : 'could not be read'}`)
+        const loaded = new Promise((r) => slot.frame.addEventListener('load', r, { once: true }))
+        slot.frame.src = `${src}?v=${Date.now()}`
+        await loaded
+        // The canvas is the Scene's output (ADR 0001): show it alone at 0,0, as Export does, whatever the page's own CSS.
+        slot.frame.contentDocument?.head.insertAdjacentHTML(
+          'beforeend',
+          '<style>html,body{margin:0!important;overflow:hidden!important}#c{display:block}</style>',
+        )
+        const w = win(slot)
+        slot.total = (await openScene(w, project.size, t)).total
+      }
       slot.error = slot.drawError = undefined
     } catch (e) {
+      slot.closeTier1?.()
+      slot.closeTier1 = undefined
       slot.error = `${slot.file}: ${errorText(e)}`
       slot.thumb = undefined // the Scene list never shows a picture the Scene no longer draws
       return
@@ -356,7 +426,9 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     tr.reload(async (t) => {
       try {
         const { slot, sceneTime } = slotAt(t)
-        await Promise.all(list.map((s) => load(s, s === slot ? sceneTime : 0)))
+        let manifestPromise: Promise<Manifest> | undefined
+        const getManifest = () => (manifestPromise ??= dome.project.manifest())
+        await Promise.all(list.map((s) => load(s, s === slot ? sceneTime : 0, getManifest)))
       } finally {
         retime() // even after a throw: the list, Notes and Timeline show the lengths and errors the Scenes have now
         renderSceneList() // even after a throw: a stale list would seek by an old Scene index
@@ -465,9 +537,12 @@ async function openProject(dir: string, opened: Project & { name: string }, path
         if (next === SET_UP) throw new Error(`No project.json in ${folderName(dir)}`) // deleted: the last good Project keeps playing
         // shortcut: a new Design size or fps reopens the page; rebuild in place if that turns out common.
         const prevFootage = project.footage
+        const prevScenes = project.scenes
         if (next.size.w !== project.size.w || next.size.h !== project.size.h || next.fps !== project.fps) return location.reload()
         project = writing || audioWrites || edits !== audioEdits ? { ...next, audio: project.audio } : next
-        if (Boolean(project.footage) !== Boolean(prevFootage)) await listResolutions(project)
+        if (Boolean(project.footage) !== Boolean(prevFootage) || hasTier1Scenes(project.scenes) !== hasTier1Scenes(prevScenes)) {
+          await listResolutions(project)
+        }
         projectError = undefined
         projectState = 'ready'
       } catch (e) {
@@ -567,7 +642,9 @@ async function listResolutions(project: Project) {
     picker.disabled = false
     return
   }
-  resolutions = await exportResolutions(project.size, project.fps, canEncodeVideo)
+  resolutions = hasTier1Scenes(project.scenes)
+    ? await planResolutions(project.size, project.fps, canEncodeVideo)
+    : await exportResolutions(project.size, project.fps, canEncodeVideo)
   picker.replaceChildren(
     ...resolutions.map((r) =>
       Object.assign(document.createElement('option'), {
@@ -580,7 +657,7 @@ async function listResolutions(project: Project) {
   )
   const usable = resolutions.filter((r) => !r.unsupported)
   // None usable: the default stays picked, greyed out, and preflight says why on Export.
-  picker.value = (usable.find((r) => r.label === DEFAULT_RESOLUTION) ?? usable[0])?.label ?? DEFAULT_RESOLUTION
+  picker.value = (usable.find((r) => r.label === DEFAULT_RESOLUTION) ?? usable[0])?.label ?? resolutions[0]?.label ?? DEFAULT_RESOLUTION
   picker.disabled = false
 }
 
@@ -810,7 +887,11 @@ async function preflight(project: Project, resolution: ExportResolution) {
   const say = (text: string) => ((exportStatus.textContent = text), false)
   const media = await dome.media()
   if (!media.ffmpeg || !media.ffprobe) return say(`${ffmpegDetail(media)}. Install it, then restart DOME`)
-  await dome.export.check(project.audio)
+  if (hasTier1Scenes(project.scenes)) {
+    await dome.export.check(project.audio, { w: resolution.w, h: resolution.h })
+  } else {
+    await dome.export.check(project.audio)
+  }
   if (!(await canEncodeVideo(resolution.w, resolution.h, project.fps))) return say(`This machine cannot encode H.264 at ${resolution.w}x${resolution.h} ${project.fps} fps`)
   return true
 }
@@ -823,10 +904,19 @@ async function preflight(project: Project, resolution: ExportResolution) {
  */
 async function openForExport(size: Size, files: string[], resolution: ExportResolution, signal: AbortSignal): Promise<ExportPages> {
   const frames: HTMLIFrameElement[] = []
-  const close = () => frames.forEach((f) => f.remove())
+  const cleanups: (() => void)[] = []
+  const close = () => {
+    while (cleanups.length) {
+      try {
+        cleanups.pop()!()
+      } catch {}
+    }
+    frames.forEach((f) => f.remove())
+  }
   // Cancel stops the wait at once; a page still opening is removed and its own timeout settles unseen.
   const cancelled = new Promise<never>((_, fail) => signal.addEventListener('abort', () => fail(new Error('Export cancelled')), { once: true }))
   const open = async () => {
+    const manifest = files.some(isTier1Scene) ? await dome.project.manifest() : undefined
     const scenes = []
     for (const file of files) {
       signal.throwIfAborted()
@@ -834,13 +924,28 @@ async function openForExport(size: Size, files: string[], resolution: ExportReso
       frame.dataset.export = file
       frames.push(frame)
       document.body.append(frame)
-      const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }))
-      frame.src = `${projectUrl(file)}?scale=${resolution.scale}&v=${Date.now()}` // ?v=: never a cached copy from before a save
-      await loaded
-      // One at a time, so each Scene gets openScene's whole 15 s however many there are.
-      const { total } = await openScene(frame.contentWindow as unknown as SceneWindow, size, 0, resolution.scale).catch((e) =>
-        Promise.reject(new Error(`${file}: ${errorText(e)}`)),
-      )
+      let total: number
+      if (isTier1Scene(file)) {
+        const mounted = await openTier1Scene(frame, file, size, 0, resolution.scale, manifest!).catch((e) =>
+          Promise.reject(new Error(`${file}: ${errorText(e)}`)),
+        )
+        if (signal.aborted) {
+          mounted.close()
+          signal.throwIfAborted()
+        }
+        cleanups.push(mounted.close)
+        total = mounted.total
+      } else {
+        const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }))
+        frame.src = `${projectUrl(file)}?scale=${resolution.scale}&v=${Date.now()}` // ?v=: never a cached copy from before a save
+        await loaded
+        // One at a time, so each Scene gets openScene's whole 15 s however many there are.
+        total = (
+          await openScene(frame.contentWindow as unknown as SceneWindow, size, 0, resolution.scale).catch((e) =>
+            Promise.reject(new Error(`${file}: ${errorText(e)}`)),
+          )
+        ).total
+      }
       const scene = drawable(frame, total)
       if (!scene) throw new Error(`${file}: Scene lost its canvas#c or renderAt`)
       scenes.push(scene)
