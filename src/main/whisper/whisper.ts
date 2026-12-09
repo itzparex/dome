@@ -6,30 +6,78 @@ import { dirname, extname, join, resolve } from 'node:path'
 import type { AssetsManifest, AudioMedia } from '../doctor/doctor'
 import { fileUnder } from '../file-under'
 import { writeAtomic } from '../owned-writes'
+import { resolveWhisperPaths } from './whisper-setup'
+import {
+  alignWordsToScript,
+  buildWhisperPrompt,
+  mergeWhisperTokens,
+  type WhisperTokenInput,
+  type WhisperWord,
+} from './word-timing'
 
 const WHISPER_TIMEOUT_MS = 60_000
 const MAX_EXEC_BUFFER = 32 * 1024 * 1024
 const TRANSCODE_EXT = new Set(['.m4a', '.aac'])
 
+export const WHISPER_CACHE_VERSION = 2
+
 export type WhisperSegment = { start: number; end: number; text: string }
-export type WhisperResult = { file: string; cachePath: string; cached: boolean; segments: WhisperSegment[] }
-export type WhisperRunner = (audioPath: string) => Promise<WhisperSegment[]>
-export type WhisperOptions = { runWhisper?: WhisperRunner; binary?: string; model?: string }
+export type WhisperTranscript = { segments: WhisperSegment[]; words: WhisperWord[] }
+export type CachedWhisperFile = {
+  version: typeof WHISPER_CACHE_VERSION
+  file: string
+  promptHash: string | null
+  scriptHash: string | null
+  segments: WhisperSegment[]
+  words: WhisperWord[]
+}
+export type WhisperResult = {
+  file: string
+  cachePath: string
+  cached: boolean
+  segments: WhisperSegment[]
+  words: WhisperWord[]
+}
+export type WhisperRunnerOutput = WhisperSegment[] | { segments: WhisperSegment[]; words?: WhisperWord[] }
+export type WhisperRunner = (audioPath: string, ctx?: { prompt?: string }) => Promise<WhisperRunnerOutput>
+export type WhisperOptions = {
+  runWhisper?: WhisperRunner
+  binary?: string
+  model?: string
+  prompt?: string
+  script?: string
+  projectName?: string
+  duration?: number
+  dataDir?: string
+  home?: string
+  env?: NodeJS.ProcessEnv
+  platform?: NodeJS.Platform
+}
+
+const sha256Text = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
 
 /** Content-addressed SHA-256 hex key for an audio file's bytes. */
 export function whisperCacheKey(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
-/** True when a Whisper runner, binary, or model is configured via options or DOME_WHISPER_* env vars. */
+/**
+ * True when a Whisper runner, explicit/env binary or model is set,
+ * OR both a managed/PATH binary and managed model exist locally (zero env vars required).
+ */
 export function isWhisperConfigured(opts?: WhisperOptions): boolean {
-  return Boolean(
+  const env = opts?.env ?? process.env
+  if (
     opts?.runWhisper ||
-      opts?.binary?.trim() ||
-      opts?.model?.trim() ||
-      process.env.DOME_WHISPER_BIN?.trim() ||
-      process.env.DOME_WHISPER_MODEL?.trim(),
-  )
+    opts?.binary?.trim() ||
+    opts?.model?.trim() ||
+    env.DOME_WHISPER_BIN?.trim() ||
+    env.DOME_WHISPER_MODEL?.trim()
+  ) {
+    return true
+  }
+  const resolved = resolveWhisperPaths(opts)
+  return Boolean(resolved.binary && resolved.model)
 }
 
 function whisperError(file: string, err: unknown): Error {
@@ -65,23 +113,109 @@ function validateSegments(raw: unknown): WhisperSegment[] {
   return raw.map((item, idx) => validateSegment(item, idx))
 }
 
-function parseCachedJson(raw: unknown): WhisperSegment[] {
-  const obj = asRecord(raw, 'Cached Whisper JSON')
-  return validateSegments(obj.segments)
+function validateWord(raw: unknown, index: number): WhisperWord {
+  const obj = asRecord(raw, `word[${index}]`)
+  const { word, start, end } = obj
+  if (typeof word !== 'string') {
+    throw new Error(`word[${index}].word must be a string`)
+  }
+  if (typeof start !== 'number' || !Number.isFinite(start) || start < 0) {
+    throw new Error(`word[${index}].start must be a finite number >= 0`)
+  }
+  if (typeof end !== 'number' || !Number.isFinite(end) || end < start) {
+    throw new Error(`word[${index}].end must be a finite number >= start`)
+  }
+  return { word, start, end }
 }
 
-function parseWhisperCliJson(raw: unknown): WhisperSegment[] {
+function validateWords(raw: unknown): WhisperWord[] {
+  if (!Array.isArray(raw)) throw new Error('words must be an array')
+  return raw.map((item, idx) => validateWord(item, idx))
+}
+
+function appendMonotonicWords(target: WhisperWord[], chunk: WhisperWord[]): void {
+  for (const item of chunk) {
+    const prevStart = target.length > 0 ? target[target.length - 1].start : 0
+    const start = Math.max(0, prevStart, item.start)
+    const end = Math.max(start, item.end)
+    target.push({ word: item.word, start, end })
+  }
+}
+
+const wordsFromSegments = (segments: WhisperSegment[]): WhisperWord[] => {
+  const words: WhisperWord[] = []
+  for (const seg of segments) {
+    appendMonotonicWords(words, mergeWhisperTokens([], seg))
+  }
+  return words
+}
+
+function parseTokenInputs(rawTokens: unknown, segIndex: number): WhisperTokenInput[] {
+  if (!Array.isArray(rawTokens)) {
+    throw new Error(`transcription[${segIndex}].tokens must be an array`)
+  }
+  return rawTokens.map((rawToken, tokenIdx) => {
+    const token = asRecord(rawToken, `transcription[${segIndex}].tokens[${tokenIdx}]`)
+    const offsets = asRecord(token.offsets, `transcription[${segIndex}].tokens[${tokenIdx}].offsets`)
+    const { from, to } = offsets
+    if (typeof token.text !== 'string') {
+      throw new Error(`transcription[${segIndex}].tokens[${tokenIdx}].text must be a string`)
+    }
+    if (typeof from !== 'number' || !Number.isFinite(from) || from < 0) {
+      throw new Error(`transcription[${segIndex}].tokens[${tokenIdx}].offsets.from must be a finite number >= 0`)
+    }
+    if (typeof to !== 'number' || !Number.isFinite(to) || to < from) {
+      throw new Error(`transcription[${segIndex}].tokens[${tokenIdx}].offsets.to must be a finite number >= from`)
+    }
+    return { text: token.text, fromMs: from, toMs: to }
+  })
+}
+
+function parseCachedJson(
+  raw: unknown,
+  expectedMeta?: { promptHash: string | null; scriptHash: string | null },
+): WhisperTranscript | null {
+  const obj = asRecord(raw, 'Cached Whisper JSON')
+  const segments = validateSegments(obj.segments)
+
+  let words: WhisperWord[] | undefined
+  if ('words' in obj && obj.words !== undefined) {
+    words = validateWords(obj.words)
+  }
+  if ('promptHash' in obj && obj.promptHash !== null && typeof obj.promptHash !== 'string') {
+    throw new Error('Cached Whisper JSON promptHash must be a string or null')
+  }
+  if ('scriptHash' in obj && obj.scriptHash !== null && typeof obj.scriptHash !== 'string') {
+    throw new Error('Cached Whisper JSON scriptHash must be a string or null')
+  }
+
+  // Invalidate v1 caches, missing words arrays, or prompt/script hash changes cleanly as a cache miss.
+  if (obj.version !== WHISPER_CACHE_VERSION || words === undefined) {
+    return null
+  }
+  if (expectedMeta) {
+    const cachedPromptHash = (obj.promptHash as string | null | undefined) ?? null
+    const cachedScriptHash = (obj.scriptHash as string | null | undefined) ?? null
+    if (cachedPromptHash !== expectedMeta.promptHash || cachedScriptHash !== expectedMeta.scriptHash) {
+      return null
+    }
+  }
+  return { segments, words }
+}
+
+function parseWhisperCliJson(raw: unknown): WhisperTranscript {
   const obj = asRecord(raw, 'Whisper output')
   if ('transcription' in obj && obj.transcription !== undefined) {
     if (!Array.isArray(obj.transcription)) {
       throw new Error('Whisper output transcription must be an array')
     }
-    return obj.transcription.map((item, idx) => {
-      const entry = asRecord(item, `transcription[${idx}]`)
+    const segments: WhisperSegment[] = []
+    const words: WhisperWord[] = []
+    for (let idx = 0; idx < obj.transcription.length; idx++) {
+      const entry = asRecord(obj.transcription[idx], `transcription[${idx}]`)
       const offsets = asRecord(entry.offsets, `transcription[${idx}].offsets`)
-      const from = offsets.from
-      const to = offsets.to
-      const text = entry.text
+      const { from, to } = offsets
+      const { text } = entry
       if (typeof from !== 'number' || !Number.isFinite(from) || from < 0) {
         throw new Error(`transcription[${idx}].offsets.from must be a finite number >= 0`)
       }
@@ -91,13 +225,31 @@ function parseWhisperCliJson(raw: unknown): WhisperSegment[] {
       if (typeof text !== 'string') {
         throw new Error(`transcription[${idx}].text must be a string`)
       }
-      return validateSegment({ start: from / 1000, end: to / 1000, text: text.trim() }, idx)
-    })
+      const seg = validateSegment({ start: from / 1000, end: to / 1000, text: text.trim() }, idx)
+      segments.push(seg)
+
+      const segTokens = 'tokens' in entry && entry.tokens !== undefined ? parseTokenInputs(entry.tokens, idx) : []
+      appendMonotonicWords(words, mergeWhisperTokens(segTokens, seg))
+    }
+    return { segments, words }
   }
   if ('segments' in obj && obj.segments !== undefined) {
-    return validateSegments(obj.segments)
+    const segments = validateSegments(obj.segments)
+    const words = 'words' in obj && obj.words !== undefined ? validateWords(obj.words) : wordsFromSegments(segments)
+    return { segments, words }
   }
   throw new Error('Whisper output missing transcription or segments')
+}
+
+function normalizeRunnerOutput(raw: WhisperRunnerOutput): WhisperTranscript {
+  if (Array.isArray(raw)) {
+    const segments = validateSegments(raw)
+    return { segments, words: wordsFromSegments(segments) }
+  }
+  const obj = asRecord(raw, 'Whisper output')
+  const segments = validateSegments(obj.segments)
+  const words = obj.words !== undefined ? validateWords(obj.words) : wordsFromSegments(segments)
+  return { segments, words }
 }
 
 function runLocalProcess(cmd: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
@@ -118,12 +270,19 @@ function runLocalProcess(cmd: string, args: string[]): Promise<{ stdout: string;
 }
 
 /**
- * Runs local `whisper-cli` (or configured binary) offline on `audioPath`, transcoding `.m4a`/`.aac`
- * to a temporary 16 kHz mono WAV via `ffmpeg` first when needed, and cleans up all temp files.
+ * Runs local `whisper-cli` (or resolved managed/configured binary) offline with `-ojf` word-level JSON
+ * and optional `--prompt` vocabulary biasing, transcoding `.m4a`/`.aac` to 16 kHz mono WAV when needed.
  */
-export async function defaultRunWhisper(audioPath: string, opts?: WhisperOptions): Promise<WhisperSegment[]> {
-  const binary = opts?.binary?.trim() || process.env.DOME_WHISPER_BIN?.trim() || 'whisper-cli'
-  const model = opts?.model?.trim() || process.env.DOME_WHISPER_MODEL?.trim()
+export async function defaultRunWhisper(audioPath: string, opts?: WhisperOptions): Promise<WhisperTranscript> {
+  const resolved = resolveWhisperPaths(opts)
+  const binary = resolved.binary ?? 'whisper-cli'
+  const model = resolved.model
+  const effectivePrompt = buildWhisperPrompt({
+    prompt: opts?.prompt,
+    projectName: opts?.projectName,
+    scriptText: opts?.script,
+  })
+
   const workDir = await mkdtemp(join(tmpdir(), 'dome-whisper-'))
   try {
     let audioInput = audioPath
@@ -148,7 +307,16 @@ export async function defaultRunWhisper(audioPath: string, opts?: WhisperOptions
     }
 
     const outPrefix = join(workDir, 'out')
-    const args = [...(model ? ['-m', model] : []), '-oj', '-np', '-of', outPrefix, '-f', audioInput]
+    const args = [
+      ...(model ? ['-m', model] : []),
+      ...(effectivePrompt ? ['--prompt', effectivePrompt] : []),
+      '-ojf',
+      '-np',
+      '-of',
+      outPrefix,
+      '-f',
+      audioInput,
+    ]
     await runLocalProcess(binary, args)
 
     const jsonRaw = await readFile(`${outPrefix}.json`, 'utf8')
@@ -158,7 +326,11 @@ export async function defaultRunWhisper(audioPath: string, opts?: WhisperOptions
   }
 }
 
-async function readCachedTranscript(cachePath: string, file: string): Promise<WhisperSegment[] | null> {
+async function readCachedTranscript(
+  cachePath: string,
+  file: string,
+  expectedMeta?: { promptHash: string | null; scriptHash: string | null },
+): Promise<WhisperTranscript | null> {
   let raw: string
   try {
     raw = await readFile(cachePath, 'utf8')
@@ -167,7 +339,7 @@ async function readCachedTranscript(cachePath: string, file: string): Promise<Wh
     throw whisperError(file, err)
   }
   try {
-    return parseCachedJson(JSON.parse(raw))
+    return parseCachedJson(JSON.parse(raw), expectedMeta)
   } catch (err) {
     throw whisperError(file, err)
   }
@@ -196,53 +368,93 @@ async function resolveVoiceoverCache(dir: string, file: string): Promise<{ srcPa
 
 /**
  * Transcribes one voiceover audio file using a content-addressed `.dome-cache/whisper/<sha256>.json`
- * cache. Cache hits return without spawning Whisper; corrupt cache or failed runs fail closed.
+ * v2 word-level cache. Old v1 caches and prompt/script changes miss cleanly and regenerate;
+ * corrupt cache JSON/fields or failed Whisper runs fail closed.
  */
 export async function transcribeVoiceover(
   dir: string,
-  entry: Pick<AudioMedia, 'file'>,
+  entry: Pick<AudioMedia, 'file'> & { duration?: number | null },
   opts?: WhisperOptions,
 ): Promise<WhisperResult> {
   const { srcPath, cachePath } = await resolveVoiceoverCache(dir, entry.file)
 
-  const cached = await readCachedTranscript(cachePath, entry.file)
+  const trimmedScript = opts?.script?.trim()
+  const scriptText = trimmedScript ? trimmedScript : undefined
+  const effectivePrompt = buildWhisperPrompt({
+    prompt: opts?.prompt,
+    projectName: opts?.projectName,
+    scriptText,
+  })
+  const promptHash = effectivePrompt ? sha256Text(effectivePrompt) : null
+  const scriptHash = scriptText ? sha256Text(scriptText) : null
+
+  const cached = await readCachedTranscript(cachePath, entry.file, { promptHash, scriptHash })
   if (cached !== null) {
-    return { file: entry.file, cachePath, cached: true, segments: cached }
+    return { file: entry.file, cachePath, cached: true, segments: cached.segments, words: cached.words }
   }
 
   let segments: WhisperSegment[]
+  let words: WhisperWord[]
   try {
-    const runner = opts?.runWhisper ?? ((p: string) => defaultRunWhisper(p, opts))
-    segments = validateSegments(await runner(srcPath))
+    const rawOut = opts?.runWhisper
+      ? normalizeRunnerOutput(
+          await (effectivePrompt ? opts.runWhisper(srcPath, { prompt: effectivePrompt }) : opts.runWhisper(srcPath)),
+        )
+      : await defaultRunWhisper(srcPath, {
+          ...opts,
+          prompt: effectivePrompt,
+          projectName: undefined,
+          script: undefined,
+        })
+
+    segments = rawOut.segments
+    const rawDuration = opts?.duration ?? entry.duration
+    const audioDuration = typeof rawDuration === 'number' && Number.isFinite(rawDuration) ? rawDuration : undefined
+    words = scriptText ? alignWordsToScript(rawOut.words, scriptText, audioDuration) : rawOut.words
+
+    const payload: CachedWhisperFile = {
+      version: WHISPER_CACHE_VERSION,
+      file: entry.file,
+      promptHash,
+      scriptHash,
+      segments,
+      words,
+    }
     await mkdir(dirname(cachePath), { recursive: true })
-    await writeAtomic(cachePath, JSON.stringify({ file: entry.file, segments }, null, 2) + '\n')
+    await writeAtomic(cachePath, JSON.stringify(payload, null, 2) + '\n')
   } catch (err) {
     throw whisperError(entry.file, err)
   }
 
-  return { file: entry.file, cachePath, cached: false, segments }
+  return { file: entry.file, cachePath, cached: false, segments, words }
 }
 
 const isVoiceoverAudio = (entry: AssetsManifest['media'][number]): entry is AudioMedia =>
   entry.kind === 'audio' && entry.role === 'voiceover'
 
+export type TranscribeProjectOptions = WhisperOptions & {
+  resolveScript?: (entry: AudioMedia) => Promise<string | undefined>
+}
+
 /** Transcribes every `voiceover` audio entry in `manifest.media`, ignoring music, unwired, video, and image files. */
 export async function transcribeProjectVoiceovers(
   dir: string,
   manifest: AssetsManifest,
-  opts?: WhisperOptions,
+  opts?: TranscribeProjectOptions,
 ): Promise<WhisperResult[]> {
   const results: WhisperResult[] = []
+  const projectName = opts?.projectName ?? manifest.project?.name
   for (const entry of manifest.media) {
     if (!isVoiceoverAudio(entry)) continue
-    results.push(await transcribeVoiceover(dir, entry, opts))
+    const script = opts?.script ?? (opts?.resolveScript ? await opts.resolveScript(entry) : undefined)
+    results.push(await transcribeVoiceover(dir, entry, { ...opts, projectName, script }))
   }
   return results
 }
 
 /**
  * Validates any existing `.dome-cache/whisper/<sha256>.json` cache entries for voiceover audio files
- * fail-closed, skipping missing (`ENOENT`) cache files cleanly.
+ * fail-closed, skipping missing (`ENOENT`) or stale v1 cache files cleanly.
  */
 export async function verifyCachedVoiceovers(dir: string, manifest: AssetsManifest): Promise<void> {
   for (const entry of manifest.media) {

@@ -19,6 +19,7 @@ import { ingestProject } from '../ingest'
 import { listFiles } from '../project-files'
 import { isDomeCachePath } from '../proxies/proxies'
 import {
+  WHISPER_CACHE_VERSION,
   defaultRunWhisper,
   isWhisperConfigured,
   transcribeProjectVoiceovers,
@@ -27,6 +28,7 @@ import {
   whisperCacheKey,
   type WhisperSegment,
 } from './whisper'
+import { getWhisperPaths } from './whisper-setup'
 
 const makeAudio = (args: string[], out: string) =>
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], {
@@ -71,10 +73,12 @@ const makeTempDir = (prefix = 'dome-whisper-test-') => {
 
 const savedBin = process.env.DOME_WHISPER_BIN
 const savedModel = process.env.DOME_WHISPER_MODEL
+const savedDataDir = process.env.DOME_DATA_DIR
 
 beforeEach(() => {
   delete process.env.DOME_WHISPER_BIN
   delete process.env.DOME_WHISPER_MODEL
+  process.env.DOME_DATA_DIR = makeTempDir('dome-whisper-data-')
 })
 
 afterEach(() => {
@@ -82,6 +86,8 @@ afterEach(() => {
   else process.env.DOME_WHISPER_BIN = savedBin
   if (savedModel === undefined) delete process.env.DOME_WHISPER_MODEL
   else process.env.DOME_WHISPER_MODEL = savedModel
+  if (savedDataDir === undefined) delete process.env.DOME_DATA_DIR
+  else process.env.DOME_DATA_DIR = savedDataDir
 
   while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true })
 })
@@ -95,7 +101,7 @@ describe('whisperCacheKey & isWhisperConfigured', () => {
     expect(whisperCacheKey(new Uint8Array([1, 2, 3, 5]))).not.toBe(expected)
   })
 
-  it('reports configured state from options or environment variables', () => {
+  it('reports configured state from options, environment variables, or zero-env managed setup', () => {
     expect(isWhisperConfigured()).toBe(false)
     expect(isWhisperConfigured({ binary: '   ', model: '' })).toBe(false)
     expect(isWhisperConfigured({ runWhisper: async () => [] })).toBe(true)
@@ -107,6 +113,18 @@ describe('whisperCacheKey & isWhisperConfigured', () => {
     delete process.env.DOME_WHISPER_BIN
 
     process.env.DOME_WHISPER_MODEL = '/models/ggml-small.bin'
+    expect(isWhisperConfigured()).toBe(true)
+    delete process.env.DOME_WHISPER_MODEL
+
+    // Zero env vars: becomes configured once both managed binary and managed model exist under dataDir
+    const dataDir = process.env.DOME_DATA_DIR!
+    const paths = getWhisperPaths({ dataDir })
+    mkdirSync(paths.binDir, { recursive: true })
+    mkdirSync(paths.modelsDir, { recursive: true })
+    writeFileSync(paths.managedBinaryPath, '#!/bin/sh\necho ok\n', { mode: 0o755 })
+    if (process.platform !== 'win32') chmodSync(paths.managedBinaryPath, 0o755)
+    expect(isWhisperConfigured()).toBe(false) // model still missing
+    writeFileSync(paths.managedModelPath, 'ggml-bytes', 'utf8')
     expect(isWhisperConfigured()).toBe(true)
   })
 })
@@ -121,6 +139,10 @@ describe('transcribeVoiceover caching and fail-closed validation', () => {
     const initialKey = whisperCacheKey(initialBytes)
     const segmentsV1: WhisperSegment[] = [{ start: 0, end: 1.0, text: 'Hello DOME' }]
 
+    const expectedWords1 = [
+      { word: 'Hello', start: 0, end: 0.5 },
+      { word: 'DOME', start: 0.5, end: 1.0 },
+    ]
     const runner = vi.fn(async () => segmentsV1)
     const first = await transcribeVoiceover(dir, { file: 'vo.mp3' }, { runWhisper: runner })
 
@@ -131,10 +153,15 @@ describe('transcribeVoiceover caching and fail-closed validation', () => {
       cachePath: join(dir, '.dome-cache', 'whisper', `${initialKey}.json`),
       cached: false,
       segments: segmentsV1,
+      words: expectedWords1,
     })
     expect(JSON.parse(readFileSync(first.cachePath, 'utf8'))).toEqual({
+      version: WHISPER_CACHE_VERSION,
       file: 'vo.mp3',
+      promptHash: null,
+      scriptHash: null,
       segments: segmentsV1,
+      words: expectedWords1,
     })
     expect(walkFiles(join(dir, '.dome-cache')).filter((f) => f.endsWith('.tmp'))).toEqual([])
 
@@ -148,6 +175,7 @@ describe('transcribeVoiceover caching and fail-closed validation', () => {
       cachePath: first.cachePath,
       cached: true,
       segments: segmentsV1,
+      words: expectedWords1,
     })
 
     // Change audio bytes -> cache key changes -> runner invoked again
@@ -164,7 +192,99 @@ describe('transcribeVoiceover caching and fail-closed validation', () => {
       cachePath: join(dir, '.dome-cache', 'whisper', `${updatedKey}.json`),
       cached: false,
       segments: segmentsV2,
+      words: [
+        { word: 'Updated', start: 0, end: 0.75 },
+        { word: 'voiceover', start: 0.75, end: 1.5 },
+      ],
     })
+  }, 60_000)
+
+  it('invalidates v1 cache, missing words, or promptHash/scriptHash mismatches while keeping corrupt schema fail-closed', async () => {
+    const dir = makeTempDir()
+    const voPath = join(dir, 'vo.mp3')
+    makeAudio(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame'], voPath)
+    const key = whisperCacheKey(readFileSync(voPath))
+    const cacheDir = join(dir, '.dome-cache', 'whisper')
+    const cachePath = join(cacheDir, `${key}.json`)
+    mkdirSync(cacheDir, { recursive: true })
+
+    // Seed old v1 sentence-only cache -> must invalidate and regenerate v2 cache cleanly
+    writeFileSync(cachePath, JSON.stringify({ file: 'vo.mp3', segments: [{ start: 0, end: 1, text: 'Old v1' }] }), 'utf8')
+    const runner = vi.fn(async () => ({
+      segments: [{ start: 0, end: 1, text: 'Welcome DOME' }],
+      words: [
+        { word: 'Welcome', start: 0.05, end: 0.45 },
+        { word: 'DOM', start: 0.45, end: 0.9 },
+      ],
+    }))
+
+    const regenerated = await transcribeVoiceover(
+      dir,
+      { file: 'vo.mp3' },
+      { runWhisper: runner, projectName: 'DOME', script: 'Welcome DOME' },
+    )
+    expect(runner).toHaveBeenCalledTimes(1)
+    expect(regenerated.cached).toBe(false)
+    expect(regenerated.words).toEqual([
+      { word: 'Welcome', start: 0.05, end: 0.45 },
+      { word: 'DOME', start: 0.45, end: 0.9 },
+    ])
+    const saved = JSON.parse(readFileSync(cachePath, 'utf8'))
+    expect(saved.version).toBe(2)
+    expect(typeof saved.promptHash).toBe('string')
+    expect(typeof saved.scriptHash).toBe('string')
+
+    // Matching prompt/script hits cache
+    const cachedHit = await transcribeVoiceover(
+      dir,
+      { file: 'vo.mp3' },
+      { runWhisper: runner, projectName: 'DOME', script: 'Welcome DOME' },
+    )
+    expect(cachedHit.cached).toBe(true)
+    expect(runner).toHaveBeenCalledTimes(1)
+
+    // Changing script or prompt invalidates cache
+    await transcribeVoiceover(
+      dir,
+      { file: 'vo.mp3' },
+      { runWhisper: runner, projectName: 'DOME', script: 'Welcome DOME!' },
+    )
+    expect(runner).toHaveBeenCalledTimes(2)
+
+    await transcribeVoiceover(
+      dir,
+      { file: 'vo.mp3' },
+      { runWhisper: runner, prompt: 'Different bias', projectName: 'DOME', script: 'Welcome DOME!' },
+    )
+    expect(runner).toHaveBeenCalledTimes(3)
+
+    // Version 2 missing words array -> cache miss -> regenerates cleanly
+    writeFileSync(
+      cachePath,
+      JSON.stringify({ version: 2, file: 'vo.mp3', promptHash: null, scriptHash: null, segments: [{ start: 0, end: 1, text: 'No words' }] }),
+      'utf8',
+    )
+    const missingWordsRes = await transcribeVoiceover(dir, { file: 'vo.mp3' }, { runWhisper: runner })
+    expect(missingWordsRes.cached).toBe(false)
+    expect(runner).toHaveBeenCalledTimes(4)
+
+    // Corrupt words schema still fails closed without invoking Whisper
+    writeFileSync(
+      cachePath,
+      JSON.stringify({
+        version: 2,
+        file: 'vo.mp3',
+        promptHash: null,
+        scriptHash: null,
+        segments: [{ start: 0, end: 1, text: 'ok' }],
+        words: [{ word: 'bad', start: 0.8, end: 0.2 }],
+      }),
+      'utf8',
+    )
+    await expect(transcribeVoiceover(dir, { file: 'vo.mp3' }, { runWhisper: runner })).rejects.toThrow(
+      /Whisper failed for vo\.mp3/,
+    )
+    expect(runner).toHaveBeenCalledTimes(4)
   }, 60_000)
 
   it('fails closed when source audio file is missing', async () => {
@@ -275,7 +395,7 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
     expect(walkFiles(join(dir, '.dome-cache')).filter((f) => f.endsWith('.tmp'))).toEqual([])
   }, 60_000)
 
-  it('spawns local whisper-cli shim with -oj -np -of <prefix> -f <input>, parses ms offsets, transcodes .m4a, and cleans temp dirs', async () => {
+  it('spawns local whisper-cli shim with -ojf -np -of <prefix> -f <input>, optional --prompt, merges tokens into whole words, transcodes .m4a, and cleans temp dirs', async () => {
     const dir = makeTempDir()
     const binDir = makeTempDir('dome-whisper-shim-')
     const logPath = join(binDir, 'calls.json')
@@ -300,7 +420,18 @@ prev.push({ args, inputExists: fs.existsSync(inputFile), inputExt: path.extname(
 fs.writeFileSync(logFile, JSON.stringify(prev), 'utf8');
 fs.writeFileSync(outPrefix + '.json', JSON.stringify({
   transcription: [
-    { offsets: { from: 0, to: 1250 }, text: ' Hello DOME ' },
+    {
+      offsets: { from: 0, to: 1250 },
+      text: ' Welcome to DOM,',
+      tokens: [
+        { text: '[_BEG_]', offsets: { from: 0, to: 0 } },
+        { text: ' Welcome', offsets: { from: 10, to: 490 } },
+        { text: ' to', offsets: { from: 490, to: 630 } },
+        { text: ' DOM', offsets: { from: 630, to: 840 } },
+        { text: ',', offsets: { from: 840, to: 890 } },
+        { text: '[_TT_125]', offsets: { from: 1250, to: 1250 } }
+      ]
+    },
     { offsets: { from: 1250, to: 2500 }, text: ' Second line ' }
   ]
 }), 'utf8');
@@ -310,22 +441,41 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
     const mp3Res = await transcribeVoiceover(
       dir,
       { file: 'vo.mp3' },
-      { binary: shim, model: '/models/ggml-base.en.bin' },
+      {
+        binary: shim,
+        model: '/models/ggml-base.en.bin',
+        projectName: 'DOME',
+        script: 'Welcome to DOME, Second line',
+      },
     )
     expect(mp3Res.cached).toBe(false)
     expect(mp3Res.segments).toEqual([
-      { start: 0, end: 1.25, text: 'Hello DOME' },
+      { start: 0, end: 1.25, text: 'Welcome to DOM,' },
       { start: 1.25, end: 2.5, text: 'Second line' },
+    ])
+    expect(mp3Res.words).toEqual([
+      { word: 'Welcome', start: 0.01, end: 0.49 },
+      { word: 'to', start: 0.49, end: 0.63 },
+      { word: 'DOME,', start: 0.63, end: 0.89 },
+      { word: 'Second', start: 1.25, end: 1.875 },
+      { word: 'line', start: 1.875, end: 2.5 },
     ])
 
     // Now test .m4a transcoding through defaultRunWhisper -> 16 kHz mono WAV before invoking shim
     const voM4a = join(dir, 'vo-take.m4a')
     makeAudio(['-f', 'lavfi', '-i', 'sine=frequency=520:duration=1', '-c:a', 'aac'], voM4a)
 
-    const m4aSegments = await defaultRunWhisper(voM4a, { binary: shim })
-    expect(m4aSegments).toEqual([
-      { start: 0, end: 1.25, text: 'Hello DOME' },
+    const m4aOut = await defaultRunWhisper(voM4a, { binary: shim })
+    expect(m4aOut.segments).toEqual([
+      { start: 0, end: 1.25, text: 'Welcome to DOM,' },
       { start: 1.25, end: 2.5, text: 'Second line' },
+    ])
+    expect(m4aOut.words).toEqual([
+      { word: 'Welcome', start: 0.01, end: 0.49 },
+      { word: 'to', start: 0.49, end: 0.63 },
+      { word: 'DOM,', start: 0.63, end: 0.89 },
+      { word: 'Second', start: 1.25, end: 1.875 },
+      { word: 'line', start: 1.875, end: 2.5 },
     ])
 
     const calls = JSON.parse(readFileSync(logPath, 'utf8')) as Array<{
@@ -338,14 +488,19 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
 
     expect(calls[0].args).toContain('-m')
     expect(calls[0].args).toContain('/models/ggml-base.en.bin')
-    expect(calls[0].args).toContain('-oj')
+    expect(calls[0].args).toContain('--prompt')
+    expect(calls[0].args[calls[0].args.indexOf('--prompt') + 1]).toContain('DOME')
+    expect(calls[0].args).toContain('-ojf')
+    expect(calls[0].args).not.toContain('-oj')
     expect(calls[0].args).toContain('-np')
     expect(calls[0].args[calls[0].args.indexOf('-f') + 1]).toBe(voMp3)
     expect(calls[0].inputExt).toBe('.mp3')
     expect(existsSync(calls[0].workDir)).toBe(false)
 
-    // .m4a was transcoded to a temp .wav and cleaned up in finally
+    // .m4a was transcoded to a temp .wav and cleaned up in finally, without --prompt or -m
     expect(calls[1].args).not.toContain('-m')
+    expect(calls[1].args).not.toContain('--prompt')
+    expect(calls[1].args).toContain('-ojf')
     expect(calls[1].inputExists).toBe(true)
     expect(calls[1].inputExt).toBe('.wav')
     expect(existsSync(calls[1].workDir)).toBe(false)
@@ -364,7 +519,63 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
 `,
     )
     const segResult = await defaultRunWhisper(voMp3, { binary: segmentsShim })
-    expect(segResult).toEqual([{ start: 0.25, end: 1.5, text: 'Segment format' }])
+    expect(segResult).toEqual({
+      segments: [{ start: 0.25, end: 1.5, text: 'Segment format' }],
+      words: [
+        { word: 'Segment', start: 0.25, end: 0.875 },
+        { word: 'format', start: 0.875, end: 1.5 },
+      ],
+    })
+  }, 60_000)
+
+  it('uses managed dataDir binary and model with zero env vars', async () => {
+    const dir = makeTempDir()
+    const voMp3 = join(dir, 'vo.mp3')
+    makeAudio(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame'], voMp3)
+
+    const dataDir = process.env.DOME_DATA_DIR!
+    const paths = getWhisperPaths({ dataDir })
+    mkdirSync(paths.binDir, { recursive: true })
+    mkdirSync(paths.modelsDir, { recursive: true })
+    writeFileSync(paths.managedModelPath, 'ggml-model-placeholder', 'utf8')
+
+    if (process.platform === 'win32') {
+      // On Windows, exercise managed binary via PATH/cmd shim or managed .exe placeholder check
+      expect(isWhisperConfigured()).toBe(false)
+      return
+    }
+
+    const argLog = join(dir, 'managed-args.json')
+    writeFileSync(
+      paths.managedBinaryPath,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.writeFileSync(${JSON.stringify(argLog)}, JSON.stringify(args), 'utf8');
+const outPrefix = args[args.indexOf('-of') + 1];
+fs.writeFileSync(outPrefix + '.json', JSON.stringify({
+  transcription: [{
+    offsets: { from: 0, to: 1000 },
+    text: ' Zero env',
+    tokens: [
+      { text: ' Zero', offsets: { from: 0, to: 450 } },
+      { text: ' env', offsets: { from: 450, to: 950 } }
+    ]
+  }]
+}), 'utf8');
+`,
+      { encoding: 'utf8', mode: 0o755 },
+    )
+    chmodSync(paths.managedBinaryPath, 0o755)
+
+    expect(isWhisperConfigured()).toBe(true)
+    const res = await transcribeVoiceover(dir, { file: 'vo.mp3' })
+    expect(res.words).toEqual([
+      { word: 'Zero', start: 0, end: 0.45 },
+      { word: 'env', start: 0.45, end: 0.95 },
+    ])
+    const args = JSON.parse(readFileSync(argLog, 'utf8')) as string[]
+    expect(args[args.indexOf('-m') + 1]).toBe(paths.managedModelPath)
   }, 60_000)
 })
 
@@ -481,10 +692,19 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
     )
     process.env.DOME_WHISPER_BIN = envShim
     await ingestProject(dir)
-    expect(JSON.parse(readFileSync(cacheFile, 'utf8'))).toEqual({
+    const envSaved = JSON.parse(readFileSync(cacheFile, 'utf8'))
+    expect(envSaved).toMatchObject({
+      version: 2,
       file: 'vo.mp3',
+      scriptHash: null,
       segments: [{ start: 0, end: 1, text: 'From env shim' }],
+      words: [
+        { word: 'From', start: 0, end: 1 / 3 },
+        { word: 'env', start: 1 / 3, end: 2 / 3 },
+        { word: 'shim', start: 2 / 3, end: 1 },
+      ],
     })
+    expect(typeof envSaved.promptHash).toBe('string')
   }, 60_000)
 
   it('rejects traversal, outside paths, and symlink escapes across transcribe and verify while supporting relative dir', async () => {
@@ -577,6 +797,11 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
         cachePath: join(resolve('.'), '.dome-cache', 'whisper', `${voKey}.json`),
         cached: false,
         segments: [{ start: 0, end: 1, text: 'Relative dir ok' }],
+        words: [
+          { word: 'Relative', start: 0, end: 1 / 3 },
+          { word: 'dir', start: 1 / 3, end: 2 / 3 },
+          { word: 'ok', start: 2 / 3, end: 1 },
+        ],
       })
       await expect(transcribeVoiceover('.', { file: '../outside.mp3' }, { runWhisper: runner })).rejects.toThrow(
         /Whisper failed for \.\.\/outside\.mp3: must be a file inside the Project folder/,
@@ -629,7 +854,13 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({ segments: [{ start: 0, en
     )
     process.env.DOME_WHISPER_MODEL = '/models/env-base.bin'
     const segs = await defaultRunWhisper(join(dir, 'vo.mp3'), { binary: shim, model: '   ' })
-    expect(segs).toEqual([{ start: 0, end: 1, text: 'Env model' }])
+    expect(segs).toEqual({
+      segments: [{ start: 0, end: 1, text: 'Env model' }],
+      words: [
+        { word: 'Env', start: 0, end: 0.5 },
+        { word: 'model', start: 0.5, end: 1 },
+      ],
+    })
     const passedArgs = JSON.parse(readFileSync(argLog, 'utf8')) as string[]
     expect(passedArgs).toContain('-m')
     expect(passedArgs).toContain('/models/env-base.bin')

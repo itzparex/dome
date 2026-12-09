@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { parseProject } from '../renderer/viewer/project'
-import { inspectProject, type AssetsManifest } from './doctor/doctor'
+import { inspectProject, type AssetsManifest, type AudioMedia } from './doctor/doctor'
+import { fileUnder } from './file-under'
 import { prepareProjectMedia } from './proxies/proxies'
 import {
   isWhisperConfigured,
@@ -9,6 +10,37 @@ import {
   verifyCachedVoiceovers,
   type WhisperOptions,
 } from './whisper/whisper'
+
+async function readProjectScript(rootDir: string, candidate: string): Promise<string | undefined> {
+  const urlPath = '/' + candidate.split('/').map(encodeURIComponent).join('/')
+  const safePath = fileUnder(rootDir, urlPath)
+  if (!safePath) return undefined
+  try {
+    const st = await stat(safePath)
+    if (!st.isFile()) return undefined
+    const text = await readFile(safePath, 'utf8')
+    return text.trim() ? text : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function discoverVoiceoverScript(dir: string, entry: Pick<AudioMedia, 'file'>): Promise<string | undefined> {
+  const rootDir = resolve(dir)
+  const stem = basename(entry.file, extname(entry.file))
+  const relDir = dirname(entry.file)
+  const candidates = [
+    'script.txt',
+    'script.md',
+    ...(stem ? [`${stem}.txt`] : []),
+    ...(stem && relDir !== '.' ? [`${relDir}/${stem}.txt`] : []),
+  ]
+  for (const name of candidates) {
+    const found = await readProjectScript(rootDir, name)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
 
 /**
  * Slice 1 (runtime enforcement, producer side): the ingest step that runs first when a Project opens.
@@ -27,7 +59,12 @@ export async function ingestProject(
   await prepareProjectMedia(dir, manifest)
   if (opts?.whisper !== false) {
     if (isWhisperConfigured(opts?.whisper)) {
-      await transcribeProjectVoiceovers(dir, manifest, opts?.whisper || undefined)
+      const whisperOpts = opts?.whisper || undefined
+      await transcribeProjectVoiceovers(dir, manifest, {
+        ...whisperOpts,
+        projectName: whisperOpts?.projectName ?? project.name,
+        resolveScript: whisperOpts?.script ? undefined : (entry) => discoverVoiceoverScript(dir, entry),
+      })
     } else {
       await verifyCachedVoiceovers(dir, manifest)
     }
