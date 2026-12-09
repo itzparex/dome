@@ -1,6 +1,6 @@
 import { mapPixelFormat, type HybridPixFmt } from '../../main/hybrid/pixel-format'
 import { parseTransition, type Transition } from '../viewer/project'
-import { frameCount } from '../viewer/project-time'
+import { frameAt, frameCount } from '../viewer/project-time'
 import { drawEachFrame, type Scene } from './draw-each-frame'
 
 export interface VideoFrameLike {
@@ -173,8 +173,8 @@ function validateTransitions(
   const parsed = transitions.map((t, i) => parseTransition(t, `transitions[${i}]`))
   const counts = scenes.map((s) => frameCount(s.total, fps))
   const overlaps = parsed.map((t, i) => {
-    const frames = Math.round(t.duration * fps)
-    if (frames < 1) {
+    const frames = frameCount(t.duration, fps)
+    if (!(frameAt(t.duration, fps) >= 1) || !(frames >= 1)) {
       throw new Error(`transitions[${i}] duration ${t.duration}s is shorter than 1 frame at ${fps} fps`)
     }
     return frames
@@ -184,7 +184,7 @@ function validateTransitions(
     const inOverlap = i > 0 ? overlaps[i - 1]! : 0
     const outOverlap = i < overlaps.length ? overlaps[i]! : 0
     const solo = counts[i]! - inOverlap - outOverlap
-    if (solo < 1) {
+    if (!(solo >= 1)) {
       throw new Error(
         `Scene ${i} (${counts[i]} frames) has insufficient solo frames (${solo}) after transition overlaps (${inOverlap} in, ${outOverlap} out)`,
       )
