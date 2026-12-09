@@ -12,6 +12,7 @@ import { ownNotesWrite, writeNoteImage, writeNotes } from './notes-files'
 import { ownLanded, ownTemp, ownWrite } from './owned-writes'
 import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-files'
 import { ingestProject } from './ingest'
+import { isDomeCachePath } from './proxies/proxies'
 import { writeSession } from './session-file'
 import { handleUpdates } from './updates'
 import { blurs, ground, readSettings, withHandoffAgent, withIdleMinutes, withTheme, writeSettings, type Settings } from './settings'
@@ -68,7 +69,7 @@ function useProject(win: BrowserWindow, dir: string) {
     if (file === 'project.json' && ownWrite(join(watched, 'project.json'))) return // the Timeline's own edits
     if (file === 'assets.json' && ownWrite(join(watched, 'assets.json'))) return // the doctor pass's own manifest (#63 runtime enforcement)
     // The rest of the app's own writes: temp files, Note pictures, an Export's scratch. Not Claude activity (ADR 0005).
-    if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-export-/.test(file)) return
+    if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-export-/.test(file) || isDomeCachePath(file)) return
     // An Export's MP4 saved in the Project: Files lists it, but it is the app's own (own = true, not Claude activity).
     if (!win.isDestroyed()) win.webContents.send('file-saved', file, ownLanded(join(watched, file)))
   })
