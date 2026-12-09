@@ -6,10 +6,16 @@ import { frameCount as appFrameCount } from '../renderer/viewer/project-time'
 type Rule = {
   frameCount: (total: number, fps: number) => number
   sceneLength: (total: number, fps: number) => { frames: number; min: number; max: number; ok: boolean }
+  soloSceneLength: (
+    total: number,
+    overlapIn: number | undefined,
+    overlapOut: number | undefined,
+    fps: number,
+  ) => { frames: number; solo: number; soloFrames: number; min: number; max: number; ok: boolean }
   band: (fps: number) => { min: number; max: number }
 }
 const RULE = new URL('../../skills/dome/scene-frames.mjs', import.meta.url)
-const { frameCount, sceneLength, band } = (await import(RULE.href)) as Rule
+const { frameCount, sceneLength, soloSceneLength, band } = (await import(RULE.href)) as Rule
 
 // The rule check-scenes.mjs applies to every Scene: rendered Frames against the 2–6 s band, so the bounds
 // are 60–180 F at 30 fps and 120–360 F at 60. The rule module is the rule source; the app's frameCount is
@@ -55,5 +61,53 @@ describe('scene-frames: the 2–6 s band', () => {
 
   it('rejects the same Scene every reader would see as long', () => {
     expect(lengths().filter((t) => !sceneLength(t, 30).ok)).toEqual([0, 0.1, 0.3, 6.01, 63.5])
+  })
+})
+
+describe('scene-frames: soloSceneLength with transition overlaps', () => {
+  it('enforces the solo floor at 30 fps while still enforcing the 2–6 s total band', () => {
+    expect(soloSceneLength(3, 0.5, 0.5, 30)).toEqual({
+      frames: 90,
+      solo: 2,
+      soloFrames: 60,
+      min: 60,
+      max: 180,
+      ok: true,
+    })
+    expect(soloSceneLength(2.9, 0.5, 0.5, 30)).toMatchObject({ frames: 87, solo: 1.9, soloFrames: 57, ok: false })
+    expect(soloSceneLength(2.5, 0.5, 0.5, 30)).toMatchObject({ frames: 75, solo: 1.5, soloFrames: 45, ok: false })
+    expect(soloSceneLength(6, 0.5, 0.5, 30)).toMatchObject({ frames: 180, solo: 5, soloFrames: 150, ok: true })
+    expect(soloSceneLength(6.5, 0.5, 0.5, 30)).toMatchObject({ frames: 195, solo: 5.5, soloFrames: 165, ok: false })
+  })
+
+  it('scales solo frame bounds at 60 fps and defaults missing overlaps to 0', () => {
+    expect(soloSceneLength(3, 0.5, 0.5, 60)).toEqual({
+      frames: 180,
+      solo: 2,
+      soloFrames: 120,
+      min: 120,
+      max: 360,
+      ok: true,
+    })
+    expect(soloSceneLength(2.95, 0.5, 0.5, 60)).toMatchObject({ soloFrames: 117, min: 120, ok: false })
+    expect(soloSceneLength(2, undefined, undefined, 60)).toEqual({
+      frames: 120,
+      solo: 2,
+      soloFrames: 120,
+      min: 120,
+      max: 360,
+      ok: true,
+    })
+  })
+
+  it('rejects negative, non-finite, or oversized overlaps', () => {
+    expect(soloSceneLength(3, -0.5, 0, 30).ok).toBe(false)
+    expect(soloSceneLength(3, 0, -0.5, 30).ok).toBe(false)
+    expect(soloSceneLength(3, Number.NaN, 0, 30).ok).toBe(false)
+    expect(soloSceneLength(3, 0, Number.POSITIVE_INFINITY, 30).ok).toBe(false)
+    expect(soloSceneLength(3, 3, 0, 30).ok).toBe(false)
+    expect(soloSceneLength(3, 0, 3, 30).ok).toBe(false)
+    expect(soloSceneLength(3, 2, 1, 30)).toMatchObject({ solo: 0, soloFrames: 0, ok: false })
+    expect(soloSceneLength(3, 2, 1.5, 30)).toMatchObject({ solo: -0.5, soloFrames: 0, ok: false })
   })
 })
