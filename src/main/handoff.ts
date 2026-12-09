@@ -28,7 +28,7 @@ const posixCmd = (agent: Agent, promptFile: string) => {
   const read = `"$(cat ${sq(promptFile)})"`
   switch (agent) {
     case 'claude': return `claude ${read}`
-    case 'gemini': return `gemini -i ${read}`
+    case 'agy': return `agy -i ${read}`
     case 'codex': return `codex ${read}`
     case 'opencode': return `opencode --prompt ${read}`
     case 'grok': return `grok ${read}`
@@ -39,7 +39,7 @@ const posixCmd = (agent: Agent, promptFile: string) => {
 const psCmd = (agent: Agent) => {
   switch (agent) {
     case 'claude': return 'claude $p'
-    case 'gemini': return 'gemini -i $p'
+    case 'agy': return 'agy -i $p'
     case 'codex': return 'codex $p'
     case 'opencode': return 'opencode --prompt $p'
     case 'grok': return 'grok $p'

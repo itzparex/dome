@@ -29,7 +29,7 @@ export type Bridge = {
   }
   /** The system clipboard (Electron's, so it works without page focus). */
   clipboard: { write(text: string): Promise<void> }
-  /** Hands off a prompt to a chosen AI agent CLI (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent) or clipboard. */
+  /** Hands off a prompt to a chosen AI agent CLI (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent) or clipboard. */
   agent: {
     handoff(target: HandoffTarget, prompt: string): Promise<HandoffResult>
   }

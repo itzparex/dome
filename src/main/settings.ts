@@ -56,7 +56,7 @@ export function withTheme(settings: Settings, t: unknown): Settings {
 }
 
 export function withHandoffAgent(settings: Settings, target: unknown): Settings {
-  if (!isHandoffTarget(target)) throw new Error('AI agent must be auto, clipboard, claude, gemini, codex, opencode, grok or cursor-agent')
+  if (!isHandoffTarget(target)) throw new Error('AI agent must be auto, clipboard, claude, agy, codex, opencode, grok or cursor-agent')
   return { ...settings, handoffAgent: target }
 }
 

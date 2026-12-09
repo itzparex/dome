@@ -6,8 +6,8 @@ import type { Checks } from '../main/setup-checks'
 import { startDomeServer, type DomeServerHandle } from './app'
 
 const PASSING_CHECKS: Checks = {
-  agent: 'gemini',
-  agents: ['gemini'],
+  agent: 'agy',
+  agents: ['agy'],
   ffmpeg: true,
   ffmpegVersion: '7.0',
   ffprobe: true,
@@ -57,7 +57,7 @@ describe('localhost server', () => {
         pickFiles: async () => ({ paths: [], supported: true }),
         pickSave: async () => ({ path: null, supported: true }),
         trash: async () => {},
-        handoff: async ({ target }) => ({ launched: true, copied: true, agent: target === 'auto' ? 'gemini' : target === 'clipboard' ? 'clipboard' : 'gemini' }),
+        handoff: async ({ target }) => ({ launched: true, copied: true, agent: target === 'auto' ? 'agy' : target === 'clipboard' ? 'clipboard' : 'agy' }),
         ...overrides,
       },
       0,
@@ -90,7 +90,7 @@ describe('localhost server', () => {
     // Wait for setup checks to pass.
     const tools = await fetch(`${srv.url}/api/tools`, { headers: auth })
     expect(tools.status).toBe(200)
-    expect((await tools.json()).agents).toEqual(['gemini'])
+    expect((await tools.json()).agents).toEqual(['agy'])
 
     const choose = await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: auth })
     expect(await choose.json()).toEqual({ reloaded: true })
@@ -123,8 +123,8 @@ describe('localhost server', () => {
     const themeRes = await fetch(`${srv.url}/api/settings/theme`, { method: 'POST', headers: auth, body: JSON.stringify({ theme: 'coffee' }) })
     expect(await themeRes.json()).toEqual({ theme: 'coffee' })
 
-    const agentRes = await fetch(`${srv.url}/api/settings/handoff-agent`, { method: 'POST', headers: auth, body: JSON.stringify({ target: 'gemini' }) })
-    expect(await agentRes.json()).toEqual({ handoffAgent: 'gemini' })
+    const agentRes = await fetch(`${srv.url}/api/settings/handoff-agent`, { method: 'POST', headers: auth, body: JSON.stringify({ target: 'agy' }) })
+    expect(await agentRes.json()).toEqual({ handoffAgent: 'agy' })
 
     const html = await (await fetch(`${srv.url}/`)).text()
     expect(html).toContain('let theme = "coffee"')
@@ -132,9 +132,9 @@ describe('localhost server', () => {
     const handoffRes = await fetch(`${srv.url}/api/agent/handoff`, {
       method: 'POST',
       headers: auth,
-      body: JSON.stringify({ target: 'gemini', prompt: 'Make scene 1 brighter' }),
+      body: JSON.stringify({ target: 'agy', prompt: 'Make scene 1 brighter' }),
     })
-    expect(await handoffRes.json()).toEqual({ launched: true, copied: true, agent: 'gemini' })
+    expect(await handoffRes.json()).toEqual({ launched: true, copied: true, agent: 'agy' })
 
     // Upload two files with the same name -> second gets -2 suffix without overwriting.
     const up1 = await fetch(`${srv.url}/api/files/upload`, {

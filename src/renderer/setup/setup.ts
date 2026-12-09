@@ -11,7 +11,7 @@ const FFMPEG = { win: 'winget install Gyan.FFmpeg', mac: 'brew install ffmpeg', 
 const BROWSER = { win: 'winget install Google.Chrome', mac: 'brew install --cask google-chrome', linux: 'sudo snap install chromium' }
 // The native installer: needs no Node, updates itself. Wrapped in powershell so cmd runs it too.
 const CLAUDE = { win: 'powershell -c "irm https://claude.ai/install.ps1 | iex"', mac: 'curl -fsSL https://claude.ai/install.sh | bash', linux: 'curl -fsSL https://claude.ai/install.sh | bash' }
-const GEMINI = { win: 'npm install -g @google/gemini-cli', mac: 'npm install -g @google/gemini-cli', linux: 'npm install -g @google/gemini-cli' }
+const AGY = { win: 'powershell -c "irm https://antigravity.google/cli/install.ps1 | iex"', mac: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', linux: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' }
 const CODEX = { win: 'npm install -g @openai/codex', mac: 'npm install -g @openai/codex', linux: 'npm install -g @openai/codex' }
 const OPENCODE = { win: 'npm install -g opencode-ai', mac: 'npm install -g opencode-ai', linux: 'npm install -g opencode-ai' }
 const GROK = { win: 'npm install -g @vibe-kit/grok-cli', mac: 'npm install -g @vibe-kit/grok-cli', linux: 'npm install -g @vibe-kit/grok-cli' }
@@ -22,7 +22,7 @@ export const AGENT_INSTALL: Record<Agent, Record<Os, string>> = {
   claude: CLAUDE,
   codex: CODEX,
   opencode: OPENCODE,
-  gemini: GEMINI,
+  agy: AGY,
   grok: GROK,
   'cursor-agent': CURSOR,
 }
@@ -34,7 +34,7 @@ const COMMANDS: Record<string, Partial<Record<Os, string>>> = {
   ffmpeg: FFMPEG,
   agent: CLAUDE,
   'agent:claude': CLAUDE,
-  'agent:gemini': GEMINI,
+  'agent:agy': AGY,
   'agent:codex': CODEX,
   'agent:opencode': OPENCODE,
   'agent:grok': GROK,
@@ -57,7 +57,7 @@ export function ffmpegDetail(c: Media) {
 }
 
 /** How the Setup window names each of main's AGENTS (setup.test.ts holds the two lists equal). */
-export const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini CLI', grok: 'Grok CLI', 'cursor-agent': 'Cursor Agent' }
+export const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', agy: 'Antigravity CLI', grok: 'Grok CLI', 'cursor-agent': 'Cursor Agent' }
 const OTHERS = (Object.keys(AGENT_NAMES) as Agent[]).filter((a) => a !== 'claude').map((a) => AGENT_NAMES[a]).join(', ')
 
 /** Every row ok or optional: the Setup window lets the user in (main's allPass, held equal in setup.test.ts). */
@@ -70,7 +70,7 @@ export function setupRows(c: Checks, os: Os): Row[] {
     : `No Agent on PATH. Also works: ${OTHERS}`
   const rows: Row[] = [
     tool('ffmpeg', 'ffmpeg 4.4+', c.ffmpeg && c.ffprobe, ffmpegDetail(c), FFMPEG[os]),
-    // With none found, Claude Code is the default suggested install, and Setup also lets users pick Gemini CLI, Codex, etc.
+    // With none found, Claude Code is the default suggested install, and Setup also lets users pick Antigravity CLI, Codex, etc.
     tool('agent', found.length ? 'Agent' : AGENT_NAMES.claude, found.length > 0, agentDetail, CLAUDE[os]),
     {
       id: 'skill',

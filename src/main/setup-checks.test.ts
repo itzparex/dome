@@ -44,7 +44,7 @@ it('finds the first known Agent on PATH, any of them, Claude Code first', () => 
   const bin = folder()
   const shim = (name: string) => writeFileSync(join(bin, process.platform === 'win32' ? `${name}.cmd` : name), '', { mode: 0o755 })
   const env = { PATH: bin, PATHEXT: '.COM;.EXE;.BAT;.CMD' }
-  expect(AGENTS).toEqual(['claude', 'codex', 'opencode', 'gemini', 'grok', 'cursor-agent'])
+  expect(AGENTS).toEqual(['claude', 'codex', 'opencode', 'agy', 'grok', 'cursor-agent'])
   expect(findAgent(env)).toBeNull()
   shim('cursor-agent')
   expect(findAgent(env)).toBe('cursor-agent')
@@ -52,8 +52,8 @@ it('finds the first known Agent on PATH, any of them, Claude Code first', () => 
   expect(findAgent(env)).toBe('codex')
   shim('claude')
   expect(findAgent(env)).toBe('claude')
-  shim('gemini')
-  expect(findAgents(env)).toEqual(['claude', 'codex', 'gemini', 'cursor-agent'])
+  shim('agy')
+  expect(findAgents(env)).toEqual(['claude', 'codex', 'agy', 'cursor-agent'])
 })
 
 it('hashes every file in a folder: any change, added or removed file changes it', () => {
