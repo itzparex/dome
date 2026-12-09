@@ -3,6 +3,7 @@ import { HANDOFF_ORDER, setInstalledAgents } from '../agent/handoff-ui'
 import { dome } from '../bridge'
 import { $, errorText, HOLD, toast } from '../dom'
 import { icon } from '../icons'
+import { installTrustedUiGuard, isTrustedUiEvent } from '../security/trusted-ui'
 import { AGENT_INSTALL, AGENT_NAMES, osOf, passes, setupPrompt, setupRows, type Row } from './setup'
 
 // A row's icon and label by its class: passing, failing but optional (never blocks), or failing.
@@ -15,6 +16,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
  * a fix the window stays a moment longer to show them all passing.
  */
 export function wireSetup(): Promise<void> {
+  installTrustedUiGuard(document)
   const box = $('setup')
   const list = $('setup-list')
   const status = $('setup-status')
@@ -94,12 +96,14 @@ export function wireSetup(): Promise<void> {
           const run = el('button', { className: 'run', innerHTML: icon('play') + 'Run', title: 'Open a terminal running this command' })
           run.setAttribute('aria-label', `Run the ${r.name} command`)
           const off = (on: boolean) => ((run.disabled = on), on ? (run.dataset.off = '') : delete run.dataset.off)
-          run.addEventListener('click', () => {
+          run.addEventListener('click', (e) => {
+            if (!isTrustedUiEvent(e)) return
             off(true)
             const mine = (text: string) => run.isConnected && say(text)
-            dome.runInstall(selectedRunId).then(() => mine('Running in a terminal. Re-check when it is done'), (e) => (off(false), mine(errorText(e))))
+            dome.runInstall(selectedRunId).then(() => mine('Running in a terminal. Re-check when it is done'), (err) => (off(false), mine(errorText(err))))
           })
-          pick.addEventListener('change', () => {
+          pick.addEventListener('change', (e) => {
+            if (!isTrustedUiEvent(e)) return
             const a = pick.value as Agent
             const labelName = AGENT_NAMES[a]
             title.textContent = labelName
@@ -125,23 +129,30 @@ export function wireSetup(): Promise<void> {
         // One terminal per click: Run stays off once it opened one, until Re-check draws the rows again.
         const off = (on: boolean) => ((run.disabled = on), on ? (run.dataset.off = '') : delete run.dataset.off)
         if (waitsOnBrew) off(true), (run.title = 'Install Homebrew first, then Re-check')
-        run.addEventListener('click', () => {
+        run.addEventListener('click', (e) => {
+          if (!isTrustedUiEvent(e)) return
           off(true)
           // A Re-check since may have drawn new rows: only this row's own list gets its answer.
           const mine = (text: string) => run.isConnected && say(text)
-          dome.runInstall(r.id).then(() => mine('Running in a terminal. Re-check when it is done'), (e) => (off(false), mine(errorText(e))))
+          dome.runInstall(r.id).then(() => mine('Running in a terminal. Re-check when it is done'), (err) => (off(false), mine(errorText(err))))
         })
         li.append(el('code', { textContent: r.command }), copy, run)
       }
       if (r.skill) {
         // Update asks before it replaces the user's copy; main does the asking.
         const install = el('button', { className: 'skill', innerHTML: icon('arrow-sync') + (r.skill === 'missing' ? 'Install skill' : 'Update skill') })
-        install.addEventListener('click', () => ask(dome.installSkill()))
+        install.addEventListener('click', (e) => {
+          if (!isTrustedUiEvent(e)) return
+          ask(dome.installSkill())
+        })
         li.append(install)
       }
       return li
     }
-    recheck.addEventListener('click', () => ask(dome.recheckTools()))
+    recheck.addEventListener('click', (e) => {
+      if (!isTrustedUiEvent(e)) return
+      ask(dome.recheckTools())
+    })
     copyPrompt.addEventListener('click', () => prompt && dome.clipboard.write(prompt).then(() => toast('Prompt copied'), (e) => say(errorText(e))))
     // Once in, in for this run: a reload (Project switch, project.json saved) never shuts the open Project again.
     dome

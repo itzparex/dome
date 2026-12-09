@@ -3,6 +3,7 @@ import type { Agent } from '../../main/setup-checks'
 import { dome } from '../bridge'
 import { errorText, toast } from '../dom'
 import { icon } from '../icons'
+import { installTrustedUiGuard, isTrustedUiEvent } from '../security/trusted-ui'
 import { AGENT_NAMES } from '../setup/setup'
 
 /** All AI agent targets shown in handoff menus, in clean user-facing order (Claude & Antigravity first). */
@@ -66,6 +67,7 @@ export async function handoffPrompt(target: HandoffTarget, prompt: string, onErr
  * Cursor Agent, and Copy only (any AI), showing which ones are installed on this computer.
  */
 export function wireHandoffMenu(details: HTMLDetailsElement, onPick: (target: HandoffTarget) => void | Promise<unknown>) {
+  installTrustedUiGuard(document)
   const menu = details.querySelector<HTMLElement>('.menu')!
   const render = () => {
     const items: HTMLElement[] = []
@@ -80,7 +82,8 @@ export function wireHandoffMenu(details: HTMLDetailsElement, onPick: (target: Ha
       btn.innerHTML = `${lead}<span class="agent-name"></span>${tag ? `<span class="agent-tag"></span>` : ''}`
       btn.querySelector('.agent-name')!.textContent = name
       if (tag) btn.querySelector('.agent-tag')!.textContent = tag
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        if (!isTrustedUiEvent(e)) return
         details.open = false
         void dome.settings.setHandoffAgent(target).then(setPreferredHandoffAgent, () => {})
         void onPick(target)

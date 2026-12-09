@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -163,10 +163,61 @@ describe('doctor: full media manifest at drop', () => {
   it('follows a symlinked media file once', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-link-'))
     try {
-      symlinkSync(join(root, 'speaker.mp4'), join(dir, 'clip.mp4'))
+      copyFileSync(join(root, 'speaker.mp4'), join(dir, 'clip.mp4'))
+      mkdirSync(join(dir, 'sub'))
+      symlinkSync(join(dir, 'clip.mp4'), join(dir, 'sub', 'speaker.mp4'))
       const m = await inspectProject(p(), dir)
-      expect(m.media.map((e) => e.file)).toEqual(['clip.mp4'])
-      expect(m.media[0].kind).toBe('video')
+      expect(m.media.map((e) => e.file)).toEqual(['clip.mp4', 'sub/speaker.mp4'])
+      expect(m.media.every((e) => e.kind === 'video')).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects a symlinked media file that points outside the Project', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-outside-file-'))
+    try {
+      symlinkSync(join(root, 'speaker.mp4'), join(dir, 'escape.mp4'))
+      await expect(inspectProject(p(), dir)).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects a symlinked folder that points outside the Project', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-outside-dir-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-outside-target-'))
+    try {
+      copyFileSync(join(root, 'speaker.mp4'), join(outside, 'secret.mp4'))
+      symlinkSync(outside, join(dir, 'escape-dir'), 'junction')
+      await expect(inspectProject(p(), dir)).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects a Scene HTML file that symlinks outside the Project', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-outside-scene-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-outside-scene-target-'))
+    try {
+      writeFileSync(join(outside, 'secret.html'), '<!doctype html><script>domeVideo("speaker.mp4")</script>')
+      symlinkSync(join(outside, 'secret.html'), join(dir, 'intro.html'))
+      await expect(inspectProject(p({ scenes: ['intro.html'] }), dir)).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('rejects an excluded reference symlink that points outside the Project', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-outside-ref-'))
+    try {
+      mkdirSync(join(dir, 'output'))
+      symlinkSync(join(root, 'loose.wav'), join(dir, 'output', 'escaped.wav'))
+      await expect(
+        inspectProject(p({ audio: [{ file: 'output/escaped.wav', start: 0, volume: 1 }] }), dir),
+      ).rejects.toThrow(/must stay inside the Project folder/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

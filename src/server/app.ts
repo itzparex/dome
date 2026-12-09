@@ -4,6 +4,7 @@ import { lstat, open } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
+import { appCsp, sceneCsp } from '../main/csp'
 import { fileUnder } from '../main/file-under'
 import { handoffTask } from '../main/handoff'
 import { ownNotesWrite, writeNoteImage, writeNotes } from '../main/notes-files'
@@ -121,17 +122,23 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.end(raw)
 }
 
-function serveStaticFile(req: IncomingMessage, res: ServerResponse, file: string, noStore: boolean) {
+function serveStaticFile(req: IncomingMessage, res: ServerResponse, file: string, noStore: boolean, csp: string) {
   let info: ReturnType<typeof statSync>
   try {
     info = statSync(file)
     if (!info.isFile()) {
-      res.writeHead(existsSync(file) ? 500 : 404, { 'content-type': 'text/plain; charset=utf-8' })
+      res.writeHead(existsSync(file) ? 500 : 404, {
+        'content-type': 'text/plain; charset=utf-8',
+        'content-security-policy': csp,
+      })
       res.end(existsSync(file) ? 'Cannot read' : 'Not found')
       return
     }
   } catch {
-    res.writeHead(existsSync(file) ? 500 : 404, { 'content-type': 'text/plain; charset=utf-8' })
+    res.writeHead(existsSync(file) ? 500 : 404, {
+      'content-type': 'text/plain; charset=utf-8',
+      'content-security-policy': csp,
+    })
     res.end(existsSync(file) ? 'Cannot read' : 'Not found')
     return
   }
@@ -139,6 +146,7 @@ function serveStaticFile(req: IncomingMessage, res: ServerResponse, file: string
   const baseHeaders: Record<string, string | number> = {
     'content-type': mimeType(file),
     'accept-ranges': 'bytes',
+    'content-security-policy': csp,
     ...(noStore && { 'cache-control': 'no-store' }),
   }
 
@@ -148,7 +156,7 @@ function serveStaticFile(req: IncomingMessage, res: ServerResponse, file: string
     const start = rawStart === '' ? Math.max(0, info.size - Number(rawEnd)) : Number(rawStart)
     const end = rawEnd === '' ? info.size - 1 : Math.min(info.size - 1, Number(rawEnd))
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= info.size) {
-      res.writeHead(416, { 'content-range': `bytes */${info.size}` })
+      res.writeHead(416, { 'content-range': `bytes */${info.size}`, 'content-security-policy': csp })
       res.end()
       return
     }
@@ -552,12 +560,13 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
   function serveIndex(res: ServerResponse, headOnly: boolean) {
     const htmlPath = join(opts.rendererDir, 'index.html')
     if (!existsSync(htmlPath)) {
-      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': appCsp() })
       res.end('DOME renderer bundle not found. Run "npm run build" first.')
       return
     }
     const raw = readFileSync(htmlPath, 'utf8')
-    const boot = `<link rel="icon" type="image/png" href="/favicon.png" />\n    <script>${renderWebBridgeScript({ token, initialTheme: settings.theme, version: opts.version })}</script>`
+    const nonce = randomBytes(16).toString('base64')
+    const boot = `<link rel="icon" type="image/png" href="/favicon.png" />\n    <script nonce="${nonce}">${renderWebBridgeScript({ token, initialTheme: settings.theme, version: opts.version })}</script>`
     const html = raw.includes('<head>')
       ? raw.replace('<head>', `<head>\n    ${boot}`)
       : raw.includes('</head>')
@@ -566,6 +575,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
+      'content-security-policy': appCsp({ scriptNonce: nonce }),
       'content-length': Buffer.byteLength(html),
     })
     res.end(headOnly ? undefined : html)
@@ -593,8 +603,8 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
 
     if (pathname === '/favicon.png' || pathname === '/favicon.ico') {
       const iconFile = join(opts.logoDir, pathname === '/favicon.ico' ? 'dome.ico' : 'dome-32.png')
-      if (existsSync(iconFile)) return serveStaticFile(req, res, iconFile, false)
-      res.writeHead(404)
+      if (existsSync(iconFile)) return serveStaticFile(req, res, iconFile, false, appCsp())
+      res.writeHead(404, { 'content-security-policy': appCsp() })
       res.end()
       return
     }
@@ -602,21 +612,21 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     if (pathname.startsWith('/project/')) {
       const file = projectDir && fileUnder(projectDir, pathname.slice('/project'.length))
       if (!file) {
-        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': sceneCsp() })
         res.end('Not found')
         return
       }
-      serveStaticFile(req, res, file, true)
+      serveStaticFile(req, res, file, true, sceneCsp())
       return
     }
 
     const file = fileUnder(opts.rendererDir, pathname)
     if (!file) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': appCsp() })
       res.end('Not found')
       return
     }
-    serveStaticFile(req, res, file, false)
+    serveStaticFile(req, res, file, false, appCsp())
   })
 
   const listenOn = (candidate: number): Promise<number> =>
