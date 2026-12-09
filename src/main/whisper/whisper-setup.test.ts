@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_WHISPER_MODEL,
   WINDOWS_WHISPER_BINARIES,
+  defaultExtractZip,
   downloadVerifiedFile,
   downloadWhisperModel,
   getWhisperPaths,
@@ -14,6 +15,7 @@ import {
   installWindowsWhisperBinary,
   resolveWhisperPaths,
   sha256File,
+  validateZipEntries,
   type DownloadProgress,
 } from './whisper-setup'
 
@@ -25,6 +27,45 @@ const makeTempDir = (prefix = 'dome-whisper-setup-test-') => {
 }
 
 const sha256Hex = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')
+
+function buildMockZip(entries: Array<{ name: string; mode?: number }>): Buffer {
+  const localParts: Buffer[] = []
+  const cdParts: Buffer[] = []
+  let offset = 0
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, 'utf8')
+    const lfh = Buffer.alloc(30)
+    lfh.writeUInt32LE(0x04034b50, 0)
+    lfh.writeUInt16LE(20, 4)
+    lfh.writeUInt16LE(0x0800, 6)
+    lfh.writeUInt16LE(nameBuf.length, 26)
+    localParts.push(lfh, nameBuf)
+
+    const cdh = Buffer.alloc(46)
+    cdh.writeUInt32LE(0x02014b50, 0)
+    cdh.writeUInt16LE((3 << 8) | 20, 4) // UNIX creator
+    cdh.writeUInt16LE(20, 6)
+    cdh.writeUInt16LE(0x0800, 8)
+    cdh.writeUInt16LE(nameBuf.length, 28)
+    const mode = entry.mode ?? 0o100755
+    cdh.writeUInt32LE((mode << 16) >>> 0, 38)
+    cdh.writeUInt32LE(offset, 42)
+    cdParts.push(cdh, nameBuf)
+
+    offset += 30 + nameBuf.length
+  }
+
+  const cdBuf = Buffer.concat(cdParts)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(entries.length, 8)
+  eocd.writeUInt16LE(entries.length, 10)
+  eocd.writeUInt32LE(cdBuf.length, 12)
+  eocd.writeUInt32LE(offset, 16)
+
+  return Buffer.concat([...localParts, cdBuf, eocd])
+}
 
 async function startServer(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<{
   baseUrl: string
@@ -186,6 +227,26 @@ describe('pinned artifacts and managed path resolution', () => {
     })
     expect(broken.ready).toBe(false)
     expect(broken.binary).toBeNull()
+
+    // Simulated Windows PATH uses ';' delimiter even when running on POSIX hosts
+    const winEmpty = resolveWhisperPaths({
+      dataDir,
+      platform: 'win32',
+      env: { PATH: 'C:\\missing;C:\\tools\\whisper' },
+    })
+    expect(winEmpty.binary).toBeNull()
+    expect(winEmpty.binarySource).toBeNull()
+
+    const winToolsDir = makeTempDir('dome-win-path-')
+    const winExe = join(winToolsDir, 'whisper-cli.exe')
+    writeFileSync(winExe, 'mz-exe')
+    const winFound = resolveWhisperPaths({
+      dataDir: makeTempDir('dome-win-nodir-'),
+      platform: 'win32',
+      env: { PATH: `C:\\missing;${winToolsDir}` },
+    })
+    expect(winFound.binary).toBe(winExe)
+    expect(winFound.binarySource).toBe('path')
   })
 })
 
@@ -391,6 +452,171 @@ describe('sha256File and verified streaming download', () => {
       expect(existsSync(join(cleanDir, 'whisper', 'bin', 'whisper-cli.exe'))).toBe(false)
     } finally {
       await srv.close()
+    }
+  })
+
+  it('validates initial and redirect URL protocols, refuses https -> http downgrades, redirect loops, missing Location, and byte mismatches', async () => {
+    const destDir = makeTempDir('dome-url-policy-')
+    const destPath = join(destDir, 'model.bin')
+    const dummySha = 'a'.repeat(64)
+
+    // Disallowed initial protocols & non-loopback http: fail before calling fetchImpl
+    let fetchCalls = 0
+    const spyFetch: typeof fetch = async () => {
+      fetchCalls++
+      return new Response('ok')
+    }
+    for (const badUrl of [
+      'data:text/plain,evil',
+      'file:///etc/passwd',
+      'ftp://example.com/model.bin',
+      'http://example.com/model.bin',
+      'http://192.168.1.10/model.bin',
+    ]) {
+      await expect(
+        downloadVerifiedFile({ url: badUrl, destPath, expectedSha256: dummySha, fetchImpl: spyFetch }),
+      ).rejects.toThrow(/URL|protocol|insecure/i)
+    }
+    expect(fetchCalls).toBe(0)
+    expect(readdirSync(destDir)).toEqual([])
+
+    // https -> http://127.0.0.1 / localhost downgrade refused
+    for (const downgradeTarget of ['http://127.0.0.1/model.bin', 'http://localhost/model.bin', 'http://[::1]/model.bin']) {
+      await expect(
+        downloadVerifiedFile({
+          url: 'https://huggingface.co/start',
+          destPath,
+          expectedSha256: dummySha,
+          fetchImpl: async () => new Response(null, { status: 302, headers: { location: downgradeTarget } }),
+        }),
+      ).rejects.toThrow(/insecure protocol downgrade/i)
+    }
+
+    // Redirect to disallowed scheme (file: / non-loopback http:) refused
+    for (const badRedirect of ['file:///etc/passwd', 'http://evil.example/model.bin', 'data:text/plain,bad']) {
+      await expect(
+        downloadVerifiedFile({
+          url: 'https://huggingface.co/start',
+          destPath,
+          expectedSha256: dummySha,
+          fetchImpl: async () => new Response(null, { status: 302, headers: { location: badRedirect } }),
+        }),
+      ).rejects.toThrow(/URL|protocol|insecure|downgrade/i)
+    }
+
+    // Redirect missing Location header fails closed
+    await expect(
+      downloadVerifiedFile({
+        url: 'https://huggingface.co/start',
+        destPath,
+        expectedSha256: dummySha,
+        fetchImpl: async () => new Response(null, { status: 302 }),
+      }),
+    ).rejects.toThrow(/missing Location/i)
+
+    // > 10 redirect hops fails closed
+    let hopCount = 0
+    await expect(
+      downloadVerifiedFile({
+        url: 'https://huggingface.co/loop-0',
+        destPath,
+        expectedSha256: dummySha,
+        fetchImpl: async () =>
+          new Response(null, { status: 302, headers: { location: `https://huggingface.co/loop-${++hopCount}` } }),
+      }),
+    ).rejects.toThrow(/exceeded 10 redirects/i)
+
+    // expectedBytes mismatch fails closed with .part deleted
+    const smallPayload = Buffer.from('abc')
+    await expect(
+      downloadVerifiedFile({
+        url: 'https://huggingface.co/ok',
+        destPath,
+        expectedSha256: sha256Hex(smallPayload),
+        expectedBytes: 999,
+        fetchImpl: async () => new Response(new Uint8Array(smallPayload), { status: 200 }),
+      }),
+    ).rejects.toThrow(/Byte length mismatch.*expected 999.*got 3/i)
+    expect(readdirSync(destDir)).toEqual([])
+  })
+
+  it('rejects zip-slip traversal, absolute/drive paths, null bytes, and symlinks before extraction and guards stageDir post-extraction', async () => {
+    const work = makeTempDir('dome-zip-guard-')
+    const destDir = join(work, 'extract')
+    mkdirSync(destDir, { recursive: true })
+
+    // Place spy unzip / powershell.exe first on PATH to prove defaultExtractZip rejects BEFORE spawning external tools
+    const spyBin = makeTempDir('dome-zip-spy-')
+    const markerFile = join(work, 'extractor-spawned.txt')
+    const savedPath = process.env.PATH
+    if (process.platform === 'win32') {
+      writeFileSync(join(spyBin, 'powershell.cmd'), `@echo off\r\necho ran > "${markerFile}"\r\nexit /b 1\r\n`, 'utf8')
+    } else {
+      const spyUnzip = join(spyBin, 'unzip')
+      writeFileSync(spyUnzip, `#!/bin/sh\necho ran > ${JSON.stringify(markerFile)}\nexit 1\n`, { mode: 0o755 })
+      chmodSync(spyUnzip, 0o755)
+    }
+
+    const maliciousZips = [
+      { label: 'parent traversal', buf: buildMockZip([{ name: '../evil.exe' }]) },
+      { label: 'nested traversal', buf: buildMockZip([{ name: 'Release/../../evil.exe' }]) },
+      { label: 'absolute path', buf: buildMockZip([{ name: '/abs.exe' }]) },
+      { label: 'windows drive path', buf: buildMockZip([{ name: 'C:\\evil.exe' }]) },
+      { label: 'null byte', buf: buildMockZip([{ name: 'good\0evil.exe' }]) },
+      { label: 'unix symlink', buf: buildMockZip([{ name: 'Release/whisper-cli.exe', mode: 0o120777 }]) },
+      { label: 'corrupt header', buf: Buffer.from('not-a-zip-archive-at-all') },
+    ]
+
+    process.env.PATH = `${spyBin}${process.platform === 'win32' ? ';' : ':'}${savedPath ?? ''}`
+    try {
+      for (let i = 0; i < maliciousZips.length; i++) {
+        const zipPath = join(work, `malicious-${i}.zip`)
+        writeFileSync(zipPath, maliciousZips[i].buf)
+        await expect(validateZipEntries(zipPath, destDir), maliciousZips[i].label).rejects.toThrow(/ZIP|Unsafe|symlink/i)
+        await expect(defaultExtractZip(zipPath, destDir), maliciousZips[i].label).rejects.toThrow(/ZIP|Unsafe|symlink/i)
+      }
+      expect(existsSync(markerFile)).toBe(false)
+    } finally {
+      process.env.PATH = savedPath
+    }
+
+    // Post-extraction lstat/staysUnder guard rejects symlink created inside stageDir by an extractor
+    const fakeZip = buildMockZip([{ name: 'Release/whisper-cli.exe' }])
+    const fakeSha = sha256Hex(fakeZip)
+    const outsideTarget = join(work, 'outside-secret.exe')
+    writeFileSync(outsideTarget, 'outside-binary')
+
+    const dataDir = makeTempDir('dome-win-symlink-')
+    const probeLink = join(work, 'probe-link')
+    let canSymlink = false
+    try {
+      symlinkSync(outsideTarget, probeLink)
+      canSymlink = true
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err
+    }
+
+    if (canSymlink) {
+      await expect(
+        installWindowsWhisperBinary({
+          dataDir,
+          arch: 'x64',
+          url: 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip',
+          expectedSha256: fakeSha,
+          expectedBytes: fakeZip.length,
+          fetchImpl: async () =>
+            new Response(new Uint8Array(fakeZip), {
+              status: 200,
+              headers: { 'content-length': String(fakeZip.length) },
+            }),
+          extractZip: async (_zipPath, stageDir) => {
+            const releaseDir = join(stageDir, 'Release')
+            mkdirSync(releaseDir, { recursive: true })
+            symlinkSync(outsideTarget, join(releaseDir, 'whisper-cli.exe'))
+          },
+        }),
+      ).rejects.toThrow(/Unsafe|symlink/i)
+      expect(existsSync(join(dataDir, 'whisper', 'bin', 'whisper-cli.exe'))).toBe(false)
     }
   })
 })

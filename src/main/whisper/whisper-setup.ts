@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, constants, createReadStream, createWriteStream, statSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, delimiter, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { staysUnder } from '../file-under'
 import { findOnPath, withInstallDirs } from '../setup-checks'
 
 export const DEFAULT_WHISPER_MODEL = {
@@ -172,7 +173,8 @@ function findBinaryOnPath(name: string, env: NodeJS.ProcessEnv, home: string, pl
     return findOnPath(name, env)
   }
   const rawPath = env.PATH ?? env.Path ?? ''
-  for (const rawDir of rawPath.split(delimiter)) {
+  const pathSep = platform === 'win32' ? ';' : ':'
+  for (const rawDir of rawPath.split(pathSep)) {
     const dir = rawDir.replace(/^"(.*)"$/, '$1')
     if (!dir) continue
     for (const candidate of [name.endsWith('.exe') ? name : `${name}.exe`, name]) {
@@ -294,27 +296,57 @@ function makeAbortError(signal?: AbortSignal): Error {
   return err
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+function validateDownloadUrl(rawUrl: string, prevProtocol?: string): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new Error(`Invalid download URL: ${rawUrl}`)
+  }
+  if (parsed.protocol === 'https:') {
+    return parsed
+  }
+  if (parsed.protocol === 'http:') {
+    if (prevProtocol === 'https:') {
+      throw new Error(`Download redirect refused insecure protocol downgrade: ${rawUrl}`)
+    }
+    if (!LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+      throw new Error(`Refused insecure download URL (HTTPS required): ${rawUrl}`)
+    }
+    return parsed
+  }
+  throw new Error(`Unsupported download URL protocol "${parsed.protocol}": ${rawUrl}`)
+}
+
 async function fetchWithRedirects(url: string, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<Response> {
-  let current = url
+  let currentUrl = validateDownloadUrl(url)
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (signal?.aborted) throw makeAbortError(signal)
-    const response = await fetchImpl(current, { redirect: 'manual', signal })
+    const response = await fetchImpl(currentUrl.toString(), { redirect: 'manual', signal })
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location')
       if (!location) {
-        throw new Error(`Download redirect (HTTP ${response.status}) missing Location header for ${current}`)
+        throw new Error(`Download redirect (HTTP ${response.status}) missing Location header for ${currentUrl.toString()}`)
       }
       await response.body?.cancel().catch(() => {})
-      current = new URL(location, current).toString()
+      let nextRaw: string
+      try {
+        nextRaw = new URL(location, currentUrl).toString()
+      } catch {
+        throw new Error(`Invalid redirect Location URL "${location}" from ${currentUrl.toString()}`)
+      }
+      currentUrl = validateDownloadUrl(nextRaw, currentUrl.protocol)
       continue
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
       const detail = response.statusText ? ` ${response.statusText}` : ''
-      throw new Error(`Download failed (HTTP ${response.status}${detail}) for ${current}`)
+      throw new Error(`Download failed (HTTP ${response.status}${detail}) for ${currentUrl.toString()}`)
     }
     if (!response.body) {
-      throw new Error(`Download failed: empty response body for ${current}`)
+      throw new Error(`Download failed: empty response body for ${currentUrl.toString()}`)
     }
     return response
   }
@@ -342,6 +374,7 @@ export async function downloadVerifiedFile(
   opts: DownloadVerifiedFileOptions,
 ): Promise<{ path: string; sha256: string; bytes: number }> {
   if (opts.signal?.aborted) throw makeAbortError(opts.signal)
+  validateDownloadUrl(opts.url)
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch
   const expectedSha = opts.expectedSha256.trim().toLowerCase()
   const destDir = dirname(opts.destPath)
@@ -471,7 +504,100 @@ export async function downloadWhisperModel(
   })
 }
 
-async function defaultExtractZip(zipPath: string, destDir: string): Promise<void> {
+const ZIP_EOCD_SIG = 0x06054b50
+const ZIP_CD_SIG = 0x02014b50
+const ZIP_MIN_EOCD = 22
+const ZIP_MAX_COMMENT = 0xffff
+const ZIP_CD_HEADER_SIZE = 46
+
+/** Validates ZIP End-of-Central-Directory & Central Directory entries before any external extractor runs. */
+export async function validateZipEntries(zipPath: string, destDir: string): Promise<void> {
+  const buf = await readFile(zipPath)
+  if (buf.length < ZIP_MIN_EOCD) {
+    throw new Error('Invalid ZIP archive: file too small')
+  }
+
+  const minOffset = Math.max(0, buf.length - ZIP_MIN_EOCD - ZIP_MAX_COMMENT)
+  let eocdOffset = -1
+  for (let i = buf.length - ZIP_MIN_EOCD; i >= minOffset; i--) {
+    if (buf.readUInt32LE(i) === ZIP_EOCD_SIG) {
+      const commentLen = buf.readUInt16LE(i + 20)
+      if (i + ZIP_MIN_EOCD + commentLen === buf.length) {
+        eocdOffset = i
+        break
+      }
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('Invalid ZIP archive: missing end of central directory')
+  }
+
+  const diskNum = buf.readUInt16LE(eocdOffset + 4)
+  const cdStartDisk = buf.readUInt16LE(eocdOffset + 6)
+  const entriesOnDisk = buf.readUInt16LE(eocdOffset + 8)
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10)
+  const cdSize = buf.readUInt32LE(eocdOffset + 12)
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16)
+
+  if (diskNum !== 0 || cdStartDisk !== 0 || entriesOnDisk !== totalEntries) {
+    throw new Error('Invalid ZIP archive: multi-disk archives are not supported')
+  }
+  const cdEnd = cdOffset + cdSize
+  if (cdOffset > eocdOffset || cdEnd > eocdOffset) {
+    throw new Error('Invalid ZIP archive: central directory out of bounds')
+  }
+
+  const destRoot = resolve(destDir)
+  let offset = cdOffset
+  for (let idx = 0; idx < totalEntries; idx++) {
+    if (offset + ZIP_CD_HEADER_SIZE > cdEnd) {
+      throw new Error('Invalid ZIP archive: truncated central directory header')
+    }
+    if (buf.readUInt32LE(offset) !== ZIP_CD_SIG) {
+      throw new Error('Invalid ZIP archive: invalid central directory entry signature')
+    }
+
+    const nameLen = buf.readUInt16LE(offset + 28)
+    const extraLen = buf.readUInt16LE(offset + 30)
+    const commentLen = buf.readUInt16LE(offset + 32)
+    const externalAttrs = buf.readUInt32LE(offset + 38)
+    const entryEnd = offset + ZIP_CD_HEADER_SIZE + nameLen + extraLen + commentLen
+    if (entryEnd > cdEnd) {
+      throw new Error('Invalid ZIP archive: truncated central directory entry')
+    }
+
+    const rawName = buf.subarray(offset + ZIP_CD_HEADER_SIZE, offset + ZIP_CD_HEADER_SIZE + nameLen).toString('utf8')
+    if (rawName.includes('\0')) {
+      throw new Error('Unsafe ZIP entry contains null byte')
+    }
+    if (((externalAttrs >>> 16) & 0o170000) === 0o120000) {
+      throw new Error(`Unsafe ZIP entry symlink refused: ${rawName}`)
+    }
+    if (rawName.startsWith('/') || rawName.startsWith('\\') || /^[A-Za-z]:/.test(rawName)) {
+      throw new Error(`Unsafe ZIP entry absolute or drive path refused: ${rawName}`)
+    }
+    if (rawName.split(/[\\/]/).includes('..')) {
+      throw new Error(`Unsafe ZIP entry traversal refused: ${rawName}`)
+    }
+
+    const normalizedRel = rawName.replaceAll('\\', '/').replace(/\/+$/, '')
+    if (normalizedRel && normalizedRel !== '.') {
+      const resolvedTarget = resolve(destRoot, normalizedRel)
+      if (!resolvedTarget.startsWith(destRoot + sep)) {
+        throw new Error(`Unsafe ZIP entry escapes destination directory: ${rawName}`)
+      }
+    }
+
+    offset = entryEnd
+  }
+
+  if (offset !== cdEnd) {
+    throw new Error('Invalid ZIP archive: central directory size mismatch')
+  }
+}
+
+export async function defaultExtractZip(zipPath: string, destDir: string): Promise<void> {
+  await validateZipEntries(zipPath, destDir)
   if (process.platform === 'win32') {
     const psZip = zipPath.replaceAll("'", "''")
     const psDest = destDir.replaceAll("'", "''")
@@ -494,6 +620,20 @@ async function defaultExtractZip(zipPath: string, destDir: string): Promise<void
       reject(new Error(stderr?.trim() || err.message))
     })
   })
+}
+
+async function assertSafeExtractedTree(rootDir: string, currentDir = rootDir): Promise<void> {
+  const entries = await readdir(currentDir)
+  for (const name of entries) {
+    const full = join(currentDir, name)
+    const st = await lstat(full)
+    if (st.isSymbolicLink() || !staysUnder(rootDir, full)) {
+      throw new Error(`Unsafe extracted archive entry: ${name}`)
+    }
+    if (st.isDirectory()) {
+      await assertSafeExtractedTree(rootDir, full)
+    }
+  }
 }
 
 async function findFileRecursive(dir: string, filename: string): Promise<string | null> {
@@ -541,17 +681,30 @@ export async function installWindowsWhisperBinary(
     const stageDir = join(tmpDir, 'extracted')
     await mkdir(stageDir, { recursive: true })
     await (opts?.extractZip ?? defaultExtractZip)(zipPath, stageDir)
+    await assertSafeExtractedTree(stageDir)
 
     const exePath = await findFileRecursive(stageDir, artifact.binaryName)
     if (!exePath) {
       throw new Error(`Whisper binary archive missing ${artifact.binaryName}`)
     }
+    if (!staysUnder(stageDir, exePath)) {
+      throw new Error(`Unsafe extracted binary path outside stage directory: ${basename(exePath)}`)
+    }
 
     const sourceDir = dirname(exePath)
     await mkdir(binDir, { recursive: true })
-    for (const entry of await readdir(sourceDir, { withFileTypes: true })) {
-      if (!entry.isFile()) continue
-      await copyFile(join(sourceDir, entry.name), join(binDir, entry.name))
+    for (const entryName of await readdir(sourceDir)) {
+      const srcFile = join(sourceDir, entryName)
+      const srcStat = await lstat(srcFile)
+      if (srcStat.isSymbolicLink() || !staysUnder(stageDir, srcFile)) {
+        throw new Error(`Unsafe extracted archive entry: ${entryName}`)
+      }
+      if (!srcStat.isFile()) continue
+      const destFile = join(binDir, entryName)
+      if (!staysUnder(whisperDir, destFile)) {
+        throw new Error(`Unsafe destination path outside whisper directory: ${entryName}`)
+      }
+      await copyFile(srcFile, destFile)
     }
 
     return {
