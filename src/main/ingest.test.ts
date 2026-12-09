@@ -1,15 +1,58 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ingestProject } from './ingest'
+import { whisperCacheKey } from './whisper/whisper'
+import { getWhisperPaths } from './whisper/whisper-setup'
 
 // Slice 1 (runtime enforcement, producer side): ingestProject is the step that runs first at open —
 // it reads/parses project.json and delegates to the landed doctor (#63). Real media via ffmpeg so the
 // proof runs on real containers, the same pattern doctor.test.ts uses.
 const make = (args: string[], out: string) =>
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], { stdio: 'pipe' })
+
+const savedBin = process.env.DOME_WHISPER_BIN
+const savedModel = process.env.DOME_WHISPER_MODEL
+const savedDataDir = process.env.DOME_DATA_DIR
+const tempDirs: string[] = []
+
+function makeTempDir(prefix = 'dome-ingest-') {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+function writeWhisperShim(dir: string, name: string, scriptBody: string): string {
+  if (process.platform === 'win32') {
+    const jsPath = join(dir, `${name}.mjs`)
+    const cmdPath = join(dir, `${name}.cmd`)
+    writeFileSync(jsPath, scriptBody, 'utf8')
+    writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${jsPath}" %*\r\n`, 'utf8')
+    return cmdPath
+  }
+  const binPath = join(dir, name)
+  writeFileSync(binPath, `#!/usr/bin/env node\n${scriptBody}`, { encoding: 'utf8', mode: 0o755 })
+  chmodSync(binPath, 0o755)
+  return binPath
+}
+
+beforeEach(() => {
+  delete process.env.DOME_WHISPER_BIN
+  delete process.env.DOME_WHISPER_MODEL
+  process.env.DOME_DATA_DIR = makeTempDir('dome-ingest-data-')
+})
+
+afterEach(() => {
+  if (savedBin === undefined) delete process.env.DOME_WHISPER_BIN
+  else process.env.DOME_WHISPER_BIN = savedBin
+  if (savedModel === undefined) delete process.env.DOME_WHISPER_MODEL
+  else process.env.DOME_WHISPER_MODEL = savedModel
+  if (savedDataDir === undefined) delete process.env.DOME_DATA_DIR
+  else process.env.DOME_DATA_DIR = savedDataDir
+  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true })
+})
 
 describe('ingestProject — the producer step that runs first when a Project opens', () => {
   let root: string
@@ -51,6 +94,131 @@ describe('ingestProject — the producer step that runs first when a Project ope
       await expect(ingestProject(dir)).rejects.toThrow(/corrupt\.mp4/)
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('auto-discovers script.txt / script.md / <vo>.txt inside Project, ignores symlink escapes, upgrades v1 cache to v2, and uses zero-env managed setup', async () => {
+    const parentDir = makeTempDir('dome-ingest-whisper-')
+    const dir = join(parentDir, 'project')
+    mkdirSync(dir, { recursive: true })
+    const voPath = join(dir, 'launch-vo.mp3')
+    make(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2.8', '-c:a', 'libmp3lame'], voPath)
+    writeFileSync(join(dir, 'scene-1.html'), '<!doctype html><canvas id="c"></canvas>')
+    writeFileSync(
+      join(dir, 'project.json'),
+      JSON.stringify({
+        name: 'DOME Launch',
+        size: { w: 1080, h: 1920 },
+        fps: 30,
+        scenes: ['scene-1.html'],
+        audio: [{ file: 'launch-vo.mp3', start: 0, volume: 1 }],
+      }),
+    )
+
+    // Seed old v1 cache
+    const voKey = whisperCacheKey(readFileSync(voPath))
+    const cacheDir = join(dir, '.dome-cache', 'whisper')
+    const cacheFile = join(cacheDir, `${voKey}.json`)
+    mkdirSync(cacheDir, { recursive: true })
+    writeFileSync(
+      cacheFile,
+      JSON.stringify({ file: 'launch-vo.mp3', segments: [{ start: 0, end: 2.7, text: 'Legacy v1' }] }),
+      'utf8',
+    )
+
+    // Symlink escape script.txt outside project must be ignored cleanly
+    const outsideSecret = join(parentDir, 'secret.txt')
+    writeFileSync(outsideSecret, 'TOPSECRET_OUTSIDE_TOKEN', 'utf8')
+    let symlinkCreated = false
+    try {
+      symlinkSync(outsideSecret, join(dir, 'script.txt'))
+      symlinkCreated = true
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err
+    }
+
+    // Per-VO script launch-vo.txt serves as fallback when script.txt is missing/rejected
+    writeFileSync(join(dir, 'launch-vo.txt'), 'Welcome to DOME, where code draws every frame.', 'utf8')
+
+    const binDir = makeTempDir('dome-ingest-bin-')
+    const callLog = join(binDir, 'calls.json')
+    const shim = writeWhisperShim(
+      binDir,
+      'whisper-cli',
+      `
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const logFile = ${JSON.stringify(callLog)};
+const prev = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
+prev.push(args);
+fs.writeFileSync(logFile, JSON.stringify(prev), 'utf8');
+const outPrefix = args[args.indexOf('-of') + 1];
+fs.writeFileSync(outPrefix + '.json', JSON.stringify({
+  transcription: [{
+    offsets: { from: 0, to: 2680 },
+    text: ' Welcome to DOM, where code draws every frame.',
+    tokens: [
+      { text: '[_BEG_]', offsets: { from: 0, to: 0 } },
+      { text: ' Welcome', offsets: { from: 10, to: 490 } },
+      { text: ' to', offsets: { from: 490, to: 630 } },
+      { text: ' DOM', offsets: { from: 630, to: 840 } },
+      { text: ',', offsets: { from: 840, to: 890 } },
+      { text: ' where', offsets: { from: 1140, to: 1320 } },
+      { text: ' code', offsets: { from: 1410, to: 1610 } },
+      { text: ' draws', offsets: { from: 1610, to: 1910 } },
+      { text: ' every', offsets: { from: 1960, to: 2230 } },
+      { text: ' frame', offsets: { from: 2340, to: 2650 } },
+      { text: '.', offsets: { from: 2680, to: 2680 } },
+      { text: '[_TT_134]', offsets: { from: 2680, to: 2680 } }
+    ]
+  }]
+}), 'utf8');
+`,
+    )
+
+    await ingestProject(dir, { whisper: { binary: shim, model: '/models/ggml-base.en.bin' } })
+    const savedV2 = JSON.parse(readFileSync(cacheFile, 'utf8'))
+    expect(savedV2.version).toBe(2)
+    expect(savedV2.words[2]).toEqual({ word: 'DOME,', start: 0.63, end: 0.89 })
+    expect(typeof savedV2.promptHash).toBe('string')
+    expect(typeof savedV2.scriptHash).toBe('string')
+
+    const calls = JSON.parse(readFileSync(callLog, 'utf8')) as string[][]
+    expect(calls).toHaveLength(1)
+    const promptArg = calls[0][calls[0].indexOf('--prompt') + 1]
+    expect(promptArg).toContain('DOME Launch')
+    if (symlinkCreated) {
+      expect(promptArg).not.toContain('TOPSECRET_OUTSIDE_TOKEN')
+    }
+
+    // Warm re-run hits cache with 0 spawns
+    await ingestProject(dir, { whisper: { binary: shim, model: '/models/ggml-base.en.bin' } })
+    expect(JSON.parse(readFileSync(callLog, 'utf8'))).toHaveLength(1)
+
+    // Test script.md discovery + zero-env managed dataDir
+    if (process.platform !== 'win32') {
+      rmSync(join(dir, 'launch-vo.txt'))
+      if (symlinkCreated) rmSync(join(dir, 'script.txt'))
+      writeFileSync(join(dir, 'script.md'), 'Welcome to DOME, every frame matters.', 'utf8')
+      const paths = getWhisperPaths({ dataDir: process.env.DOME_DATA_DIR! })
+      mkdirSync(paths.binDir, { recursive: true })
+      mkdirSync(paths.modelsDir, { recursive: true })
+      writeFileSync(paths.managedModelPath, 'model-bytes')
+      writeFileSync(paths.managedBinaryPath, readFileSync(shim), { mode: 0o755 })
+      chmodSync(paths.managedBinaryPath, 0o755)
+
+      await ingestProject(dir)
+      expect(JSON.parse(readFileSync(callLog, 'utf8'))).toHaveLength(2)
+      const savedFromMd = JSON.parse(readFileSync(cacheFile, 'utf8'))
+      expect(savedFromMd.version).toBe(2)
+      expect(savedFromMd.words.map((w: { word: string }) => w.word)).toEqual([
+        'Welcome',
+        'to',
+        'DOME,',
+        'every',
+        'frame',
+        'matters.',
+      ])
     }
   }, 60_000)
 })
