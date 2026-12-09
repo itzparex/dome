@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseProject } from '../renderer/viewer/project'
 import { inspectProject, type AssetsManifest } from './doctor/doctor'
+import { prepareProjectMedia } from './proxies/proxies'
 
 /**
  * Slice 1 (runtime enforcement, producer side): the ingest step that runs first when a Project opens.
@@ -13,5 +14,7 @@ import { inspectProject, type AssetsManifest } from './doctor/doctor'
 export async function ingestProject(dir: string): Promise<AssetsManifest> {
   const raw = await readFile(join(dir, 'project.json'), 'utf8')
   const project = parseProject(JSON.parse(raw))
-  return inspectProject(project, dir)
+  const manifest = await inspectProject(project, dir)
+  await prepareProjectMedia(dir, manifest)
+  return manifest
 }
