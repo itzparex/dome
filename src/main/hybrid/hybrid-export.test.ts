@@ -240,10 +240,14 @@ describe.skipIf(skipFfmpeg)('hybrid-export real FFmpeg end-to-end pipeline', () 
       expect(exporter.exporting()).toBe(false)
       expect(throttlingCalls).toEqual([false, true])
 
-      // Target exists and was marked landed once
+      // Target exists; markLanded is recorded for export mode (watchProject ignores .dome-cache for proxy)
       expect(existsSync(finished.target)).toBe(true)
-      expect(ownLanded(finished.target)).toBe(true)
-      expect(ownLanded(finished.target)).toBe(false)
+      if (mode === 'export') {
+        expect(ownLanded(finished.target)).toBe(true)
+        expect(ownLanded(finished.target)).toBe(false)
+      } else {
+        expect(ownLanded(finished.target)).toBe(false)
+      }
 
       // No scratch residue left beside target
       expect(listScratchEntries(dirname(finished.target))).toEqual([])
@@ -881,6 +885,176 @@ describe('hybrid-export preflight, security, backpressure, mutual exclusion, and
       expect(exporter.exporting()).toBe(false)
       await expect(exporter.writeFrame(new Uint8Array(DESIGN.w * DESIGN.h * 4))).rejects.toThrow(/No hybrid Export/i)
       await expect(exporter.finish()).rejects.toThrow(/No hybrid Export/i)
+    }, 30_000)
+
+    it('locks starting synchronously during await discarding so concurrent begin() rejects immediately', async () => {
+      let releaseKill!: () => void
+      const child1 = createFakeChild({ ignoreSigterm: true })
+      child1.kill = (signal) => {
+        child1.killedSignals.push(signal)
+        if (signal === 'SIGKILL') queueMicrotask(() => child1.emit('close', null, 'SIGKILL'))
+        return true
+      }
+      const child2 = createFakeChild()
+      const children = [child1, child2]
+      let spawnIndex = 0
+
+      const exporter = createHybridExporter({
+        projectDir: () => validDir,
+        chooseOut: async () => join(validDir, `lock-${spawnIndex}.mp4`),
+        killTimeoutMs: 5000,
+        spawn: (() => {
+          const current = children[spawnIndex++]!
+          queueMicrotask(() => current.emit('spawn'))
+          return current
+        }) as unknown as typeof spawn,
+      })
+
+      const req: HybridExportBeginRequest = {
+        mode: 'export',
+        footage: 'clip.mp4',
+        width: DESIGN.w,
+        height: DESIGN.h,
+        fps: 30,
+        pixFmt: 'BGRA',
+      }
+      await exporter.begin(req)
+
+      // Hold abort() open on discarding until releaseKill fires
+      const killGate = new Promise<void>((res) => {
+        releaseKill = res
+      })
+      void killGate.then(() => child1.emit('close', null, 'SIGTERM'))
+      const abortP = exporter.abort()
+
+      const begin1 = exporter.begin(req)
+      expect(exporter.exporting()).toBe(true)
+      const begin2 = exporter.begin(req)
+      await expect(begin2).rejects.toThrow(/already in progress/i)
+      expect(exporter.exporting()).toBe(true)
+
+      releaseKill()
+      await abortP
+      const began1 = await begin1
+      expect(began1).not.toBeNull()
+      expect(spawnIndex).toBe(2)
+      await exporter.abort()
+    }, 30_000)
+
+    it('aborts begin() blocked on await discarding if abort() is called meanwhile', async () => {
+      let releaseKill!: () => void
+      const child1 = createFakeChild({ ignoreSigterm: true })
+      child1.kill = (signal) => {
+        child1.killedSignals.push(signal)
+        return true
+      }
+      const spawnSpy = vi.fn(() => {
+        queueMicrotask(() => child1.emit('spawn'))
+        return child1
+      })
+      const exporter = createHybridExporter({
+        projectDir: () => validDir,
+        chooseOut: async () => join(validDir, 'abort-discarding.mp4'),
+        killTimeoutMs: 5000,
+        spawn: spawnSpy as unknown as typeof spawn,
+      })
+
+      const req: HybridExportBeginRequest = {
+        mode: 'export',
+        footage: 'clip.mp4',
+        width: DESIGN.w,
+        height: DESIGN.h,
+        fps: 30,
+        pixFmt: 'BGRA',
+      }
+      await exporter.begin(req)
+
+      const killGate = new Promise<void>((res) => {
+        releaseKill = res
+      })
+      void killGate.then(() => child1.emit('close', null, 'SIGTERM'))
+
+      const abort1 = exporter.abort()
+      const begin2 = exporter.begin(req)
+      const begin2Assertion = expect(begin2).rejects.toThrow(/aborted/i)
+
+      // Second abort while begin2 is waiting on await discarding must cancel begin2
+      const abort2 = exporter.abort()
+      releaseKill()
+
+      await Promise.all([abort1, abort2, begin2Assertion])
+      expect(spawnSpy).toHaveBeenCalledTimes(1)
+      expect(exporter.exporting()).toBe(false)
+    }, 30_000)
+
+    it('fails closed on mutual exclusion when isOtherExporting() flips true during await discarding or await chooseOut', async () => {
+      // Case A: flips true while paused at await discarding
+      let otherRunning = false
+      let releaseKill!: () => void
+      const child1 = createFakeChild({ ignoreSigterm: true })
+      child1.kill = (signal) => {
+        child1.killedSignals.push(signal)
+        return true
+      }
+      const spawnSpyA = vi.fn(() => {
+        queueMicrotask(() => child1.emit('spawn'))
+        return child1
+      })
+      const chooseSpyA = vi.fn(async () => join(validDir, 'other-a.mp4'))
+      const exporterA = createHybridExporter({
+        projectDir: () => validDir,
+        isOtherExporting: () => otherRunning,
+        chooseOut: chooseSpyA,
+        killTimeoutMs: 5000,
+        spawn: spawnSpyA as unknown as typeof spawn,
+      })
+
+      const req: HybridExportBeginRequest = {
+        mode: 'export',
+        footage: 'clip.mp4',
+        width: DESIGN.w,
+        height: DESIGN.h,
+        fps: 30,
+        pixFmt: 'BGRA',
+      }
+      await exporterA.begin(req)
+      const killGate = new Promise<void>((res) => {
+        releaseKill = res
+      })
+      void killGate.then(() => child1.emit('close', null, 'SIGTERM'))
+
+      const abortP = exporterA.abort()
+      const beginA = exporterA.begin(req)
+      const assertionA = expect(beginA).rejects.toThrow(/Another Export is already in progress/i)
+      otherRunning = true
+      releaseKill()
+      await Promise.all([abortP, assertionA])
+      expect(spawnSpyA).toHaveBeenCalledTimes(1)
+      expect(chooseSpyA).toHaveBeenCalledTimes(1)
+      expect(exporterA.exporting()).toBe(false)
+
+      // Case B: flips true while paused at await chooseOut
+      let otherRunningB = false
+      let releaseChooser!: (p: string | null) => void
+      const spawnSpyB = vi.fn()
+      const exporterB = createHybridExporter({
+        projectDir: () => validDir,
+        isOtherExporting: () => otherRunningB,
+        chooseOut: () =>
+          new Promise<string | null>((res) => {
+            releaseChooser = res
+          }),
+        spawn: spawnSpyB as unknown as typeof spawn,
+      })
+
+      const beginB = exporterB.begin(req)
+      await vi.waitFor(() => expect(typeof releaseChooser).toBe('function'))
+      const assertionB = expect(beginB).rejects.toThrow(/Another Export is already in progress/i)
+      otherRunningB = true
+      releaseChooser(join(validDir, 'other-b.mp4'))
+      await assertionB
+      expect(spawnSpyB).not.toHaveBeenCalled()
+      expect(exporterB.exporting()).toBe(false)
     }, 30_000)
   })
 

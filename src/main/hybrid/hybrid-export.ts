@@ -66,6 +66,7 @@ const MAX_STDERR_BYTES = 32 * 1024
 const DEFAULT_KILL_TIMEOUT_MS = 2000
 
 type HybridJob = {
+  mode: HybridExportMode
   target: string
   scratch: string
   scratchOut: string
@@ -374,8 +375,6 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
     }
     const root = resolve(rawDir)
 
-    await discarding
-
     starting = true
     const mine = ++generation
     const throttleState = { throttlingDisabled: false }
@@ -386,9 +385,15 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
       if (generation !== mine || deps.projectDir() !== rawDir) {
         throw new Error('Hybrid Export aborted')
       }
+      if (deps.isOtherExporting?.()) {
+        throw new Error('Another Export is already in progress')
+      }
     }
 
     try {
+      await discarding
+      stillActive()
+
       const req = assertPlainObject(rawReq)
       const mode = req.mode
       if (mode !== 'export' && mode !== 'proxy') {
@@ -484,22 +489,13 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         }
       })
 
-      // Attach persistent stdin error handler before awaiting spawn so early EPIPE never crashes main.
-      let earlyStdinErr: Error | null = null
-      const onEarlyStdinError = (err: Error) => {
-        earlyStdinErr ??= err
-      }
-      child.stdin.on('error', onEarlyStdinError)
-
-      await waitForSpawn(child)
-      stillActive()
-
       let resolveClose!: () => void
       const closePromise = new Promise<void>((res) => {
         resolveClose = res
       })
 
       const nextJob: HybridJob = {
+        mode,
         target,
         scratch,
         scratchOut,
@@ -513,7 +509,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         exitCode: null,
         exitSignal: null,
         processError: null,
-        stdinError: earlyStdinErr,
+        stdinError: null,
         closePromise,
         abortWaiters: new Set(),
         aborted: false,
@@ -523,7 +519,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         bytes: 0,
       }
 
-      child.stdin.off('error', onEarlyStdinError)
+      // Attach persistent stdin/child lifecycle listeners before awaiting spawn so no close/error window exists.
       child.stdin.on('error', (err: Error) => {
         nextJob.stdinError ??= err
       })
@@ -537,6 +533,9 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         nextJob.exitSignal = signal
         resolveClose()
       })
+
+      await waitForSpawn(child)
+      stillActive()
 
       job = nextJob
       scratch = null
@@ -640,9 +639,10 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
       }
 
       job = null // Past point of no return: late abort must not touch the landed file
-      markLanded(current.target)
+      // watchProject skips .dome-cache via isDomeCachePath, so only export runs enter owned-writes landed set.
+      if (current.mode === 'export') markLanded(current.target)
       await renameWithRetry(current.scratchOut, current.target).catch((err) => {
-        ownLanded(current.target)
+        if (current.mode === 'export') ownLanded(current.target)
         return Promise.reject(err)
       })
 
