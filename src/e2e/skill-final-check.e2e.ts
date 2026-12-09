@@ -44,11 +44,13 @@ test('the checker passes good Scenes and fails broken ones, with the error and e
   expect(existsSync(join(stills, 'scene-1-t1.5.png'))).toBe(true)
 
   // A Scene that draws a Video file: DOME's /dome-video.js is missing here, the stand-in draws it, no error.
+  // A Scene calling domeVideo without <script src="/dome-video.js"> must FAIL with "domeVideo is not defined".
   const broken = project({
     'throws.html': scene('window.TOTAL = 3; window.renderAt = () => {}; kc.missing()'),
     'no-total.html': scene('window.renderAt = () => {}'),
     'bad-render.html': scene("window.TOTAL = 3; window.renderAt = () => { throw new Error('boom') }"),
     "video.html": scene("const g = document.getElementById('c').getContext('2d'); const s = domeVideo('speaker.mp4'); window.TOTAL = 3; window.ready = s.ready; window.renderAt = async (t) => g.drawImage(await s.frameAt(t), 0, 0, 1080, 1920)", '<script src="/dome-video.js"></script>'),
+    'missing-helper.html': scene("const g = document.getElementById('c').getContext('2d'); const s = domeVideo('speaker.mp4'); window.TOTAL = 3; window.ready = s.ready; window.renderAt = async (t) => g.drawImage(await s.frameAt(t), 0, 0, 1080, 1920)"),
   })
   const json = JSON.parse(readFileSync(join(broken, 'project.json'), 'utf8'))
   json.scenes.push('../outside.html')
@@ -60,10 +62,43 @@ test('the checker passes good Scenes and fails broken ones, with the error and e
   expect(out).toMatch(/FAIL no-total\.html\r?\n {2}.*TOTAL/)
   expect(out).toMatch(/FAIL bad-render\.html\r?\n {2}.*boom/)
   expect(out).toContain('PASS video.html')
+  expect(out).toMatch(/FAIL missing-helper\.html\r?\n {2}.*domeVideo is not defined/)
   expect(out).toMatch(/FAIL \.\.\/outside\.html\r?\n {2}.*inside the Project folder/)
   expect(out).toMatch(/FAIL audio gone\.mp3\r?\n {2}.*is missing/)
-  expect(out).toContain('5 failed')
+  expect(out).toContain('6 failed')
   expect(code).toBe(1)
+})
+
+test('the checker passes a valid Tier 1 .json Scene without requiring a browser', () => {
+  test.setTimeout(120_000)
+  // Run a copy outside the repo (no Playwright resolvable) to prove .json-only Projects need no browser or Playwright.
+  const skillRoot = mkdtempSync(join(tmpdir(), 'dome-skill-tier1-'))
+  cpSync('skills/dome', join(skillRoot, 'dome'), { recursive: true })
+  const script = join(skillRoot, 'dome', 'check-scenes.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'dome-tier1-check-'))
+  writeFileSync(
+    join(dir, 'scene-1.json'),
+    JSON.stringify({
+      version: 1,
+      id: 'intro',
+      duration: 3,
+      size: { w: 1080, h: 1920 },
+      primitives: [
+        { id: 'bg', kind: 'rect', from: 0, to: 3, props: { x: 0, y: 0, w: 1080, h: 1920, fill: '#12100e' } },
+        { id: 'title', kind: 'text', from: 0, to: 3, props: { text: 'Hello', x: 540, y: 960, size: 72, color: '#ffffff' } },
+      ],
+    }),
+  )
+  writeFileSync(
+    join(dir, 'project.json'),
+    JSON.stringify({ size: { w: 1080, h: 1920 }, fps: 30, scenes: ['scene-1.json'] }),
+  )
+  const { code, out } = run(script, dir, skillRoot)
+  expect(out).not.toContain('Playwright is not installed')
+  expect(out).not.toContain('Stills (')
+  expect(out).toContain('PASS scene-1.json')
+  expect(out).toContain('All 1 Scenes pass')
+  expect(code).toBe(0)
 })
 
 // The 63.5 s Scene that started this: length is judged in Frames, so the message names Frames, not seconds.
@@ -94,11 +129,13 @@ test('without Playwright the checker says how to install it and runs the still c
     'throws.html': scene('window.TOTAL = 3; window.renderAt = () => {}; kc.missing()'),
     // The stand-in needs Playwright: a video Scene is never a pass here.
     'video.html': scene("domeVideo('speaker.mp4'); window.TOTAL = 3; window.renderAt = () => {}", '<script src="/dome-video.js"></script>'),
+    'missing-helper.html': scene("domeVideo('speaker.mp4'); window.TOTAL = 3; window.renderAt = () => {}"),
     'hangs.html': scene('window.TOTAL = 3; window.renderAt = () => {}; while (true) {}'),
   })
   const { code, out } = run(script, broken, root)
   expect(out).toMatch(/FAIL throws\.html\r?\n {2}.*kc is not defined/)
   expect(out).toMatch(/FAIL video\.html\r?\n {2}.*install Playwright/)
+  expect(out).toMatch(/FAIL missing-helper\.html\r?\n {2}.*domeVideo is not defined/)
   expect(out).toMatch(/FAIL hangs\.html\r?\n {2}.*did not finish/)
   expect(code).toBe(1)
 })

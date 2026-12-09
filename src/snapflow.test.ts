@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseProject, type Project } from './renderer/viewer/project'
 import { inspectProject } from './main/doctor/doctor'
+import { verifyProject } from './main/verifier/verifier'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -53,7 +54,7 @@ const SNAPFLOW_PLAN = {
 // Doctor-layer guard helpers (#63 landed): real media via ffmpeg and temp Project folders, the same
 // pattern doctor.test.ts uses, so these fixtures prove the ingest path on real containers, not stubs.
 const make = (args: string[], out: string) =>
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], { stdio: 'pipe' })
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], { stdio: 'pipe', timeout: 30_000 })
 
 const SCENE_ABSENT_VIDEO = `<!doctype html>
 <html><body><canvas id="c"></canvas>
@@ -102,12 +103,41 @@ describe('SnapFlow Pro — Scenes referenced Loom videos that were not in the Pr
 })
 
 describe('SnapFlow Pro — Scenes loaded the old video helper instead of the right one', () => {
-  it.skip('catches a Scene whose domeVideo is undefined at load (guard pending, catch-type, integration tier)', () => {
-    // Planned assertion: check-scenes.mjs FAILs such a Scene with "domeVideo is not defined".
-    // The still-check fallback already special-cases that exact string; the Playwright path
-    // catches it as a page error. Not hermetic, so it stays a spec here until the verifier core
-    // runs the checker as a subprocess.
-  })
+  it('catches a Scene whose domeVideo is undefined at load (catch-type, integration tier)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dome-snapflow-helper-'))
+    try {
+      make(
+        ['-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
+        join(root, 'speaker.mp4'),
+      )
+      writeFileSync(
+        join(root, 'scene-1.html'),
+        `<!doctype html><html><body><canvas id="c" width="1080" height="1920"></canvas>
+<script src="/kapecut-video.js"></script>
+<script>
+  const g = document.getElementById('c').getContext('2d')
+  const talker = domeVideo('speaker.mp4')
+  window.TOTAL = 3
+  window.ready = talker.ready
+  window.renderAt = async (t) => { g.drawImage(await talker.frameAt(t), 0, 0, 1080, 1920) }
+</script></body></html>`,
+      )
+      writeFileSync(
+        join(root, 'project.json'),
+        JSON.stringify({ name: 'SnapFlow Pro', size: { w: 1080, h: 1920 }, fps: 30, scenes: ['scene-1.html'], audio: [] }),
+      )
+      const report = await verifyProject(root)
+      expect(report.ok).toBe(false)
+      expect(report.issues).toContainEqual(
+        expect.objectContaining({
+          target: 'scene-1.html',
+          message: expect.stringMatching(/domeVideo is not defined/),
+        }),
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   it.skip('removes the helper choice entirely once the runtime is host-injected (elimination-type, v0.2+)', () => {
     // Planned assertion: Scene source exposes zero helper <script src> surface and exactly one
