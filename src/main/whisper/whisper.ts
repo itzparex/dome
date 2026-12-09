@@ -2,8 +2,9 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
 import type { AssetsManifest, AudioMedia } from '../doctor/doctor'
+import { fileUnder } from '../file-under'
 import { writeAtomic } from '../owned-writes'
 
 const WHISPER_TIMEOUT_MS = 60_000
@@ -122,7 +123,7 @@ function runLocalProcess(cmd: string, args: string[]): Promise<{ stdout: string;
  */
 export async function defaultRunWhisper(audioPath: string, opts?: WhisperOptions): Promise<WhisperSegment[]> {
   const binary = opts?.binary?.trim() || process.env.DOME_WHISPER_BIN?.trim() || 'whisper-cli'
-  const model = (opts?.model ?? process.env.DOME_WHISPER_MODEL)?.trim()
+  const model = opts?.model?.trim() || process.env.DOME_WHISPER_MODEL?.trim()
   const workDir = await mkdtemp(join(tmpdir(), 'dome-whisper-'))
   try {
     let audioInput = audioPath
@@ -173,7 +174,14 @@ async function readCachedTranscript(cachePath: string, file: string): Promise<Wh
 }
 
 async function resolveVoiceoverCache(dir: string, file: string): Promise<{ srcPath: string; cachePath: string }> {
-  const srcPath = join(dir, file)
+  if (!file || file.startsWith('/') || file.includes('\\')) {
+    throw whisperError(file, 'must be a file inside the Project folder')
+  }
+  const root = resolve(dir)
+  const srcPath = fileUnder(root, '/' + file.split('/').map(encodeURIComponent).join('/'))
+  if (!srcPath) {
+    throw whisperError(file, 'must be a file inside the Project folder')
+  }
   let bytes: Uint8Array
   try {
     bytes = await readFile(srcPath)
@@ -182,7 +190,7 @@ async function resolveVoiceoverCache(dir: string, file: string): Promise<{ srcPa
   }
   return {
     srcPath,
-    cachePath: join(dir, '.dome-cache', 'whisper', `${whisperCacheKey(bytes)}.json`),
+    cachePath: join(root, '.dome-cache', 'whisper', `${whisperCacheKey(bytes)}.json`),
   }
 }
 

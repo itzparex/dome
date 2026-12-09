@@ -26,7 +26,7 @@ export async function ingestProject(
   const manifest = await inspectProject(project, dir)
   await prepareProjectMedia(dir, manifest)
   if (opts?.whisper !== false) {
-    if (opts?.whisper || isWhisperConfigured()) {
+    if (isWhisperConfigured(opts?.whisper)) {
       await transcribeProjectVoiceovers(dir, manifest, opts?.whisper || undefined)
     } else {
       await verifyCachedVoiceovers(dir, manifest)

@@ -8,10 +8,11 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssetsManifest } from '../doctor/doctor'
 import { ingestProject } from '../ingest'
@@ -484,5 +485,153 @@ fs.writeFileSync(outPrefix + '.json', JSON.stringify({
       file: 'vo.mp3',
       segments: [{ start: 0, end: 1, text: 'From env shim' }],
     })
+  }, 60_000)
+
+  it('rejects traversal, outside paths, and symlink escapes across transcribe and verify while supporting relative dir', async () => {
+    const parentDir = makeTempDir('dome-whisper-contain-')
+    const dir = join(parentDir, 'project')
+    mkdirSync(join(dir, 'sub'), { recursive: true })
+
+    const outsideAudio = join(parentDir, 'outside.mp3')
+    makeAudio(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame'], outsideAudio)
+    // Also place outside.mp3 inside dir so leading-slash join(dir, '/outside.mp3') would succeed without containment
+    makeAudio(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame'], join(dir, 'outside.mp3'))
+    const voPath = join(dir, 'vo.mp3')
+    makeAudio(['-f', 'lavfi', '-i', 'sine=frequency=520:duration=1', '-c:a', 'libmp3lame'], voPath)
+
+    const manifestFor = (file: string): AssetsManifest => ({
+      version: 1,
+      project: { size: { w: 1080, h: 1920 }, fps: 30 },
+      media: [
+        {
+          file,
+          kind: 'audio',
+          role: 'voiceover',
+          referencedBy: [],
+          duration: 1,
+          sampleRate: 44100,
+          channels: 1,
+          codec: 'mp3',
+          loudnessLufs: -16,
+          loudnessRange: 2,
+        },
+      ],
+      missing: [],
+      tools: { ffmpeg: '7.0', ffprobe: '7.0' },
+    })
+
+    const runner = vi.fn(async () => [{ start: 0, end: 1, text: 'Should never run' }])
+    const badPaths = ['../outside.mp3', 'sub/../../outside.mp3', 'a\\..\\..\\outside.mp3', '/outside.mp3', '.', '']
+
+    for (const badFile of badPaths) {
+      const m = manifestFor(badFile)
+      await expect(transcribeVoiceover(dir, { file: badFile }, { runWhisper: runner })).rejects.toThrow(
+        /Whisper failed for .*: must be a file inside the Project folder/,
+      )
+      await expect(transcribeProjectVoiceovers(dir, m, { runWhisper: runner })).rejects.toThrow(
+        /Whisper failed for .*: must be a file inside the Project folder/,
+      )
+      await expect(verifyCachedVoiceovers(dir, m)).rejects.toThrow(
+        /Whisper failed for .*: must be a file inside the Project folder/,
+      )
+    }
+    expect(runner).not.toHaveBeenCalled()
+    expect(existsSync(join(dir, '.dome-cache'))).toBe(false)
+
+    // Symlink escape test (run whenever OS permits symlinks)
+    const linkPath = join(dir, 'vo-link.mp3')
+    let symlinkCreated = false
+    try {
+      symlinkSync(outsideAudio, linkPath)
+      symlinkCreated = true
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err
+    }
+    if (symlinkCreated) {
+      const mLink = manifestFor('vo-link.mp3')
+      await expect(transcribeVoiceover(dir, { file: 'vo-link.mp3' }, { runWhisper: runner })).rejects.toThrow(
+        /Whisper failed for vo-link\.mp3: must be a file inside the Project folder/,
+      )
+      await expect(transcribeProjectVoiceovers(dir, mLink, { runWhisper: runner })).rejects.toThrow(
+        /Whisper failed for vo-link\.mp3: must be a file inside the Project folder/,
+      )
+      await expect(verifyCachedVoiceovers(dir, mLink)).rejects.toThrow(
+        /Whisper failed for vo-link\.mp3: must be a file inside the Project folder/,
+      )
+      expect(runner).not.toHaveBeenCalled()
+      expect(existsSync(join(dir, '.dome-cache'))).toBe(false)
+    }
+
+    // Relative dir ('.') succeeds for valid Project file and still fails closed for '../outside.mp3'
+    const voKey = whisperCacheKey(readFileSync(voPath))
+    const prevCwd = process.cwd()
+    process.chdir(dir)
+    try {
+      const relRes = await transcribeVoiceover(
+        '.',
+        { file: 'vo.mp3' },
+        { runWhisper: async () => [{ start: 0, end: 1, text: 'Relative dir ok' }] },
+      )
+      expect(relRes).toEqual({
+        file: 'vo.mp3',
+        cachePath: join(resolve('.'), '.dome-cache', 'whisper', `${voKey}.json`),
+        cached: false,
+        segments: [{ start: 0, end: 1, text: 'Relative dir ok' }],
+      })
+      await expect(transcribeVoiceover('.', { file: '../outside.mp3' }, { runWhisper: runner })).rejects.toThrow(
+        /Whisper failed for \.\.\/outside\.mp3: must be a file inside the Project folder/,
+      )
+      await expect(verifyCachedVoiceovers('.', manifestFor('../outside.mp3'))).rejects.toThrow(
+        /Whisper failed for \.\.\/outside\.mp3: must be a file inside the Project folder/,
+      )
+      expect(runner).not.toHaveBeenCalled()
+    } finally {
+      process.chdir(prevCwd)
+    }
+  }, 60_000)
+
+  it('aligns ingestProject({ whisper: {} / whitespace }) and defaultRunWhisper model fallback with isWhisperConfigured', async () => {
+    const dir = makeTempDir('dome-whisper-cfg-')
+    makeAudio(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'libmp3lame'], join(dir, 'vo.mp3'))
+    writeFileSync(join(dir, 'scene-1.html'), '<!doctype html><canvas id="c"></canvas>')
+    writeFileSync(
+      join(dir, 'project.json'),
+      JSON.stringify({
+        name: 'Config Alignment',
+        size: { w: 1080, h: 1920 },
+        fps: 30,
+        scenes: ['scene-1.html'],
+        audio: [{ file: 'vo.mp3', start: 0, volume: 1 }],
+      }),
+    )
+
+    expect(isWhisperConfigured({})).toBe(false)
+    expect(isWhisperConfigured({ binary: '   ' })).toBe(false)
+
+    // Unconfigured {} and { binary: '   ' } must not spawn whisper-cli or create .dome-cache/whisper
+    await expect(ingestProject(dir, { whisper: {} })).resolves.toMatchObject({ version: 1 })
+    await expect(ingestProject(dir, { whisper: { binary: '   ' } })).resolves.toMatchObject({ version: 1 })
+    expect(existsSync(join(dir, '.dome-cache', 'whisper'))).toBe(false)
+
+    // defaultRunWhisper falls back to DOME_WHISPER_MODEL when opts.model is whitespace, matching isWhisperConfigured
+    const binDir = makeTempDir('dome-whisper-model-cfg-')
+    const argLog = join(binDir, 'args.json')
+    const shim = writeWhisperShim(
+      binDir,
+      'whisper-model-check',
+      `
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.writeFileSync(${JSON.stringify(argLog)}, JSON.stringify(args), 'utf8');
+const outPrefix = args[args.indexOf('-of') + 1];
+fs.writeFileSync(outPrefix + '.json', JSON.stringify({ segments: [{ start: 0, end: 1, text: 'Env model' }] }), 'utf8');
+`,
+    )
+    process.env.DOME_WHISPER_MODEL = '/models/env-base.bin'
+    const segs = await defaultRunWhisper(join(dir, 'vo.mp3'), { binary: shim, model: '   ' })
+    expect(segs).toEqual([{ start: 0, end: 1, text: 'Env model' }])
+    const passedArgs = JSON.parse(readFileSync(argLog, 'utf8')) as string[]
+    expect(passedArgs).toContain('-m')
+    expect(passedArgs).toContain('/models/env-base.bin')
   }, 60_000)
 })
