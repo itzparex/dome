@@ -1,12 +1,13 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, protocol, shell } from 'electron'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { APP_URL, handle, isAppPage, on } from './app-sender'
 import { fileUnder } from './file-under'
 import { watchProject } from './watch-project'
 import { exporting, handleExport } from './export'
+import { handleHybridExport, type HybridExporter } from './hybrid/hybrid-export'
 import { addRecent, removeRecent } from './recent-projects'
 import { ownNotesWrite, writeNoteImage, writeNotes } from './notes-files'
 import { ownLanded, ownTemp, ownWrite } from './owned-writes'
@@ -29,6 +30,7 @@ protocol.registerSchemesAsPrivileged([
 
 // The open Project folder, or null. Every /project/ URL is served from it, so switching re-points the path guard too.
 let projectDir: string | null = null
+let isHybridExporting = () => false
 let opens = 0 // which open of a Project this is: the page's own reloads keep it, opening a Project again does not
 let stopWatch = () => {}
 const rendererDir = join(__dirname, '../renderer')
@@ -69,7 +71,7 @@ function useProject(win: BrowserWindow, dir: string) {
     if (file === 'project.json' && ownWrite(join(watched, 'project.json'))) return // the Timeline's own edits
     if (file === 'assets.json' && ownWrite(join(watched, 'assets.json'))) return // the doctor pass's own manifest (#63 runtime enforcement)
     // The rest of the app's own writes: temp files, Note pictures, an Export's scratch. Not Claude activity (ADR 0005).
-    if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-export-/.test(file) || isDomeCachePath(file)) return
+    if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-(export|hybrid)-/.test(file) || isDomeCachePath(file)) return
     // An Export's MP4 saved in the Project: Files lists it, but it is the app's own (own = true, not Claude activity).
     if (!win.isDestroyed()) win.webContents.send('file-saved', file, ownLanded(join(watched, file)))
   })
@@ -142,7 +144,7 @@ function handleProjectFiles() {
   handle('project:audio', async (_e, list: unknown) => writeAudio(await dir(), list))
   // Not while an Export writes its file. The page turns the trash off for the whole Export, from the click on.
   handle('project:delete-scene', async (_e, index: unknown, file: unknown) => {
-    if (exporting()) throw new Error('Delete Scenes once the Export is done')
+    if (exporting() || isHybridExporting()) throw new Error('Delete Scenes once the Export is done')
     return deleteScene(await dir(), index, file, (p) => shell.trashItem(p))
   })
 }
@@ -185,7 +187,10 @@ app.whenReady().then(() => {
   handle('tools:media', mediaChecks)
   handle('tools:recheck', async () => (await refreshPath(), checks()))
   handle('tools:run', (_e, id: unknown) => runInstall(id))
-  handleExport(() => projectDir)
+  handleExport(() => {
+    if (isHybridExporting()) throw new Error('Another Export is already in progress')
+    return projectDir
+  })
   let settings = readSettings(settingsFile())
   // e2e and shots set DOME_GUIDE_SEEN=1 (scripts/ready-env.mjs): every launch has a fresh profile, so the Guide
   // would open over the editor in each; guide.e2e.ts clears it to test the first launch.
@@ -288,6 +293,29 @@ app.whenReady().then(() => {
   win.on('leave-full-screen', () => sendFullScreen(false))
   on('window:full-screen-now', (e) => (e.returnValue = win.isFullScreen()))
   handleUpdates(win.webContents)
+  const hybridExporter: HybridExporter = handleHybridExport(handle, {
+    projectDir: () => projectDir,
+    isOtherExporting: exporting,
+    setBackgroundThrottling: (throttling) => {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.setBackgroundThrottling(throttling)
+      }
+    },
+    chooseOut: async ({ defaultName }) => {
+      if (win.isDestroyed()) throw new Error('The DOME window is gone')
+      const pick = await dialog.showSaveDialog(win, {
+        defaultPath: basename(defaultName),
+        filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+      })
+      return pick.canceled || !pick.filePath ? null : pick.filePath
+    },
+  })
+  isHybridExporting = () => hybridExporter.exporting()
+  const discardHybrid = () =>
+    void hybridExporter.abort().catch((e) => console.warn('[dome] Could not abort hybrid Export:', e))
+  app.on('before-quit', discardHybrid)
+  win.webContents.on('render-process-gone', discardHybrid)
+  win.webContents.on('did-navigate', discardHybrid)
   // DOME_PROJECT (set by the e2e tests) wins over the last opened Project.
   const start = [process.env.DOME_PROJECT, readRecent()[0]].find(isFolder)
   if (start) onPass = () => useProject(win, start)
@@ -298,7 +326,7 @@ app.whenReady().then(() => {
     if (state === 'missing' || (state === 'outdated' && (await dialog.showMessageBox(win, ask)).response === 0)) installSkill(SKILL_FROM, skillTo())
     return checks()
   })
-  win.on('closed', () => (stopWatch(), nativeTheme.off('updated', paintGround)))
+  win.on('closed', () => (discardHybrid(), stopWatch(), nativeTheme.off('updated', paintGround)))
   handle('project:state', () => ({ current: projectDir, recent: readRecent(), session: sessionFile(), skill: join(SKILL_FROM, 'SKILL.md'), opened: opens }))
   // A drop on the window: one folder opens as a Project (unless an Export runs), files are copied into the open one. The
   // paths come from the preload, which takes them from a real OS drop only (ADR 0004).
@@ -310,7 +338,9 @@ app.whenReady().then(() => {
       return (e as Error).message
     }
     if ('copy' in drop) return copyAll(drop.copy)
-    return mayOpen === true ? openProject(win, drop.open) : 'Cancel the Export before opening another Project'
+    return mayOpen === true && !exporting() && !isHybridExporting()
+      ? openProject(win, drop.open)
+      : 'Cancel the Export before opening another Project'
   })
   handle('project:open-recent', (_e, dir: string) =>
     readRecent().includes(dir) ? openProject(win, dir) : `${dir} is not a recent Project`,
