@@ -2,7 +2,9 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { access, mkdtemp, open, rename, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { audioInputs, remuxArgs, type AudioInput } from '../main/mix'
+import { validateProjectExport } from '../main/orchestration/export-preflight'
 import { markLanded, ownLanded } from '../main/owned-writes'
+import type { Size } from '../renderer/viewer/project'
 import { pickSaveFileDialog, type PickFolderResult } from './os-bridge'
 
 type Job = { target: string; scratch: string; file: FileHandle; dir: string; audio: AudioInput[]; ffmpeg?: ChildProcess }
@@ -26,7 +28,7 @@ async function uniqueExportPath(dir: string, defaultName: string): Promise<strin
 
 export type WebExportController = {
   exporting(): boolean
-  check(audio: unknown): Promise<void>
+  check(audio: unknown, target?: unknown): Promise<void>
   begin(defaultName: string, audio: unknown): Promise<string | null>
   write(data: Uint8Array, position: number): Promise<void>
   finish(): Promise<void>
@@ -84,7 +86,10 @@ export function createWebExport(
 
   return {
     exporting: () => job !== null,
-    check: (audio) => checkAudio(audio).then(() => {}),
+    check: async (audio, target) => {
+      const { dir } = await checkAudio(audio)
+      await validateProjectExport(dir, undefined, target !== undefined ? { target: target as Size } : undefined)
+    },
     setRunning: (on) => {
       running = on
       run++

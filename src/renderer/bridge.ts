@@ -1,3 +1,4 @@
+import type { AssetsManifest } from '../main/doctor/doctor'
 import type { HandoffResult, HandoffTarget } from '../main/handoff'
 import type {
   HybridExportBeginRequest,
@@ -9,7 +10,7 @@ import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
 import type { WhisperProgressState } from '../main/whisper/whisper-ipc'
-import type { Audio } from './viewer/project'
+import type { Audio, Size } from './viewer/project'
 
 export type {
   HybridExportBeginRequest,
@@ -35,6 +36,8 @@ export type Bridge = {
     /** Takes Scene `index` (named `file`) out of project.json and moves its page to the OS trash. Throws on the last Scene,
      *  when the list on disk no longer has `file` there, or during an Export. Resolves to the list it took the Scene from. */
     deleteScene(index: number, file: string): Promise<string[]>
+    /** Produces and returns a fresh Project manifest (assets.json) on demand. */
+    manifest(): Promise<AssetsManifest>
   }
   /** The open Project's files ('/'-separated). choose copies picked files in and resolves to a message. */
   files: {
@@ -101,7 +104,7 @@ export type Bridge = {
   }
   export: {
     /** Throws naming a missing Audio file, or when ffmpeg cannot mix. */
-    check(audio: Audio[]): Promise<void>
+    check(audio: Audio[], target?: Size): Promise<void>
     begin(defaultName: string, audio: Audio[]): Promise<string | null>
     write(data: Uint8Array, position: number): Promise<void>
     finish(): Promise<void>

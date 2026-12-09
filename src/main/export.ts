@@ -6,6 +6,7 @@ import { handle } from './app-sender'
 import { audioInputs, remuxArgs, type AudioInput } from './mix'
 import { markLanded, ownLanded } from './owned-writes'
 import { validateProjectExport } from './orchestration/export-preflight'
+import type { Size } from '../renderer/viewer/project'
 
 type Job = { target: string; scratch: string; file: FileHandle; dir: string; audio: AudioInput[]; ffmpeg?: ChildProcess }
 
@@ -71,9 +72,9 @@ export function handleExport(projectDir: () => string | null) {
   }
   // Before the Scenes open at another size, which can take a while, so a missing file is reported first.
   // A4: the export gate also validates every Tier 1 .json Scene fail-closed before the save dialog is offered.
-  handle('export:check', async (_e, audio: unknown) => {
+  handle('export:check', async (_e, audio: unknown, target?: unknown) => {
     const { dir } = await checkAudio(audio)
-    await validateProjectExport(dir)
+    await validateProjectExport(dir, undefined, target !== undefined ? { target: target as Size } : undefined)
   })
   const discardNow = () => void discard().catch((e) => console.warn('[dome] Could not remove the Export scratch folder:', e))
   app.on('before-quit', discardNow) // best effort: don't leave scratch files behind when the app closes mid-Export

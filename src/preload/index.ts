@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { AssetsManifest } from '../main/doctor/doctor'
 import type { HandoffResult, HandoffTarget } from '../main/handoff'
 import type {
   HybridExportBeginRequest,
@@ -46,6 +47,7 @@ const bridge = {
     // Main checks the Scene is still `file` at `index` in project.json, and refuses the last one. Resolves to the list it
     // took the Scene from.
     deleteScene: (index: number, file: string): Promise<string[]> => ipcRenderer.invoke('project:delete-scene', index, file),
+    manifest: (): Promise<AssetsManifest> => ipcRenderer.invoke('project:manifest'),
   },
   files: {
     list: (): Promise<string[]> => ipcRenderer.invoke('files:list'),
@@ -112,7 +114,7 @@ const bridge = {
   },
   export: {
     // audio: project.json's list as the page parsed it; main checks every file is inside the open Project.
-    check: (audio: unknown): Promise<void> => ipcRenderer.invoke('export:check', audio),
+    check: (audio: unknown, target?: unknown): Promise<void> => ipcRenderer.invoke('export:check', audio, target),
     begin: (defaultName: string, audio: unknown): Promise<string | null> => ipcRenderer.invoke('export:begin', defaultName, audio),
     write: (data: Uint8Array, position: number): Promise<void> => ipcRenderer.invoke('export:write', data, position),
     finish: (): Promise<void> => ipcRenderer.invoke('export:finish'),

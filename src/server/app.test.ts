@@ -367,4 +367,44 @@ describe('localhost server', () => {
     ctrl.abort()
     await pump
   }, 20_000)
+
+  test('exposes GET /api/project/manifest and enforces target on POST /api/export/check', async () => {
+    const { srv, project } = await boot()
+    const auth = { 'x-dome-token': srv.token, 'content-type': 'application/json' }
+
+    const unauth = await fetch(`${srv.url}/api/project/manifest`)
+    expect(unauth.status).toBe(403)
+
+    const beforeOpen = await fetch(`${srv.url}/api/project/manifest`, { headers: { 'x-dome-token': srv.token } })
+    expect(beforeOpen.status).toBe(400)
+    expect((await beforeOpen.json()).error).toContain('No Project open')
+
+    await fetch(`${srv.url}/api/tools`, { headers: { 'x-dome-token': srv.token } })
+    await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: { 'x-dome-token': srv.token } })
+
+    const manifestRes = await fetch(`${srv.url}/api/project/manifest`, { headers: { 'x-dome-token': srv.token } })
+    expect(manifestRes.status).toBe(200)
+    const manifest = await manifestRes.json()
+    expect(manifest.version).toBe(1)
+    expect(manifest.project.size).toEqual({ w: 1280, h: 720 })
+    expect(existsSync(join(project, 'assets.json'))).toBe(true)
+
+    const okCheck = await fetch(`${srv.url}/api/export/check`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ audio: [], target: { w: 1280, h: 720 } }),
+    })
+    expect(okCheck.status).toBe(200)
+
+    const badCheck = await fetch(`${srv.url}/api/export/check`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ audio: [], target: { w: 1920, h: 1080 } }),
+    })
+    expect(badCheck.status).toBe(400)
+    expect((await badCheck.json()).error).toContain('one output resolution per plan')
+
+    const html = await (await fetch(`${srv.url}/`)).text()
+    expect(html).toContain('/api/project/manifest')
+  })
 })

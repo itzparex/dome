@@ -4,11 +4,33 @@
 // never read a second time and a missing one is never replaced with a { media: [] } fallback.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { inspectProject, type AssetsManifest } from '../doctor/doctor'
 import { ingestProject } from '../ingest'
 import { assertSinglePlanResolution } from '../../renderer/export/resolution'
 import { validateScene } from '../../renderer/scene-schema/scene-schema'
-import type { Size } from '../../renderer/viewer/project'
+import { parseProject, type Size } from '../../renderer/viewer/project'
 import { validateProjectScenes, type ManifestSource } from './project-validation'
+
+/**
+ * Produces a fresh Project manifest on demand (writing `assets.json` via `writeOwned` inside `inspectProject`),
+ * failing closed on missing or invalid `project.json` or media — never returns a `{ media: [] }` fallback.
+ */
+export async function ensureProjectManifest(dir: string): Promise<AssetsManifest> {
+  let raw: string
+  try {
+    raw = await readFile(join(dir, 'project.json'), 'utf8')
+  } catch (e) {
+    throw new Error(`project.json could not be read: ${(e as Error).message}`)
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(raw)
+  } catch (e) {
+    throw new Error(`project.json is not valid JSON: ${(e as Error).message}`)
+  }
+  const project = parseProject(json)
+  return inspectProject(project, dir)
+}
 
 const MULTI_RESOLUTION_KEYS = ['resolutions', 'outputs', 'targets', 'outputSize'] as const
 
