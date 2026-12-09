@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exportResolutions } from './resolution'
+import { PROXY_SHORT_SIDE, assertSinglePlanResolution, exportResolutions, proxyResolution } from './resolution'
 import { scaleSize } from '../viewer/project'
 
 const all = async () => true
@@ -41,5 +41,78 @@ describe('scaleSize', () => {
     expect(scaleSize({ w: 750, h: 1334 }, 1080 / 750)).toEqual({ w: 1080, h: 1920 }) // 1920.96
     expect(scaleSize({ w: 1170, h: 2532 }, 720 / 1170)).toEqual({ w: 720, h: 1558 }) // 1558.15
     expect(scaleSize({ w: 1080, h: 1920 }, 1)).toEqual({ w: 1080, h: 1920 })
+  })
+})
+
+describe('proxyResolution', () => {
+  it('scales the short side to PROXY_SHORT_SIDE (540px) while preserving aspect ratio', () => {
+    expect(PROXY_SHORT_SIDE).toBe(540)
+    expect(proxyResolution({ w: 1080, h: 1920 })).toEqual({ w: 540, h: 960 })
+    expect(proxyResolution({ w: 1920, h: 1080 })).toEqual({ w: 960, h: 540 })
+    expect(proxyResolution({ w: 1080, h: 1080 })).toEqual({ w: 540, h: 540 })
+  })
+})
+
+describe('assertSinglePlanResolution', () => {
+  const plan = { w: 1080, h: 1920 }
+
+  it('accepts exact plan dimensions', () => {
+    expect(() => assertSinglePlanResolution(plan, { w: 1080, h: 1920 })).not.toThrow()
+  })
+
+  it('accepts proxy dimensions only when allowProxy is true', () => {
+    expect(() => assertSinglePlanResolution(plan, { w: 540, h: 960 }, { allowProxy: true })).not.toThrow()
+    expect(() => assertSinglePlanResolution({ w: 1920, h: 1080 }, { w: 960, h: 540 }, { allowProxy: true })).not.toThrow()
+  })
+
+  it('rejects proxy dimensions when allowProxy is false or omitted', () => {
+    expect(() => assertSinglePlanResolution(plan, { w: 540, h: 960 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 540x960',
+    )
+    expect(() => assertSinglePlanResolution(plan, { w: 540, h: 960 }, { allowProxy: false })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 540x960',
+    )
+  })
+
+  it('rejects wrong-aspect proxy dimensions even when allowProxy is true', () => {
+    expect(() => assertSinglePlanResolution(plan, { w: 960, h: 540 }, { allowProxy: true })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 960x540',
+    )
+  })
+
+  it('rejects alternate output presets such as 720p, landscape, or square', () => {
+    expect(() => assertSinglePlanResolution(plan, { w: 720, h: 1280 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 720x1280',
+    )
+    expect(() => assertSinglePlanResolution(plan, { w: 1920, h: 1080 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 1920x1080',
+    )
+    expect(() => assertSinglePlanResolution(plan, { w: 1080, h: 1080 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 1080x1080',
+    )
+  })
+
+  it('rejects odd, fractional, or non-positive target dimensions', () => {
+    expect(() => assertSinglePlanResolution(plan, { w: 1081, h: 1920 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 1081x1920',
+    )
+    expect(() => assertSinglePlanResolution(plan, { w: 0, h: 1920 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 0x1920',
+    )
+    expect(() => assertSinglePlanResolution(plan, { w: -1080, h: 1920 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got -1080x1920',
+    )
+    expect(() => assertSinglePlanResolution(plan, { w: 1080, h: 1920.5 })).toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 1080x1920.5',
+    )
+  })
+
+  it('rejects invalid plan dimensions', () => {
+    expect(() => assertSinglePlanResolution({ w: 1081, h: 1920 }, { w: 1080, h: 1920 })).toThrow(
+      'plan: size {w, h} must be positive even numbers',
+    )
+    expect(() => assertSinglePlanResolution({ w: 0, h: 1920 }, { w: 1080, h: 1920 })).toThrow(
+      'plan: size {w, h} must be positive even numbers',
+    )
   })
 })

@@ -56,4 +56,56 @@ describe('validateProjectExport — the wired export path fails closed', () => {
     write('good.json', JSON.stringify(validScene()))
     await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 1 })
   })
+
+  it('refuses a Tier 1 .json Scene whose size conflicts with the Plan size (size_mismatch)', async () => {
+    projectJson(['mismatch.json'])
+    write('mismatch.json', JSON.stringify(validScene({ size: { w: 1920, h: 1080 } })))
+    await expect(validateProjectExport(dir)).rejects.toThrow(/size_mismatch/)
+  })
+})
+
+describe('validateProjectExport — A11 one output resolution per plan', () => {
+  it('allows exact plan target and proxy target (when allowProxy is true) on an .html-only Project', async () => {
+    projectJson(['one.html'])
+    write('one.html', '<canvas id="c"></canvas>')
+    await expect(validateProjectExport(dir, undefined, { target: { w: 1080, h: 1920 } })).resolves.toEqual({ validated: 0 })
+    await expect(validateProjectExport(dir, undefined, { target: { w: 540, h: 960 }, allowProxy: true })).resolves.toEqual({
+      validated: 0,
+    })
+  })
+
+  it('rejects mismatched export targets (1920x1080, 720x1280, or proxy without allowProxy) on an .html-only Project', async () => {
+    projectJson(['one.html'])
+    write('one.html', '<canvas id="c"></canvas>')
+    await expect(validateProjectExport(dir, undefined, { target: { w: 1920, h: 1080 } })).rejects.toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 1920x1080',
+    )
+    await expect(validateProjectExport(dir, undefined, { target: { w: 720, h: 1280 } })).rejects.toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 720x1280',
+    )
+    await expect(validateProjectExport(dir, undefined, { target: { w: 540, h: 960 } })).rejects.toThrow(
+      'plan: one output resolution per plan — expected 1080x1920, got 540x960',
+    )
+  })
+
+  it('rejects project.json containing multi-output keys (resolutions, outputs, targets, outputSize)', async () => {
+    write('one.html', '<canvas id="c"></canvas>')
+    for (const [key, value] of [
+      ['resolutions', ['720p', '1080p']],
+      ['outputs', [{ w: 720, h: 1280 }]],
+      ['targets', [{ w: 1920, h: 1080 }]],
+      ['outputSize', { w: 720, h: 1280 }],
+    ] as const) {
+      write('project.json', JSON.stringify({ size: DESIGN, fps: 30, scenes: ['one.html'], audio: [], [key]: value }))
+      await expect(validateProjectExport(dir)).rejects.toThrow(
+        'plan: one output resolution per plan — expected 1080x1920, got multiple/extra output resolutions in project.json',
+      )
+    }
+  })
+
+  it('still reports manifest-missing first when dir has no project.json even if target opts are passed', async () => {
+    await expect(validateProjectExport(dir, async () => null, { target: { w: 720, h: 1280 } })).rejects.toThrow(
+      /manifest is missing/i,
+    )
+  })
 })

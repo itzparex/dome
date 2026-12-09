@@ -18,3 +18,29 @@ export function exportResolutions(size: Size, fps: number, canEncode: (w: number
     }),
   )
 }
+
+/** Short side in pixels for the single allowed preview proxy alongside a Plan's one output resolution (A11). */
+export const PROXY_SHORT_SIDE = 540
+
+const even = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) % 2 === 0
+
+/** Preview proxy dimensions for `planSize`, scaling its short side to `PROXY_SHORT_SIDE` (540px). */
+export function proxyResolution(planSize: Size): Size {
+  return scaleSize(planSize, PROXY_SHORT_SIDE / Math.min(planSize.w, planSize.h))
+}
+
+/**
+ * Enforces A11 (One Output Resolution Per Plan): `target` must match `planSize` exactly, or match
+ * `proxyResolution(planSize)` when `opts?.allowProxy === true`. Fails closed on any invalid or mismatched size.
+ */
+export function assertSinglePlanResolution(planSize: Size, target: Size, opts?: { allowProxy?: boolean }): void {
+  if (!even(planSize?.w) || !even(planSize?.h)) throw new Error('plan: size {w, h} must be positive even numbers')
+  const mismatch = (got: string) => new Error(`plan: one output resolution per plan — expected ${planSize.w}x${planSize.h}, got ${got}`)
+  if (!even(target?.w) || !even(target?.h)) throw mismatch(`${String(target?.w)}x${String(target?.h)}`)
+  if (target.w === planSize.w && target.h === planSize.h) return
+  if (opts?.allowProxy === true) {
+    const proxy = proxyResolution(planSize)
+    if (target.w === proxy.w && target.h === proxy.h) return
+  }
+  throw mismatch(`${target.w}x${target.h}`)
+}
