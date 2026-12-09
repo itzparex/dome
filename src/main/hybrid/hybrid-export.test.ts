@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -495,7 +495,8 @@ describe('hybrid-export preflight, security, backpressure, mutual exclusion, and
         join(outsideDir, 'secret.mp4'),
       ])
       mkdirSync(join(validDir, 'sub'), { recursive: true })
-      symlinkSync(outsideDir, join(validDir, 'escape-link'), 'junction')
+      mkdirSync(join(validDir, 'output'), { recursive: true })
+      symlinkSync(outsideDir, join(validDir, 'output', 'escape-link'), 'junction')
       writeFileSync(join(validDir, 'scene.html'), '<canvas id="c"></canvas>')
       writeFileSync(
         join(validDir, 'project.json'),
@@ -631,20 +632,34 @@ describe('hybrid-export preflight, security, backpressure, mutual exclusion, and
         exporter.begin({ mode: 'export', footage: 'clip.mp4', width: DESIGN.w, height: DESIGN.h, fps: 24 as 30, pixFmt: 'BGRA' }),
       ).rejects.toThrow(/fps/i)
 
-      // Footage traversal / symlink / missing / directory
-      for (const badFootage of [
-        '',
-        '/abs/clip.mp4',
-        'sub\\clip.mp4',
-        '../outside/secret.mp4',
-        'escape-link/secret.mp4',
-        'missing.mp4',
-        'sub',
-      ]) {
+      // Footage traversal / symlink (under skipped output/) / missing / directory
+      for (const [badFootage, pattern] of [
+        ['', /relative path inside the Project folder/],
+        ['/abs/clip.mp4', /relative path inside the Project folder/],
+        ['sub\\clip.mp4', /relative path inside the Project folder/],
+        ['../outside/secret.mp4', /must be inside the Project folder/],
+        ['output/escape-link/secret.mp4', /must be inside the Project folder/],
+        ['missing.mp4', /missing from the Project/],
+        ['sub', /missing from the Project/],
+      ] as const) {
         await expect(
           exporter.begin({ mode: 'export', footage: badFootage, width: DESIGN.w, height: DESIGN.h, fps: 30, pixFmt: 'BGRA' }),
-        ).rejects.toThrow()
+        ).rejects.toThrow(pattern)
       }
+
+      // Top-level escaping directory junction is rejected by doctor + hybrid
+      const symDir = mkdtempSync(join(tmpdir(), 'dome-hx-symdir-'))
+      tempDirs.push(symDir)
+      copyFileSync(join(validDir, 'clip.mp4'), join(symDir, 'clip.mp4'))
+      copyFileSync(join(validDir, 'scene.html'), join(symDir, 'scene.html'))
+      copyFileSync(join(validDir, 'project.json'), join(symDir, 'project.json'))
+      symlinkSync(outsideDir, join(symDir, 'escape-link'), 'junction')
+      await expect(
+        createHybridExporter({
+          projectDir: () => symDir,
+          chooseOut: async () => join(symDir, 'out.mp4'),
+        }).begin({ mode: 'export', footage: 'escape-link/secret.mp4', width: DESIGN.w, height: DESIGN.h, fps: 30, pixFmt: 'BGRA' }),
+      ).rejects.toThrow(/must stay inside the Project folder/)
 
       // Audio outside root
       await expect(
