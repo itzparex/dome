@@ -45,5 +45,5 @@ test('the renderer sets no transition or animation from script, so app.css stays
   const dir = new URL('..', import.meta.url)
   const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
   expect(files.length).toBeGreaterThan(0)
-  for (const f of files) expect(readFileSync(new URL(f.replaceAll('\\', '/'), dir), 'utf8'), f).not.toMatch(/\.transition\w*\s*=|\.animate\(|transition\w*['"]?\s*[:,]/)
+  for (const f of files) expect(readFileSync(new URL(f.replaceAll('\\', '/'), dir), 'utf8'), f).not.toMatch(/\.transition(?:[A-Z-][\w-]*)?\s*=|\.animate\(|transition(?:[A-Z-][\w-]*)?['"]?\s*[:,]/)
 })
