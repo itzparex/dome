@@ -5,7 +5,16 @@ export type Os = 'win' | 'mac' | 'linux'
 export const osOf = (platform: string): Os => (platform.startsWith('Win') ? 'win' : platform.startsWith('Mac') ? 'mac' : 'linux')
 
 /** One line of the Setup window: a failing row carries its fix, a command to copy or the skill's state for its button. An optional row never blocks. */
-export type Row = { id: string; name: string; ok: boolean; optional?: true; detail: string; command?: string; skill?: 'missing' | 'outdated' }
+export type Row = {
+  id: string
+  name: string
+  ok: boolean
+  optional?: true
+  detail: string
+  command?: string
+  skill?: 'missing' | 'outdated'
+  whisper?: 'install-win' | 'install-mac' | 'download-model'
+}
 
 const FFMPEG = { win: 'winget install Gyan.FFmpeg', mac: 'brew install ffmpeg', linux: 'sudo apt install ffmpeg' }
 const BROWSER = { win: 'winget install Google.Chrome', mac: 'brew install --cask google-chrome', linux: 'sudo snap install chromium' }
@@ -41,6 +50,7 @@ const COMMANDS: Record<string, Partial<Record<Os, string>>> = {
   'agent:cursor-agent': CURSOR,
   browser: BROWSER,
   brew: { mac: BREW },
+  whisper: { mac: 'brew install whisper-cpp' },
 }
 
 /** The command for a row id from the page, or null: Run never takes the command itself, only the id. */
@@ -63,6 +73,58 @@ const OTHERS = (Object.keys(AGENT_NAMES) as Agent[]).filter((a) => a !== 'claude
 /** Every row ok or optional: the Setup window lets the user in (main's allPass, held equal in setup.test.ts). */
 export const passes = (rows: Row[]) => rows.every((r) => r.ok || r.optional)
 
+function whisperRow(c: Checks, os: Os): Row {
+  const w = c.whisper ?? { ready: false, binary: false, model: false, modelBytes: 147964211 }
+  if (w.ready) {
+    return {
+      id: 'whisper',
+      name: 'Whisper captions',
+      ok: true,
+      optional: true,
+      detail: 'Ready offline for local voiceover captions',
+    }
+  }
+  if (!w.binary) {
+    if (os === 'win') {
+      return {
+        id: 'whisper',
+        name: 'Whisper captions',
+        ok: false,
+        optional: true,
+        detail: 'Whisper binary and 141 MB English model are not installed yet (one click downloads & verifies SHA-256)',
+        whisper: 'install-win',
+      }
+    }
+    if (os === 'mac') {
+      return {
+        id: 'whisper',
+        name: 'Whisper captions',
+        ok: false,
+        optional: true,
+        detail: c.brew
+          ? 'Install Whisper binary via Homebrew, then download the 141 MB offline model'
+          : 'Requires Homebrew first (brew install whisper-cpp), then download the 141 MB offline model',
+        whisper: c.brew ? 'install-mac' : undefined,
+      }
+    }
+    return {
+      id: 'whisper',
+      name: 'Whisper captions',
+      ok: false,
+      optional: true,
+      detail: 'Install whisper-cli on PATH, then download the offline model',
+    }
+  }
+  return {
+    id: 'whisper',
+    name: 'Whisper captions',
+    ok: false,
+    optional: true,
+    detail: '141 MB offline model not downloaded yet (SHA-256 verified, works offline afterward)',
+    whisper: 'download-model',
+  }
+}
+
 export function setupRows(c: Checks, os: Os): Row[] {
   const found = c.agents ?? (c.agent ? [c.agent] : [])
   const agentDetail = found.length
@@ -81,9 +143,10 @@ export function setupRows(c: Checks, os: Os): Row[] {
       skill: c.skill === 'current' ? undefined : c.skill,
     },
     tool('browser', 'Chrome or Edge', c.browser, c.browser ? 'Installed' : 'Not found. The Agent checks each Scene with a still from it', BROWSER[os]),
+    whisperRow(c, os),
   ]
-  // A Mac with a brew command to run but no brew: Homebrew first. Every Mac brew row's command starts with `brew `.
-  if (os === 'mac' && !c.brew && rows.some((r) => r.command?.startsWith('brew ')))
+  // A Mac with a non-optional brew command to run but no brew: Homebrew first. Optional Whisper never blocks Setup on Homebrew.
+  if (os === 'mac' && !c.brew && rows.some((r) => !r.optional && r.command?.startsWith('brew ')))
     rows.unshift(tool('brew', 'Homebrew', false, 'Not found. The brew commands below need it first', BREW))
   return rows
 }

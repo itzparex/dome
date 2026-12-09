@@ -161,6 +161,7 @@ describe('trusted-ui', () => {
 
     const handoffMenu = new MockElement('details', { classes: ['handoff-menu'] })
     const skillRow = new MockElement('li', { attrs: { 'data-check': 'skill' } })
+    const whisperRow = new MockElement('li', { attrs: { 'data-check': 'whisper' } })
 
     const privilegedTargets: Array<{ el: MockElement; type: 'click' | 'change' | 'submit' }> = [
       { el: new MockElement('button', { classes: ['run'] }), type: 'click' },
@@ -168,7 +169,9 @@ describe('trusted-ui', () => {
       { el: new MockElement('button', { attrs: { role: 'menuitem' }, parent: handoffMenu }), type: 'click' },
       { el: new MockElement('summary', { parent: handoffMenu }), type: 'click' },
       { el: new MockElement('button', { id: 'update-action' }), type: 'click' },
+      { el: new MockElement('button', { id: 'whisper-action' }), type: 'click' },
       { el: new MockElement('button', { parent: skillRow }), type: 'click' },
+      { el: new MockElement('button', { parent: whisperRow }), type: 'click' },
       { el: new MockElement('button', { id: 'setup-recheck' }), type: 'click' },
       { el: new MockElement('button', { id: 'setup-prompt' }), type: 'click' },
       { el: new MockElement('select', { classes: ['agent-pick'] }), type: 'change' },

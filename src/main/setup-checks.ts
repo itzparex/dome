@@ -3,6 +3,15 @@ import { createHash } from 'node:crypto'
 import { accessSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
+import { inspectWhisperSetup } from './whisper/whisper-setup'
+
+/** Optional local speech-to-text readiness for offline voiceover caption alignment. */
+export type WhisperCheck = {
+  ready: boolean
+  binary: boolean
+  model: boolean
+  modelBytes: number
+}
 
 /** What the Setup window checks on every launch (#89). Settings lists the same. */
 export type Checks = {
@@ -18,6 +27,8 @@ export type Checks = {
   browser: boolean
   /** Homebrew on the merged PATH: a Mac's brew rows need it. */
   brew: boolean
+  /** Optional local Whisper binary and model readiness. */
+  whisper?: WhisperCheck
 }
 
 /** The Agent commands Setup looks for (ADR 0008), the suggested one first. */
@@ -150,8 +161,9 @@ export async function mediaChecks(): Promise<Media> {
   return { ffmpeg: !!version && ffmpegNewEnough(version), ffmpegVersion: version, ffprobe: ffprobeOut !== null }
 }
 
-export async function runChecks(skillFrom: string, skillTo: string): Promise<Checks> {
+export async function runChecks(skillFrom: string, skillTo: string, opts?: { dataDir?: string }): Promise<Checks> {
   const agents = findAgents()
+  const w = inspectWhisperSetup({ dataDir: opts?.dataDir })
   return {
     ...(await mediaChecks()),
     agent: agents[0] ?? null,
@@ -159,6 +171,12 @@ export async function runChecks(skillFrom: string, skillTo: string): Promise<Che
     skill: skillState(skillFrom, skillTo),
     browser: findBrowser(),
     brew: !!findOnPath('brew'),
+    whisper: {
+      ready: w.ready,
+      binary: Boolean(w.binary),
+      model: Boolean(w.model),
+      modelBytes: w.modelInfo.bytes,
+    },
   }
 }
 

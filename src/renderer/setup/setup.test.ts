@@ -2,13 +2,22 @@ import { expect, test } from 'vitest'
 import { AGENTS, allPass, type Checks } from '../../main/setup-checks'
 import { AGENT_INSTALL, AGENT_NAMES, BREW, installCommand, osOf, passes, setupPrompt, setupRows } from './setup'
 
-const ALL: Checks = { ffmpeg: true, ffmpegVersion: '7.1', ffprobe: true, agent: 'claude', skill: 'current', browser: true, brew: true }
+const ALL: Checks = {
+  ffmpeg: true,
+  ffmpegVersion: '7.1',
+  ffprobe: true,
+  agent: 'claude',
+  skill: 'current',
+  browser: true,
+  brew: true,
+  whisper: { ready: true, binary: true, model: true, modelBytes: 147964211 },
+}
 const row = (c: Partial<Checks>, id: string, os = osOf('Win32')) => setupRows({ ...ALL, ...c }, os).find((r) => r.id === id)!
 
 test('every check passes: every row is ok, none offers a fix', () => {
   const rows = setupRows(ALL, 'win')
-  expect(rows.map((r) => r.id)).toEqual(['ffmpeg', 'agent', 'skill', 'browser'])
-  for (const r of rows) expect([r.ok, r.command, r.skill], r.id).toEqual([true, undefined, undefined])
+  expect(rows.map((r) => r.id)).toEqual(['ffmpeg', 'agent', 'skill', 'browser', 'whisper'])
+  for (const r of rows) expect([r.ok, r.command, r.skill, r.whisper], r.id).toEqual([true, undefined, undefined, undefined])
 })
 
 test('a missing tool shows the install command for this OS', () => {
@@ -94,7 +103,7 @@ test("Run's command comes from the fixed table by row id, the same one the row s
 test('a Mac without brew: the Homebrew row comes first, only while a brew row fails; never on Windows or Linux', () => {
   const noFfmpeg = { ffmpeg: false, ffmpegVersion: null, brew: false }
   const mac = setupRows({ ...ALL, ...noFfmpeg }, 'mac')
-  expect(mac.map((r) => r.id)).toEqual(['brew', 'ffmpeg', 'agent', 'skill', 'browser'])
+  expect(mac.map((r) => r.id)).toEqual(['brew', 'ffmpeg', 'agent', 'skill', 'browser', 'whisper'])
   expect(mac[0]).toMatchObject({ name: 'Homebrew', ok: false, command: BREW })
   expect(passes(mac)).toBe(false)
   expect(setupRows({ ...ALL, browser: false, brew: false }, 'mac')[0].id).toBe('brew') // a cask is a brew row too
@@ -106,4 +115,63 @@ test('a Mac without brew: the Homebrew row comes first, only while a brew row fa
   expect(prompt).not.toContain(BREW) // its installer waits on RETURN and a password: the user's own terminal
   expect(prompt).toContain("- ffmpeg 4.4+ (ffmpeg is not on PATH. Export encodes the MP4 with it): brew install ffmpeg\nHomebrew is not installed: I install it myself first (Run on its row in DOME's Setup window), then you run the brew commands.\n")
   expect(setupPrompt(setupRows({ ...ALL, ffmpeg: false, ffmpegVersion: null }, 'mac'), 'mac')).not.toContain('Homebrew')
+})
+
+test('the optional whisper row reports ready, missing binary, or missing model without ever blocking or forcing Homebrew', () => {
+  const missingBoth = { ready: false, binary: false, model: false, modelBytes: 147964211 }
+  const missingModel = { ready: false, binary: true, model: false, modelBytes: 147964211 }
+
+  expect(row({}, 'whisper', 'win')).toMatchObject({
+    id: 'whisper',
+    name: 'Whisper captions',
+    ok: true,
+    optional: true,
+    detail: 'Ready offline for local voiceover captions',
+  })
+  expect([row({}, 'whisper', 'win').whisper, row({}, 'whisper', 'win').command]).toEqual([undefined, undefined])
+
+  expect(row({ whisper: missingBoth }, 'whisper', 'win')).toMatchObject({
+    ok: false,
+    optional: true,
+    detail: 'Whisper binary and 141 MB English model are not installed yet (one click downloads & verifies SHA-256)',
+    whisper: 'install-win',
+  })
+  expect(row({ whisper: missingBoth }, 'whisper', 'win').command).toBeUndefined()
+  expect(row({ whisper: missingBoth, brew: true }, 'whisper', 'mac')).toMatchObject({
+    ok: false,
+    optional: true,
+    detail: 'Install Whisper binary via Homebrew, then download the 141 MB offline model',
+    whisper: 'install-mac',
+  })
+  expect(row({ whisper: missingBoth, brew: true }, 'whisper', 'mac').command).toBeUndefined()
+  expect(row({ whisper: missingBoth, brew: false }, 'whisper', 'mac')).toMatchObject({
+    ok: false,
+    optional: true,
+    detail: 'Requires Homebrew first (brew install whisper-cpp), then download the 141 MB offline model',
+  })
+  expect([row({ whisper: missingBoth, brew: false }, 'whisper', 'mac').whisper, row({ whisper: missingBoth, brew: false }, 'whisper', 'mac').command]).toEqual([undefined, undefined])
+  expect(row({ whisper: missingBoth }, 'whisper', 'linux')).toMatchObject({
+    ok: false,
+    optional: true,
+    detail: 'Install whisper-cli on PATH, then download the offline model',
+  })
+  expect([row({ whisper: missingBoth }, 'whisper', 'linux').whisper, row({ whisper: missingBoth }, 'whisper', 'linux').command]).toEqual([undefined, undefined])
+  expect(row({ whisper: missingModel }, 'whisper', 'mac')).toMatchObject({
+    ok: false,
+    optional: true,
+    detail: '141 MB offline model not downloaded yet (SHA-256 verified, works offline afterward)',
+    whisper: 'download-model',
+  })
+  expect(row({ whisper: missingModel }, 'whisper', 'mac').command).toBeUndefined()
+
+  // Optional Whisper never blocks Setup, never adds a Homebrew blocker row, and never triggers setupPrompt
+  const macNoBrew = setupRows({ ...ALL, brew: false, whisper: missingBoth }, 'mac')
+  expect(macNoBrew.map((r) => r.id)).not.toContain('brew')
+  expect(passes(macNoBrew)).toBe(true)
+  expect(allPass({ ...ALL, brew: false, whisper: missingBoth })).toBe(true)
+  expect(setupPrompt(macNoBrew, 'mac')).toBeNull()
+
+  expect(installCommand('whisper', 'mac')).toBe('brew install whisper-cpp')
+  expect(installCommand('whisper', 'win')).toBeNull()
+  expect(installCommand('whisper', 'linux')).toBeNull()
 })

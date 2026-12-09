@@ -80,8 +80,9 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
   }
 
   const fileListeners = new Set();
+  const whisperListeners = new Set();
   let streamStarted = false;
-  function startFileStream() {
+  function startEventStream() {
     if (streamStarted) return;
     streamStarted = true;
     const connect = async () => {
@@ -100,11 +101,20 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
             while ((idx = buf.indexOf('\\n\\n')) !== -1) {
               const block = buf.slice(0, idx);
               buf = buf.slice(idx + 2);
+              let eventType = 'message';
               for (const line of block.split('\\n')) {
+                if (line.startsWith('event:')) {
+                  eventType = line.slice(6).trim();
+                  continue;
+                }
                 if (!line.startsWith('data:')) continue;
                 try {
                   const ev = JSON.parse(line.slice(5).trim());
-                  for (const cb of fileListeners) cb(ev.file, ev.own === true);
+                  if (eventType === 'whisper') {
+                    for (const cb of whisperListeners) cb(ev);
+                  } else if (typeof ev.file === 'string') {
+                    for (const cb of fileListeners) cb(ev.file, ev.own === true);
+                  }
                 } catch {}
               }
             }
@@ -219,9 +229,19 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
       open: async () => {},
       onStatus: (cb) => { queueMicrotask(() => cb({ state: 'off' })); },
     },
+    whisper: {
+      status: () => api('GET', '/api/whisper/status'),
+      install: () => api('POST', '/api/whisper/install'),
+      cancel: async () => { await api('POST', '/api/whisper/cancel'); },
+      onProgress: (cb) => {
+        whisperListeners.add(cb);
+        startEventStream();
+        void api('GET', '/api/whisper/status').then(cb, () => {});
+      },
+    },
     onFileSaved: (cb) => {
       fileListeners.add(cb);
-      startFileStream();
+      startEventStream();
     },
     notes: {
       write: async (json) => { await api('POST', '/api/notes/write', { json }); },
