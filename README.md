@@ -8,7 +8,7 @@ AI coding agents can already write animation as code. Without DOME, though, you 
 
 - **Brief in, video out.** Drop a brief, a logo, fonts and a voiceover into a folder and ask your agent for "a DOME video from this brief". The bundled skill plans the shots and writes one HTML canvas page per Scene for 9:16, 16:9 or 1:1.
 - **See every Frame.** DOME plays the real Scene pages with your audio, frame-accurately. It reloads a Scene the moment your agent saves it, so you watch the fix land.
-- **Hand off to your choice of AI.** Send tasks directly to **Claude Code**, **Gemini CLI**, **Codex**, **OpenCode**, **Grok CLI**, or **Cursor Agent** from the **Hand off** / **Send** menus—or copy the prompt to paste into any AI tool.
+- **Hand off to your choice of AI.** Send tasks directly to **Claude Code**, **Antigravity CLI**, **Codex**, **OpenCode**, **Grok CLI**, or **Cursor Agent** from the **Hand off** / **Send** menus—or copy the prompt to paste into any AI tool.
 - **Point instead of describe.** Pause, press **N** and click the spot, draw a path with **P**, or mark a span on the Timeline. Click **Send** to hand the fixes directly to your chosen AI, or **Copy Prompt** to paste them anywhere. Your agent reads each Note's Frame and position, fixes the Scene, checks it with a still and ticks the Note off while you watch.
 - **Export without a render farm.** MP4 (H.264) at 720p, 1080p, 1440p or 4K. The same code that draws the preview draws the export, so what you approved is what you get.
 - **Yours to edit.** A Project is a plain folder: `project.json`, the Scene pages, your files and `notes.json`. Open it in any editor, put it in git, hand it to someone else.
@@ -21,7 +21,7 @@ Needs:
 
 - Node 24, or 26 and newer (`npm ci` stops on any other: vitest skips Node 25)
 - ffmpeg 4.4 or newer on your PATH, with ffprobe (Export encodes with them)
-- an Agent on your PATH that writes the Scenes: [Claude Code](https://claude.com/claude-code) (suggested), Codex, OpenCode, Gemini CLI, Grok CLI or Cursor Agent
+- an Agent on your PATH that writes the Scenes: [Claude Code](https://claude.com/claude-code) (suggested), Codex, OpenCode, Antigravity CLI, Grok CLI or Cursor Agent
 - optional, for Claude Code: the DOME skill in `~/.claude/skills/dome` (DOME installs it for you via the Setup window)
 - Chrome or Edge (the Agent checks each Scene with a still from it; Windows ships with Edge)
 

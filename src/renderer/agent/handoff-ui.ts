@@ -5,8 +5,8 @@ import { errorText, toast } from '../dom'
 import { icon } from '../icons'
 import { AGENT_NAMES } from '../setup/setup'
 
-/** All AI agent targets shown in handoff menus, in clean user-facing order (Claude & Gemini first). */
-export const HANDOFF_ORDER: readonly Agent[] = ['claude', 'gemini', 'codex', 'opencode', 'grok', 'cursor-agent']
+/** All AI agent targets shown in handoff menus, in clean user-facing order (Claude & Antigravity first). */
+export const HANDOFF_ORDER: readonly Agent[] = ['claude', 'agy', 'codex', 'opencode', 'grok', 'cursor-agent']
 
 let preferred: HandoffTarget = 'auto'
 let installed: Agent[] = []
@@ -41,7 +41,7 @@ export function targetLabel(target: HandoffTarget): string {
 }
 
 /**
- * Hands off `prompt` to `target` (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent, or clipboard),
+ * Hands off `prompt` to `target` (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent, or clipboard),
  * announcing the result in the toast and reporting errors via `onError`.
  */
 export async function handoffPrompt(target: HandoffTarget, prompt: string, onError: (msg: string) => void) {
@@ -62,7 +62,7 @@ export async function handoffPrompt(target: HandoffTarget, prompt: string, onErr
 }
 
 /**
- * Populates a `<details class="handoff-menu">` dropdown with Claude Code, Gemini CLI, Codex, OpenCode, Grok CLI,
+ * Populates a `<details class="handoff-menu">` dropdown with Claude Code, Antigravity CLI, Codex, OpenCode, Grok CLI,
  * Cursor Agent, and Copy only (any AI), showing which ones are installed on this computer.
  */
 export function wireHandoffMenu(details: HTMLDetailsElement, onPick: (target: HandoffTarget) => void | Promise<unknown>) {

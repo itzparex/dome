@@ -37,7 +37,7 @@ type Options = {
   changed(): void
   /** Copies the fix prompt for these open Notes, by number. True once it is on the clipboard. */
   copyPrompt(open: number[]): Promise<boolean>
-  /** Hands off the fix prompt for these open Notes directly to the chosen AI agent (Claude, Gemini, Codex, etc.). */
+  /** Hands off the fix prompt for these open Notes directly to the chosen AI agent (Claude, Antigravity, Codex, etc.). */
   handoffPrompt(target: HandoffTarget, open: number[]): Promise<boolean>
 }
 

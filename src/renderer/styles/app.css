@@ -631,7 +631,7 @@ main:has(> .timeline[hidden]) { grid-template-rows: minmax(0, 1fr); } /* no empt
   #view .connect { padding: 0 var(--control-pad-x-small); } /* the id outweighs the connected face's pill padding */
 }
 
-/* Multi-AI handoff dropdown (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent, or copy for any AI) */
+/* Multi-AI handoff dropdown (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent, or copy for any AI) */
 .handoff-menu { position: relative; flex: none; }
 .handoff-menu summary {
   display: flex;

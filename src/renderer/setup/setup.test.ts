@@ -28,7 +28,7 @@ test('any listed Agent passes and is named; with none, Claude Code is the sugges
   expect(row({ agent: null }, 'agent')).toMatchObject({
     ok: false,
     name: 'Claude Code',
-    detail: 'No Agent on PATH. Also works: Codex, OpenCode, Gemini CLI, Grok CLI, Cursor Agent',
+    detail: 'No Agent on PATH. Also works: Codex, OpenCode, Antigravity CLI, Grok CLI, Cursor Agent',
   })
   for (const agent of AGENTS) expect(allPass({ ...ALL, agent }), agent).toBe(true)
 })
@@ -83,7 +83,8 @@ test("Run's command comes from the fixed table by row id, the same one the row s
     for (const r of setupRows({ ...ALL, ffmpeg: false, ffmpegVersion: null, agent: null, browser: false, brew: false }, os))
       if (r.command) expect(installCommand(r.id, os), `${os} ${r.id}`).toBe(r.command)
   expect(installCommand('brew', 'mac')).toBe(BREW)
-  expect(installCommand('agent:gemini', 'mac')).toBe(AGENT_INSTALL.gemini.mac)
+  expect(installCommand('agent:agy', 'mac')).toBe(AGENT_INSTALL.agy.mac)
+  expect(installCommand('agent:gemini', 'mac')).toBeNull()
   expect(installCommand('agent:codex', 'win')).toBe(AGENT_INSTALL.codex.win)
   expect(BREW).toBe('/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"')
   for (const id of ['brew', 'skill', 'nope', '__proto__', 'toString', 'constructor', '', 'winget install Gyan.FFmpeg', 7, null, undefined, { id: 'ffmpeg' }])

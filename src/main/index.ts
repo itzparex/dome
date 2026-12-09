@@ -170,7 +170,7 @@ app.whenReady().then(() => {
     if (typeof text !== 'string' || text.length > MAX_CLIPBOARD) throw new Error('Nothing to copy, or too much')
     clipboard.writeText(text)
   })
-  // Hands off a task prompt to the selected AI agent CLI (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent) or clipboard.
+  // Hands off a task prompt to the selected AI agent CLI (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent) or clipboard.
   handle('agent:handoff', (_e, target: unknown, prompt: unknown) =>
     handoffTask({ target, prompt, projectDir, copy: (text) => clipboard.writeText(text) }),
   )

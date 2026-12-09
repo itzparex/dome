@@ -21,7 +21,7 @@ export type Checks = {
 }
 
 /** The Agent commands Setup looks for (ADR 0008), the suggested one first. */
-export const AGENTS = ['claude', 'codex', 'opencode', 'gemini', 'grok', 'cursor-agent'] as const
+export const AGENTS = ['claude', 'codex', 'opencode', 'agy', 'grok', 'cursor-agent'] as const
 export type Agent = (typeof AGENTS)[number]
 
 type Env = Record<string, string | undefined>

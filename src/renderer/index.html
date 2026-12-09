@@ -49,10 +49,10 @@
         <h2 id="guide-title">Six steps to <b>your first video.</b></h2>
         <ol>
           <li><span class="eyebrow">01</span><p><b>Open a folder</b> with your brief and references: <span class="button-name"><svg data-icon="folder-open"></svg>Open folder</span> in the Projects menu, or drop the folder on the window.</p></li>
-          <li><span class="eyebrow">02</span><p><b>Connect or hand off to your AI:</b> click <span class="button-name"><svg data-icon="plug-disconnected"></svg>Connect your agent</span> to copy the prompt, or <span class="button-name"><svg data-icon="send"></svg>Hand off</span> to launch Claude, Gemini, Codex, or another AI directly.</p></li>
+          <li><span class="eyebrow">02</span><p><b>Connect or hand off to your AI:</b> click <span class="button-name"><svg data-icon="plug-disconnected"></svg>Connect your agent</span> to copy the prompt, or <span class="button-name"><svg data-icon="send"></svg>Hand off</span> to launch Claude, Antigravity, Codex, or another AI directly.</p></li>
           <li><span class="eyebrow">03</span><p><b>Watch the Scenes arrive</b> in <span class="button-name">Scenes</span> as your Agent writes them, and play them in the viewer.</p></li>
           <li><span class="eyebrow">04</span><p><b>Drag Scenes to reorder them.</b> Pause on a Frame, press <span class="button-name"><svg data-icon="location"></svg>Note</span> and click the picture.</p></li>
-          <li><span class="eyebrow">05</span><p><b>Hand off the fixes:</b> click <span class="button-name"><svg data-icon="send"></svg>Send</span> under Notes to hand them to Claude, Gemini, or your chosen AI—or <span class="button-name"><svg data-icon="copy"></svg>Copy Prompt</span> for any AI.</p></li>
+          <li><span class="eyebrow">05</span><p><b>Hand off the fixes:</b> click <span class="button-name"><svg data-icon="send"></svg>Send</span> under Notes to hand them to Claude, Antigravity, or your chosen AI—or <span class="button-name"><svg data-icon="copy"></svg>Copy Prompt</span> for any AI.</p></li>
           <li><span class="eyebrow">06</span><p><b>Export</b> the MP4 with <span class="button-name">Export<svg data-icon="export"></svg></span> at the top right.</p></li>
         </ol>
       </div>
@@ -94,11 +94,11 @@
                   <h2>Agent</h2>
                   <div class="card">
                     <div class="row">
-                      <div><label for="handoff-agent">Default AI agent</label><p id="handoff-hint">Choose which AI opens when you hand off tasks (Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent, or Copy only).</p></div>
+                      <div><label for="handoff-agent">Default AI agent</label><p id="handoff-hint">Choose which AI opens when you hand off tasks (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent, or Copy only).</p></div>
                       <select id="handoff-agent" aria-describedby="handoff-hint">
                         <option value="auto">Auto (first installed)</option>
                         <option value="claude">Claude Code</option>
-                        <option value="gemini">Gemini CLI</option>
+                        <option value="agy">Antigravity CLI</option>
                         <option value="codex">Codex</option>
                         <option value="opencode">OpenCode</option>
                         <option value="grok">Grok CLI</option>
@@ -167,7 +167,7 @@
             <svg data-icon="plug-connected" class="on"></svg><span class="label on">Agent connected<span class="via">, copy again</span></span>
           </button>
           <details class="handoff-menu" id="handoff-menu" hidden>
-            <summary aria-label="Hand off to AI model" title="Hand off to Claude, Gemini, Codex, OpenCode, Grok, Cursor Agent, or copy for any AI"><svg data-icon="send"></svg><span class="label">Hand off</span><svg data-icon="chevron-down"></svg></summary>
+            <summary aria-label="Hand off to AI model" title="Hand off to Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent, or copy for any AI"><svg data-icon="send"></svg><span class="label">Hand off</span><svg data-icon="chevron-down"></svg></summary>
             <div class="menu" role="menu" aria-label="Choose AI agent"></div>
           </details>
           <span class="model-warning" id="connect-warning" hidden>Results depend on the AI model you use</span>
@@ -206,7 +206,7 @@
         <div id="notes-foot" hidden>
           <button class="primary" id="copy-prompt" title="Copies a prompt for your Agent to fix the open Notes"><svg data-icon="copy-checkmark" class="ok"></svg><svg data-icon="copy" class="icon"></svg><span>Copy Prompt</span></button>
           <details class="handoff-menu drop-up" id="notes-handoff">
-            <summary aria-label="Send Notes to AI agent" title="Hand off open Notes directly to Claude, Gemini, Codex, or another AI"><svg data-icon="send"></svg><span class="label">Send</span><svg data-icon="chevron-down"></svg></summary>
+            <summary aria-label="Send Notes to AI agent" title="Hand off open Notes directly to Claude, Antigravity, Codex, or another AI"><svg data-icon="send"></svg><span class="label">Send</span><svg data-icon="chevron-down"></svg></summary>
             <div class="menu" role="menu" aria-label="Send Notes to AI agent"></div>
           </details>
         </div>

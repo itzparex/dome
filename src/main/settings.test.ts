@@ -74,10 +74,13 @@ it('takes idle minutes 1 to 120, theme, and handoffAgent; refuses invalid values
   expect(withTheme(DEFAULTS, 'glass')).toEqual({ idleMinutes: 15, theme: 'glass', guideSeen: false, handoffAgent: 'auto' })
   expect(withTheme(DEFAULTS, 'system')).toEqual({ idleMinutes: 15, theme: 'system', guideSeen: false, handoffAgent: 'auto' })
   for (const bad of ['Light', 'auto', '', 'Glass', 1, null, undefined, { toString: () => 'dark' }]) expect(() => withTheme(DEFAULTS, bad)).toThrow('Theme must be dark, light, coffee, glass or system')
-  expect(withHandoffAgent(DEFAULTS, 'gemini')).toEqual({ ...DEFAULTS, handoffAgent: 'gemini' })
+  expect(withHandoffAgent(DEFAULTS, 'agy')).toEqual({ ...DEFAULTS, handoffAgent: 'agy' })
   expect(withHandoffAgent(DEFAULTS, 'claude')).toEqual({ ...DEFAULTS, handoffAgent: 'claude' })
   expect(withHandoffAgent(DEFAULTS, 'clipboard')).toEqual({ ...DEFAULTS, handoffAgent: 'clipboard' })
-  for (const bad of ['chatgpt', '', 1, null]) expect(() => withHandoffAgent(DEFAULTS, bad)).toThrow('AI agent must be')
+  for (const bad of ['chatgpt', 'gemini', '', 1, null]) expect(() => withHandoffAgent(DEFAULTS, bad)).toThrow('AI agent must be')
+  const legacyFile = join(folder(), 'settings.json')
+  writeFileSync(legacyFile, '{"version":2,"idleMinutes":15,"theme":"dark","guideSeen":false,"handoffAgent":"gemini"}')
+  expect(readSettings(legacyFile)).toEqual(DEFAULTS)
 })
 
 it('keeps the Guide seen only as true; anything else is not seen yet', () => {
