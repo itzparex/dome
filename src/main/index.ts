@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { APP_URL, handle, isAppPage, on } from './app-sender'
+import { appCsp, sceneCsp, withCspHeader } from './csp'
 import { fileUnder } from './file-under'
 import { watchProject } from './watch-project'
 import { exporting, handleExport } from './export'
@@ -97,25 +98,28 @@ function serve(req: Request) {
   const { pathname, search } = new URL(req.url)
   const devUrl = process.env.ELECTRON_RENDERER_URL
   const inProject = pathname.startsWith('/project/')
+  const csp = inProject ? sceneCsp() : appCsp({ devUrl })
   // Vite answers a stylesheet with CSS only when Accept says text/css, else with a JS module. Forwarding every header breaks the page load.
   if (!inProject && devUrl)
-    return net.fetch(devUrl + pathname + search, { headers: { accept: req.headers.get('accept') ?? '*/*' } })
+    return net
+      .fetch(devUrl + pathname + search, { headers: { accept: req.headers.get('accept') ?? '*/*' } })
+      .then((r) => withCspHeader(r, csp))
   const file = inProject
     ? projectDir && fileUnder(projectDir, pathname.slice('/project'.length))
     : fileUnder(rendererDir, pathname)
-  const notFound = () => new Response('Not found', { status: 404 })
+  const notFound = () => withCspHeader(new Response('Not found', { status: 404 }), csp)
   // net.fetch rejects on a missing file; turn that into a 404 the page can read. One that is there but cannot be read (a
   // folder, locked mid-write) is a 500, so a Project with a project.json never looks like Set-up state.
-  const failed = () => (existsSync(file!) ? new Response('Cannot read', { status: 500 }) : notFound())
+  const failed = () => (existsSync(file!) ? withCspHeader(new Response('Cannot read', { status: 500 }), csp) : notFound())
   if (!file) return notFound()
   const res = net.fetch(pathToFileURL(file).href)
-  if (!inProject) return res.catch(failed)
+  if (!inProject) return res.then((r) => withCspHeader(r, csp), failed)
   // Claude edits Project files under the open page: a reloaded Scene must refetch its shared kc.js, never reuse it (#115).
   // Audio is refetched too, as loadAudio already asks with cache: 'no-store'.
   return res.then((r) => {
     const headers = new Headers(r.headers)
     headers.set('cache-control', 'no-store')
-    return new Response(r.body, { status: r.status, statusText: r.statusText, headers })
+    return withCspHeader(new Response(r.body, { status: r.status, statusText: r.statusText, headers }), csp)
   }, failed)
 }
 

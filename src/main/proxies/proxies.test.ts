@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { inspectProject, type AssetsManifest } from '../doctor/doctor'
 import { ingestProject } from '../ingest'
@@ -296,5 +296,83 @@ describe('prepareProjectMedia', () => {
 
     const m2 = await ingestProject(dir)
     expect(m2.media.map((e) => e.file)).toEqual(['speaker.mp4'])
+  }, 60_000)
+
+  it('rejects a symlinked outside-Project video and writes zero output', async () => {
+    const outside = setupProjectWithVideo({ w: 320, h: 240, duration: 1, file: 'secret.mp4' })
+    const dir = makeTempDir()
+    symlinkSync(join(outside.dir, 'secret.mp4'), join(dir, 'linked.mp4'))
+    const manifest: AssetsManifest = {
+      version: 1,
+      project: { size: { w: 320, h: 240 }, fps: 30 },
+      media: [
+        {
+          file: 'linked.mp4',
+          kind: 'video',
+          role: 'footage',
+          referencedBy: [],
+          duration: 1,
+          width: 320,
+          height: 240,
+          fps: 30,
+          frameRateMode: 'cfr',
+          codec: 'h264',
+          pixFmt: 'yuv420p',
+          color: { space: null, transfer: null, primaries: null },
+          dv: false,
+          hdr: false,
+        },
+      ],
+      missing: [],
+      tools: { ffmpeg: '7.0', ffprobe: '7.0' },
+    }
+    const spy = vi.fn(async () => {})
+    await expect(prepareProjectMedia(dir, manifest, { runFfmpeg: spy })).rejects.toThrow(/must stay inside the Project folder/)
+    expect(spy).not.toHaveBeenCalled()
+    expect(readdirSync(dir)).toEqual(['linked.mp4'])
+  }, 60_000)
+
+  it('rejects a symlinked .dome-cache pointing outside the Project and writes nothing outside root', async () => {
+    const { dir, project } = setupProjectWithVideo({ w: 320, h: 240, duration: 1 })
+    const manifest = await inspectProject(project, dir)
+    const outside = makeTempDir('dome-proxies-outside-cache-')
+    symlinkSync(outside, join(dir, '.dome-cache'), 'junction')
+    const spy = vi.fn(async () => {})
+
+    await expect(prepareProjectMedia(dir, manifest, { runFfmpeg: spy })).rejects.toThrow(/must stay inside the Project folder/)
+    expect(spy).not.toHaveBeenCalled()
+    expect(readdirSync(outside)).toEqual([])
+  }, 60_000)
+
+  it('rejects a traversal video path in manifest.media', async () => {
+    const { dir } = setupProjectWithVideo({ w: 320, h: 240, duration: 1 })
+    const outside = setupProjectWithVideo({ w: 320, h: 240, duration: 1, file: 'escape.mp4' })
+    const manifest: AssetsManifest = {
+      version: 1,
+      project: { size: { w: 320, h: 240 }, fps: 30 },
+      media: [
+        {
+          file: `../${basename(outside.dir)}/escape.mp4`,
+          kind: 'video',
+          role: 'footage',
+          referencedBy: [],
+          duration: 1,
+          width: 320,
+          height: 240,
+          fps: 30,
+          frameRateMode: 'cfr',
+          codec: 'h264',
+          pixFmt: 'yuv420p',
+          color: { space: null, transfer: null, primaries: null },
+          dv: false,
+          hdr: false,
+        },
+      ],
+      missing: [],
+      tools: { ffmpeg: '7.0', ffprobe: '7.0' },
+    }
+    const spy = vi.fn(async () => {})
+    await expect(prepareProjectMedia(dir, manifest, { runFfmpeg: spy })).rejects.toThrow(/must stay inside the Project folder/)
+    expect(spy).not.toHaveBeenCalled()
   }, 60_000)
 })

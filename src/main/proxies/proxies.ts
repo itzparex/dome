@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
+import { join, sep } from 'node:path'
 import type { AssetsManifest } from '../doctor/doctor'
+import { fileUnder, staysUnder } from '../file-under'
 import { writeAtomic } from '../owned-writes'
 
 const PROXY_SHORT_SIDE = 540
@@ -103,20 +104,41 @@ export async function prepareProjectMedia(
   opts?: { runFfmpeg?: (args: string[]) => Promise<void> },
 ): Promise<PreparedVideoMedia[]> {
   const runFfmpeg = opts?.runFfmpeg ?? defaultRunFfmpeg
+  const root = await realpath(dir)
   const proxiesDir = join(dir, '.dome-cache', 'proxies')
   const spritesDir = join(dir, '.dome-cache', 'sprites')
+  const assertCacheSafe = async () => {
+    for (const rel of ['.dome-cache', join('.dome-cache', 'proxies'), join('.dome-cache', 'sprites')]) {
+      const target = join(dir, rel)
+      const lst = await lstat(target).catch(() => null)
+      if (!lst) continue
+      const real = await realpath(target).catch(() => null)
+      if (!real || !real.startsWith(root + sep) || !staysUnder(root, target)) {
+        throw new Error(`Proxy/sprite cache path ${rel} must stay inside the Project folder`)
+      }
+    }
+  }
   const results: PreparedVideoMedia[] = []
 
   for (const entry of manifest.media) {
     if (entry.kind !== 'video') continue
 
-    const srcPath = join(dir, entry.file)
+    const srcPath =
+      entry.file.startsWith('/') || entry.file.includes('\\')
+        ? null
+        : fileUnder(root, '/' + entry.file.split('/').map(encodeURIComponent).join('/'))
+    if (!srcPath) {
+      throw new Error(`Proxy/sprite generation failed for ${entry.file}: must stay inside the Project folder`)
+    }
+
     let st
     try {
       st = await stat(srcPath)
     } catch (e) {
       throw new Error(`Proxy/sprite generation failed for ${entry.file}: ${(e as Error).message}`)
     }
+
+    await assertCacheSafe()
 
     const key = proxyCacheKey(entry.file, st.size, st.mtimeMs)
     const proxyPath = join(proxiesDir, `${key}.mp4`)
@@ -129,6 +151,7 @@ export async function prepareProjectMedia(
       continue
     }
 
+    await assertCacheSafe()
     await mkdir(proxiesDir, { recursive: true })
     await mkdir(spritesDir, { recursive: true })
 

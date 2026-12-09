@@ -6,6 +6,7 @@ import { setIdleMinutes } from '../agent/status-ui'
 import { $, errorText } from '../dom'
 import { icon } from '../icons'
 import { probeH264 } from '../viewer/probe'
+import { installTrustedUiGuard, isTrustedUiEvent } from '../security/trusted-ui'
 import { AGENT_NAMES, osOf, setupRows } from '../setup/setup'
 import { updateView, type Run } from './updates'
 
@@ -19,6 +20,7 @@ export const showSettingsRecent = (recent: HTMLElement[]) =>
  * launch check's result and its one button). Values are saved in settings.json by main, which checks them.
  */
 export function wireSettings(recent: HTMLElement[], settings: Settings) {
+  installTrustedUiGuard(document)
   let { idleMinutes, theme, handoffAgent } = settings
   const button = $('settings') as HTMLButtonElement
   const panel = $('settings-panel') as HTMLDialogElement
@@ -47,24 +49,7 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
       if (e.key !== 'Escape' || !panel.open) return
       e.stopPropagation()
       e.preventDefault()
-      setPreferredHandoffAgent(handoffAgent)
-  onHandoffChange(() => {
-    handoffAgent = getHandoffAgent()
-    handoffSelect.value = handoffAgent
-  })
-  handoffSelect.value = handoffAgent
-  handoffSelect.addEventListener('change', async () => {
-    try {
-      handoffAgent = await dome.settings.setHandoffAgent(handoffSelect.value as HandoffTarget)
-      setPreferredHandoffAgent(handoffAgent)
-      say('')
-    } catch (e) {
-      handoffSelect.value = handoffAgent
-      say(errorText(e))
-    }
-  })
-
-  input.value = String(idleMinutes)
+      input.value = String(idleMinutes)
       panel.close()
     },
     true,
@@ -92,44 +77,35 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
     handoffSelect.value = handoffAgent
   })
   handoffSelect.value = handoffAgent
-  handoffSelect.addEventListener('change', async () => {
+  handoffSelect.addEventListener('change', async (e) => {
+    if (!isTrustedUiEvent(e)) {
+      handoffSelect.value = handoffAgent
+      return
+    }
     try {
       handoffAgent = await dome.settings.setHandoffAgent(handoffSelect.value as HandoffTarget)
       setPreferredHandoffAgent(handoffAgent)
       say('')
-    } catch (e) {
+    } catch (err) {
       handoffSelect.value = handoffAgent
-      say(errorText(e))
+      say(errorText(err))
     }
   })
 
   input.value = String(idleMinutes)
   setIdleMinutes(idleMinutes)
-  input.addEventListener('change', async () => {
+  input.addEventListener('change', async (e) => {
+    if (!isTrustedUiEvent(e)) {
+      input.value = String(idleMinutes)
+      return
+    }
     try {
       idleMinutes = await dome.settings.setIdleMinutes(input.valueAsNumber) // main refuses all but 1 to 120
       setIdleMinutes(idleMinutes)
       say('')
-    } catch (e) {
-      setPreferredHandoffAgent(handoffAgent)
-  onHandoffChange(() => {
-    handoffAgent = getHandoffAgent()
-    handoffSelect.value = handoffAgent
-  })
-  handoffSelect.value = handoffAgent
-  handoffSelect.addEventListener('change', async () => {
-    try {
-      handoffAgent = await dome.settings.setHandoffAgent(handoffSelect.value as HandoffTarget)
-      setPreferredHandoffAgent(handoffAgent)
-      say('')
-    } catch (e) {
-      handoffSelect.value = handoffAgent
-      say(errorText(e))
-    }
-  })
-
-  input.value = String(idleMinutes)
-      say(errorText(e))
+    } catch (err) {
+      input.value = String(idleMinutes)
+      say(errorText(err))
     }
   })
 
@@ -137,20 +113,27 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   const showTheme = () => radios.forEach((r) => (r.checked = r.value === theme))
   showTheme()
   for (const r of radios)
-    r.addEventListener('change', async () => {
+    r.addEventListener('change', async (e) => {
+      if (!isTrustedUiEvent(e)) {
+        showTheme()
+        return
+      }
       try {
         theme = await dome.settings.setTheme(r.value as Theme) // repaints the page; main refuses an unknown theme
         say('')
-      } catch (e) {
+      } catch (err) {
         showTheme()
-        say(errorText(e))
+        say(errorText(err))
       }
     })
 
   // Updates (#138): the version, the launch check's result, and one button for the next step.
   const update = $('update-action') as HTMLButtonElement
   let run: Run | null = null // a bridge method's name: tsc fails if the two drift apart
-  update.addEventListener('click', () => run && dome.updates[run]().then(() => say(''), (e) => say(errorText(e))))
+  update.addEventListener('click', (e) => {
+    if (!isTrustedUiEvent(e)) return
+    return run && dome.updates[run]().then(() => say(''), (err) => say(errorText(err)))
+  })
   dome.updates.onStatus((s) => {
     const view = updateView(s)
     $('update-text').textContent = view.text

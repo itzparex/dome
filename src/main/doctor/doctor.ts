@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
-import { basename, extname, join, resolve } from 'node:path'
+import { basename, extname, join, resolve, sep } from 'node:path'
+import { staysUnder } from '../file-under'
 import { writeOwned } from '../owned-writes'
 import type { Project } from '../../renderer/viewer/project'
 
@@ -115,7 +116,11 @@ export async function inspectProject(project: Project, rootDir: string): Promise
   const missing: MissingEntry[] = []
   for (const [file, referencedBy] of [...refs].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     if (listed.has(file)) continue
-    const st = await stat(join(root, file)).catch(() => null)
+    const refPath = join(root, file)
+    if (!staysUnder(root, refPath)) {
+      throw new Error(`Reference ${file} must stay inside the Project folder`)
+    }
+    const st = await stat(refPath).catch(() => null)
     // A reference that exists but is not inventory media (excluded folder, non-media extension) is neither
     // missing nor inspectable; it carries no entry. Only files that are not on disk land in missing.
     if (!st?.isFile()) missing.push({ file, referencedBy })
@@ -152,7 +157,11 @@ async function collectReferences(project: Project, root: string): Promise<Map<st
   project.audio.forEach((a, i) => add(a.file, `project.json:audio[${i}]`))
   for (const scene of project.scenes) {
     inside(scene) // the path rule everywhere: a Scene must be a file inside the Project folder
-    const html = await readFile(join(root, scene), 'utf8').catch(() => {
+    const scenePath = join(root, scene)
+    if (!staysUnder(root, scenePath)) {
+      throw new Error(`Scene ${scene} must stay inside the Project folder`)
+    }
+    const html = await readFile(scenePath, 'utf8').catch(() => {
       throw new Error(`Scene ${scene} named in project.json is missing or cannot be read`)
     })
     for (const m of html.matchAll(/domeVideo\(\s*(['"])(.+?)\1\s*\)/g)) add(m[2], `scene:${scene}:domeVideo`)
@@ -196,6 +205,12 @@ async function walkMedia(root: string): Promise<string[]> {
       if (d.isSymbolicLink()) {
         const st = await stat(full).catch(() => null)
         if (!st) continue // a broken link is not media
+        const real = await realpath(full).catch(() => null)
+        if (!real) continue
+        if (st.isDirectory() && real === root) continue
+        if (!real.startsWith(root + sep)) {
+          throw new Error(`Media ${path} must stay inside the Project folder`)
+        }
         if (st.isDirectory()) await visitDir(full, path)
         else if (st.isFile() && kindOf(path)) found.push(path)
       } else if (d.isDirectory()) {
@@ -207,8 +222,12 @@ async function walkMedia(root: string): Promise<string[]> {
   }
   const visitDir = async (full: string, path: string) => {
     const real = await realpath(full).catch(() => null)
-    if (real && seen.has(real)) return // followed once: a loop, or a second link to the same folder, stops here
-    if (real) seen.add(real)
+    if (!real) return
+    if (real !== root && !real.startsWith(root + sep)) {
+      throw new Error(`Media ${path} must stay inside the Project folder`)
+    }
+    if (seen.has(real)) return // followed once: a loop, or a second link to the same folder, stops here
+    seen.add(real)
     await visit(full, path)
   }
   await visit(root, '')

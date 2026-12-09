@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
+import { appCsp, sceneCsp } from '../main/csp'
 import type { Checks } from '../main/setup-checks'
 import { startDomeServer, type DomeServerHandle } from './app'
 
@@ -72,10 +73,27 @@ describe('localhost server', () => {
     const page = await fetch(`${srv.url}/`)
     expect(page.status).toBe(200)
     expect(page.headers.get('cache-control')).toBe('no-store')
+    const csp1 = page.headers.get('content-security-policy') ?? ''
     const html = await page.text()
+    const nonceMatch = /<script nonce="([^"]+)">/.exec(html)
+    expect(nonceMatch).not.toBeNull()
+    const nonce1 = nonceMatch![1]
+    expect(csp1).toBe(appCsp({ scriptNonce: nonce1 }))
     expect(html).toContain(`document.documentElement.dataset.platform = 'web'`)
     expect(html).toContain('window')
     expect(html).toContain('/favicon.png')
+
+    const page2 = await fetch(`${srv.url}/`)
+    const csp2 = page2.headers.get('content-security-policy') ?? ''
+    const html2 = await page2.text()
+    const nonce2 = /<script nonce="([^"]+)">/.exec(html2)?.[1]
+    expect(nonce2).toBeTruthy()
+    expect(nonce2).not.toBe(nonce1)
+    expect(csp2).toBe(appCsp({ scriptNonce: nonce2! }))
+
+    const icon = await fetch(`${srv.url}/favicon.png`)
+    expect(icon.status).toBe(200)
+    expect(icon.headers.get('content-security-policy')).toBe(appCsp())
 
     const unauth = await fetch(`${srv.url}/api/project/state`)
     expect(unauth.status).toBe(403)
@@ -102,11 +120,13 @@ describe('localhost server', () => {
     const projFile = await fetch(`${srv.url}/project/project.json`)
     expect(projFile.status).toBe(200)
     expect(projFile.headers.get('cache-control')).toBe('no-store')
+    expect(projFile.headers.get('content-security-policy')).toBe(sceneCsp())
     expect((await projFile.json()).name).toBe('Demo')
 
     const partial = await fetch(`${srv.url}/project/a.html`, { headers: { range: 'bytes=0-8' } })
     expect(partial.status).toBe(206)
     expect(partial.headers.get('content-range')).toMatch(/^bytes 0-8\//)
+    expect(partial.headers.get('content-security-policy')).toBe(sceneCsp())
     expect(await partial.text()).toBe('<!doctype')
 
     const escape = await fetch(`${srv.url}/project/%2e%2e/secret.txt`)
