@@ -721,6 +721,7 @@ async function exportHybridProject(
       width: resolution.w,
       height: resolution.h,
       expectedPixFmt: pixFmt,
+      transitions: project.transitions,
       sink: dome.hybridExport,
       signal: ctl.signal,
       onProgress: (done) => showProgress(encoding && Object.assign(encoding, { done })),

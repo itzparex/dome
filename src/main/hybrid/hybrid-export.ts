@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import type { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { proxyResolution } from '../../renderer/export/resolution'
-import { parseProject, type Audio, type Project, type Size } from '../../renderer/viewer/project'
+import { parseProject, type Audio, type Project, type Size, type Transition } from '../../renderer/viewer/project'
 import { fileUnder, staysUnder } from '../file-under'
 import { audioInputs } from '../mix'
 import { validateProjectExport } from '../orchestration/export-preflight'
@@ -168,10 +168,20 @@ async function assertContainedUnderCache(root: string, target: string): Promise<
 
 function buildProxyTarget(
   root: string,
-  parts: { footage: string; targetSize: Size; fps: number; pixFmt: HybridPixFmt; crf: number },
+  parts: { footage: string; targetSize: Size; fps: number; pixFmt: HybridPixFmt; crf: number; transitions?: Transition[] },
 ): string {
   const hash = createHash('sha256')
-    .update(JSON.stringify([parts.footage, parts.targetSize.w, parts.targetSize.h, parts.fps, parts.pixFmt, parts.crf]))
+    .update(
+      JSON.stringify([
+        parts.footage,
+        parts.targetSize.w,
+        parts.targetSize.h,
+        parts.fps,
+        parts.pixFmt,
+        parts.crf,
+        ...(parts.transitions?.length ? [parts.transitions] : []),
+      ]),
+    )
     .digest('hex')
   return join(root, '.dome-cache', 'hybrid', `${hash}.mp4`)
 }
@@ -428,8 +438,20 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
 
       const defaultName = safeDefaultExportName(req.defaultName, project.name)
 
-      if (mode === 'proxy') {
-        await assertContainedUnderCache(root, buildProxyTarget(root, { footage: String(req.footage ?? ''), targetSize, fps, pixFmt, crf }))
+      const proxyTarget =
+        mode === 'proxy'
+          ? buildProxyTarget(root, {
+              footage: typeof req.footage === 'string' ? req.footage : '',
+              targetSize,
+              fps,
+              pixFmt,
+              crf,
+              transitions: project.transitions,
+            })
+          : null
+
+      if (proxyTarget) {
+        await assertContainedUnderCache(root, proxyTarget)
       }
 
       await validateProjectExport(root, undefined, { target: targetSize, allowProxy: mode === 'proxy' })
@@ -449,7 +471,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         if (!picked) return null
         target = resolve(picked)
       } else {
-        target = buildProxyTarget(root, { footage: req.footage as string, targetSize, fps, pixFmt, crf })
+        target = proxyTarget!
         await assertContainedUnderCache(root, target)
         await mkdir(dirname(target), { recursive: true })
         if (!staysUnder(root, dirname(target)) || !staysUnder(root, target)) {

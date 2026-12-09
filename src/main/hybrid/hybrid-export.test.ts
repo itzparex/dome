@@ -2,7 +2,7 @@ import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_pr
 import { EventEmitter } from 'node:events'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ownLanded } from '../owned-writes'
@@ -260,6 +260,8 @@ describe.skipIf(skipFfmpeg)('hybrid-export real FFmpeg end-to-end pipeline', () 
       expect(vStream?.width).toBe(size.w)
       expect(vStream?.height).toBe(size.h)
       expect(vStream?.color_space).toBe('bt709')
+      expect(vStream?.color_transfer).toBe('bt709')
+      expect(vStream?.color_primaries).toBe('bt709')
       expect(aStream?.codec_name).toBe('aac')
 
       const rms = measureAudioRms(finished.target)
@@ -710,6 +712,68 @@ describe('hybrid-export preflight, security, backpressure, mutual exclusion, and
         }),
       ).rejects.toThrow()
       expect(existsSync(join(escapedTarget, 'hybrid'))).toBe(false)
+    }, 30_000)
+
+    it('includes project transitions in proxy cache key while preserving hash when transitions are omitted', async () => {
+      const clipBytes = readFileSync(join(validDir, 'clip.mp4'))
+      const makeExporterForDir = (dir: string) => {
+        const child = createFakeChild()
+        return createHybridExporter({
+          projectDir: () => dir,
+          spawn: (() => {
+            queueMicrotask(() => child.emit('spawn'))
+            return child
+          }) as unknown as typeof spawn,
+        })
+      }
+
+      // Single scene without transitions vs empty [] transitions -> identical proxy hash
+      const noTransDir = makeProject({ files: { 'clip.mp4': clipBytes }, project: { scenes: ['scene.html'] } })
+      const emptyTransDir = makeProject({ files: { 'clip.mp4': clipBytes }, project: { scenes: ['scene.html'], transitions: [] } })
+      const req = { mode: 'proxy' as const, footage: 'clip.mp4', width: PROXY_SIZE.w, height: PROXY_SIZE.h, fps: 30 as const, pixFmt: 'BGRA' }
+
+      const expNoTrans = makeExporterForDir(noTransDir)
+      const resNoTrans = await expNoTrans.begin(req)
+      await expNoTrans.abort()
+
+      const expEmptyTrans = makeExporterForDir(emptyTransDir)
+      const resEmptyTrans = await expEmptyTrans.begin(req)
+      await expEmptyTrans.abort()
+
+      expect(basename(resEmptyTrans!.target)).toBe(basename(resNoTrans!.target))
+
+      // Two scenes without transitions vs with 0.5s crossfade vs 0.75s crossfade -> distinct proxy hashes
+      const twoNoTransDir = makeProject({
+        files: { 'clip.mp4': clipBytes },
+        scenes: { 'scene.html': '<canvas id="c"></canvas>', 's2.html': '<!doctype html><canvas id="c" width="1080" height="1920"></canvas>' },
+        project: { scenes: ['scene.html', 's2.html'] },
+      })
+      const twoXfade05Dir = makeProject({
+        files: { 'clip.mp4': clipBytes },
+        scenes: { 'scene.html': '<canvas id="c"></canvas>', 's2.html': '<!doctype html><canvas id="c" width="1080" height="1920"></canvas>' },
+        project: { scenes: ['scene.html', 's2.html'], transitions: [{ kind: 'crossfade', duration: 0.5 }] },
+      })
+      const twoXfade075Dir = makeProject({
+        files: { 'clip.mp4': clipBytes },
+        scenes: { 'scene.html': '<canvas id="c"></canvas>', 's2.html': '<!doctype html><canvas id="c" width="1080" height="1920"></canvas>' },
+        project: { scenes: ['scene.html', 's2.html'], transitions: [{ kind: 'crossfade', duration: 0.75 }] },
+      })
+
+      const expTwoNoTrans = makeExporterForDir(twoNoTransDir)
+      const resTwoNoTrans = await expTwoNoTrans.begin(req)
+      await expTwoNoTrans.abort()
+
+      const expTwoXfade05 = makeExporterForDir(twoXfade05Dir)
+      const resTwoXfade05 = await expTwoXfade05.begin(req)
+      await expTwoXfade05.abort()
+
+      const expTwoXfade075 = makeExporterForDir(twoXfade075Dir)
+      const resTwoXfade075 = await expTwoXfade075.begin(req)
+      await expTwoXfade075.abort()
+
+      expect(basename(resTwoNoTrans!.target)).toBe(basename(resNoTrans!.target))
+      expect(basename(resTwoXfade05!.target)).not.toBe(basename(resTwoNoTrans!.target))
+      expect(basename(resTwoXfade075!.target)).not.toBe(basename(resTwoXfade05!.target))
     }, 30_000)
 
     it('fails closed on writeFrame byte-length mismatch (w * h * 4)', async () => {

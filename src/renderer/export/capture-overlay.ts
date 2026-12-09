@@ -1,4 +1,6 @@
 import { mapPixelFormat, type HybridPixFmt } from '../../main/hybrid/pixel-format'
+import { parseTransition, type Transition } from '../viewer/project'
+import { frameCount } from '../viewer/project-time'
 import { drawEachFrame, type Scene } from './draw-each-frame'
 
 export interface VideoFrameLike {
@@ -27,10 +29,17 @@ export type CaptureOverlayOptions = {
   width: number
   height: number
   expectedPixFmt: HybridPixFmt
+  transitions?: Transition[]
   sink: OverlaySink
   signal: AbortSignal
   onProgress: (done: number) => void
   createFrame?: VideoFrameFactory
+}
+
+type BufferState = {
+  rawBuf: Uint8Array
+  rowBytes: number
+  frameBytes: number
 }
 
 function assertPositiveDimensions(width: number, height: number): void {
@@ -112,9 +121,108 @@ export function probeCanvasPixelFormat(
   }
 }
 
+async function captureFrameFromCanvas(
+  canvas: CanvasImageSource,
+  width: number,
+  height: number,
+  expectedPixFmt: HybridPixFmt,
+  createFrame: VideoFrameFactory,
+  signal: AbortSignal,
+  state: BufferState,
+  tightBuf: Uint8Array,
+  copyIntoTight: boolean,
+): Promise<Uint8Array> {
+  signal.throwIfAborted()
+  const frame = createFrame(canvas)
+  try {
+    const { rawFormat, pixFmt, allocBytes } = validateFrame(frame, width, height, state.frameBytes)
+    if (pixFmt !== expectedPixFmt) {
+      throw new Error(
+        `VideoFrame pixel format drifted mid-stream: expected ${expectedPixFmt}, got ${pixFmt} (${JSON.stringify(rawFormat)})`,
+      )
+    }
+    if (allocBytes > state.rawBuf.byteLength) {
+      state.rawBuf = new Uint8Array(allocBytes)
+    }
+    const layouts = await frame.copyTo(state.rawBuf)
+    signal.throwIfAborted()
+    const chunk = unpackFrame(state.rawBuf, tightBuf, layouts, width, height, state.rowBytes, state.frameBytes)
+    if (copyIntoTight && chunk !== tightBuf) {
+      tightBuf.set(chunk)
+      return tightBuf
+    }
+    return chunk
+  } finally {
+    frame.close()
+  }
+}
+
+function validateTransitions(
+  scenes: OverlayScene[],
+  transitions: Transition[] | undefined,
+  fps: number,
+): { counts: number[]; overlaps: number[]; totalOutputFrames: number } | null {
+  if (transitions === undefined) return null
+  if (!Array.isArray(transitions) || transitions.length !== scenes.length - 1) {
+    throw new Error(
+      `Expected ${scenes.length - 1} transitions for ${scenes.length} Scenes, got ${Array.isArray(transitions) ? transitions.length : JSON.stringify(transitions)}`,
+    )
+  }
+  if (transitions.length === 0) return null
+
+  const parsed = transitions.map((t, i) => parseTransition(t, `transitions[${i}]`))
+  const counts = scenes.map((s) => frameCount(s.total, fps))
+  const overlaps = parsed.map((t, i) => {
+    const frames = Math.round(t.duration * fps)
+    if (frames < 1) {
+      throw new Error(`transitions[${i}] duration ${t.duration}s is shorter than 1 frame at ${fps} fps`)
+    }
+    return frames
+  })
+
+  for (let i = 0; i < scenes.length; i++) {
+    const inOverlap = i > 0 ? overlaps[i - 1]! : 0
+    const outOverlap = i < overlaps.length ? overlaps[i]! : 0
+    const solo = counts[i]! - inOverlap - outOverlap
+    if (solo < 1) {
+      throw new Error(
+        `Scene ${i} (${counts[i]} frames) has insufficient solo frames (${solo}) after transition overlaps (${inOverlap} in, ${outOverlap} out)`,
+      )
+    }
+  }
+
+  const totalSceneFrames = counts.reduce((a, b) => a + b, 0)
+  const totalOverlapFrames = overlaps.reduce((a, b) => a + b, 0)
+  return { counts, overlaps, totalOutputFrames: totalSceneFrames - totalOverlapFrames }
+}
+
 /**
- * Draws every overlay Scene frame in Project order and streams tight BGRA/RGBA bytes via WebCodecs VideoFrame +
- * copyTo into `sink.writeFrame`, unpadding any GPU row stride with single-buffer reuse across the stream.
+ * Premultiplied-alpha linear interpolation between two tight RGBA/BGRA frames (byte `i + 3` is alpha in both),
+ * preventing dark fringes when blending opaque and transparent overlay pixels.
+ */
+function blendPremultiplied(tightA: Uint8Array, tightB: Uint8Array, out: Uint8Array, w: number): void {
+  const invW = 1 - w
+  for (let i = 0; i < out.byteLength; i += 4) {
+    const aA = tightA[i + 3]! / 255
+    const aB = tightB[i + 3]! / 255
+    const aOut = invW * aA + w * aB
+    out[i + 3] = Math.min(255, Math.round(aOut * 255))
+    if (aOut <= 1e-6) {
+      out[i] = out[i + 1] = out[i + 2] = 0
+    } else {
+      const wA = invW * aA
+      const wB = w * aB
+      out[i] = Math.min(255, Math.round((wA * tightA[i]! + wB * tightB[i]!) / aOut))
+      out[i + 1] = Math.min(255, Math.round((wA * tightA[i + 1]! + wB * tightB[i + 1]!) / aOut))
+      out[i + 2] = Math.min(255, Math.round((wA * tightA[i + 2]! + wB * tightB[i + 2]!) / aOut))
+    }
+  }
+}
+
+/**
+ * Draws every overlay Scene frame in Project order (including symmetric crossfades when `transitions` are given)
+ * and streams tight BGRA/RGBA bytes via WebCodecs VideoFrame + copyTo into `sink.writeFrame`, unpadding any GPU
+ * row stride with pre-allocated buffer reuse across the stream.
  */
 export async function captureOverlay({
   scenes,
@@ -122,6 +230,7 @@ export async function captureOverlay({
   width,
   height,
   expectedPixFmt,
+  transitions,
   sink,
   signal,
   onProgress,
@@ -131,37 +240,58 @@ export async function captureOverlay({
   if (expectedPixFmt !== 'bgra' && expectedPixFmt !== 'rgba') {
     throw new Error(`Unsupported expected pixel format ${JSON.stringify(expectedPixFmt)}`)
   }
+  const plan = validateTransitions(scenes, transitions, fps)
   const rowBytes = width * 4
   const frameBytes = rowBytes * height
-  let rawBuf = new Uint8Array(frameBytes)
-  const tightBuf = new Uint8Array(frameBytes)
+  const state: BufferState = { rawBuf: new Uint8Array(frameBytes), rowBytes, frameBytes }
+  const tightA = new Uint8Array(frameBytes)
 
-  await drawEachFrame({
-    scenes,
-    fps,
-    signal,
-    onProgress,
-    add: async (scene) => {
-      signal.throwIfAborted()
-      const frame = createFrame(scene.canvas)
-      let chunk: Uint8Array
-      try {
-        const { rawFormat, pixFmt, allocBytes } = validateFrame(frame, width, height, frameBytes)
-        if (pixFmt !== expectedPixFmt) {
-          throw new Error(
-            `VideoFrame pixel format drifted mid-stream: expected ${expectedPixFmt}, got ${pixFmt} (${JSON.stringify(rawFormat)})`,
-          )
-        }
-        if (allocBytes > rawBuf.byteLength) {
-          rawBuf = new Uint8Array(allocBytes)
-        }
-        const layouts = await frame.copyTo(rawBuf)
-        signal.throwIfAborted()
-        chunk = unpackFrame(rawBuf, tightBuf, layouts, width, height, rowBytes, frameBytes)
-      } finally {
-        frame.close()
+  const capture = (canvas: CanvasImageSource, tightBuf: Uint8Array, copyIntoTight: boolean) =>
+    captureFrameFromCanvas(canvas, width, height, expectedPixFmt, createFrame, signal, state, tightBuf, copyIntoTight)
+
+  if (!plan) {
+    await drawEachFrame({
+      scenes,
+      fps,
+      signal,
+      onProgress,
+      add: async (scene) => {
+        await sink.writeFrame(await capture(scene.canvas, tightA, false))
+      },
+    })
+    return
+  }
+
+  const tightB = new Uint8Array(frameBytes)
+  const outBuf = new Uint8Array(frameBytes)
+  let emitted = 0
+
+  const renderAndCapture = async (scene: OverlayScene, t: number, tightBuf: Uint8Array, copyIntoTight: boolean) => {
+    signal.throwIfAborted()
+    await scene.renderAt(t)
+    return capture(scene.canvas, tightBuf, copyIntoTight)
+  }
+
+  for (let i = 0; i < scenes.length; i++) {
+    const scene = scenes[i]!
+    const soloStart = i > 0 ? plan.overlaps[i - 1]! : 0
+    const outOverlap = i < plan.overlaps.length ? plan.overlaps[i]! : 0
+    const soloEnd = plan.counts[i]! - outOverlap
+
+    for (let f = soloStart; f < soloEnd; f++) {
+      await sink.writeFrame(await renderAndCapture(scene, f / fps, tightA, false))
+      onProgress(++emitted / plan.totalOutputFrames)
+    }
+
+    if (outOverlap > 0) {
+      const nextScene = scenes[i + 1]!
+      for (let k = 0; k < outOverlap; k++) {
+        const bufA = await renderAndCapture(scene, (soloEnd + k) / fps, tightA, true)
+        const bufB = await renderAndCapture(nextScene, k / fps, tightB, false)
+        blendPremultiplied(bufA, bufB, outBuf, (k + 0.5) / outOverlap)
+        await sink.writeFrame(outBuf)
+        onProgress(++emitted / plan.totalOutputFrames)
       }
-      await sink.writeFrame(chunk)
-    },
-  })
+    }
+  }
 }
