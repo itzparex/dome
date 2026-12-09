@@ -137,6 +137,9 @@ describe('SKILL.md — Code split & A5 Tier 2 escape hatch + sandbox boundaries'
     expect(skill).toContain('`{ t, frame, fps, duration, progress, width, height, scale, data }`')
     expect(skill).toContain('export async function setup(init)')
     expect(skill).toContain('`{ width, height, scale, fps, duration, loadImage, openVideo }`')
+    expect(skill).not.toContain('await init.openVideo(')
+    expect(skill).toMatch(/const v = init\.openVideo\('speaker\.mp4'\);\s*await v\.ready/)
+    expect(skill).toContain('await v.frameAt(state.t)')
     expect(skill).toMatch(/export const EVENTS = \[\{ name, t \}\]/)
   })
 
@@ -145,6 +148,7 @@ describe('SKILL.md — Code split & A5 Tier 2 escape hatch + sandbox boundaries'
     expect(skill).toContain('window.TOTAL')
     expect(skill).toContain('window.renderAt(t)')
     expect(skill).toContain('window.renderFrame(ctx, state)')
+    expect(skill).toMatch(/auto-sizes `#c` when `window\.renderFrame\(ctx, state\)` is defined without `window\.renderAt`/i)
     expect(skill).toContain('window.ready')
     expect(skill).toContain('/dome-video.js')
     expect(skill).toContain('three.js')
@@ -197,11 +201,16 @@ describe('SKILL.md — A11 resolution lock, A12 transitions, A7 hybrid footage, 
     expect(skill).toContain('words: [{ word, start, end }]')
   })
 
-  it('clearly distinguishes check-scenes.mjs checks from verifyProject / export:check preflight', () => {
+  it('clearly distinguishes check-scenes.mjs checks from openProject / export:check / verifyProject', () => {
     expect(skill).toMatch(/What `check-scenes\.mjs` checks directly:/)
-    expect(skill).toMatch(
-      /What DOME's `verifyProject` and `export:check` preflight \(`validateScene`, `validateProjectExport`\) additionally enforce/,
-    )
+    expect(skill).toContain('openProject')
+    expect(skill).toContain('export:check')
+    expect(skill).toContain('findTier2LimitViolation')
+    expect(skill).toContain('assertSinglePlanResolution')
+    expect(skill).toContain('verifyProject')
+    expect(skill).toContain('validateScene')
+    expect(skill).toContain('validateProjectExport')
+    expect(skill).toMatch(/check-scenes\.mjs` enforces the `<= 2` Tier 2[\s\S]*verifyProject` emits the literal code token `tier2_limit_exceeded`/)
     expect(skill).toContain('missing_asset')
     expect(skill).toContain('blank_frame')
     expect(skill).toContain('(frameCount - 1) / fps')
