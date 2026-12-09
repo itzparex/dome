@@ -69,6 +69,11 @@
       "extendInfo": {
         "NSAppleEventsUsageDescription": "DOME opens Terminal to run a Setup install command you chose."
       }
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "itzparex",
+      "repo": "Dome"
     }
   }
 }

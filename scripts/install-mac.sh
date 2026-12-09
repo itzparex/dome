@@ -9,7 +9,7 @@ set -euo pipefail
 main() {
   [ "$(uname -s)" = Darwin ] || fail "This installs DOME on a Mac."
 
-  local apps="${DOME_APPS:-/Applications}" url="${DOME_DMG_URL:-}" repo="${DOME_REPO:-}"
+  local apps="${DOME_APPS:-/Applications}" url="${DOME_DMG_URL:-}" repo="${DOME_REPO:-itzparex/Dome}"
   if [ -z "$url" ]; then
     [ -n "$repo" ] || fail "Set DOME_DMG_URL or DOME_REPO (owner/repo) to download DOME."
     local dmgs
