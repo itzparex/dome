@@ -28,6 +28,27 @@ export async function audioInputs(dir: string, list: unknown): Promise<AudioInpu
 }
 
 /**
+ * Build the ffmpeg filter_complex audio-mixing graph for `audio` inputs starting at `firstInputIndex`.
+ * Produces `[mix]` in 48 kHz stereo with WebAudio-matched pan/volume/adelay semantics and trailing `apad`.
+ */
+export function audioFiltergraph(audio: AudioInput[], firstInputIndex = 1): string {
+  // Every input to 48 kHz stereo so amix takes them. pan copies mono (FC) to both sides at full level, as the editor's
+  // WebAudio does; ffmpeg's own upmix would play it 3 dB quieter. Surrounds fold in at 0.707, as WebAudio's do.
+  // shortcut: a 5.1 file's centre also goes in at full level (WebAudio: 0.707, 3 dB softer), since pan cannot tell
+  // mono's FC from 5.1's, and channels other than FL FR FC SL SR BL BR (BC, FLC, FRC, LFE) are dropped; probe channel
+  // layouts if Projects start using surround files.
+  // normalize=0 keeps each file at its own volume, not 1/n. apad + -shortest: silence after the last sound, cut where
+  // the video ends. adelay takes at most 2^31-1 ms; a start that late is past any video anyway.
+  const lanes = audio.map(
+    (a, i) =>
+      `[${i + firstInputIndex}:a]pan=stereo|FL=FL+FC+0.707*SL+0.707*BL|FR=FR+FC+0.707*SR+0.707*BR,aresample=48000,volume=${a.volume},` +
+      `adelay=${Math.min(Math.round(a.start * 1000), 2 ** 31 - 1)}:all=1[a${i}]`,
+  )
+  const mix = `${audio.map((_, i) => `[a${i}]`).join('')}amix=inputs=${audio.length}:normalize=0,apad[mix]`
+  return [...lanes, mix].join(';')
+}
+
+/**
  * ffmpeg args that copy the encoded H.264 into out (faststart, BT.709 tags) and, when there is audio, mix every file at
  * its start and volume into one AAC track cut to the video's length. No audio: video only.
  */
@@ -38,19 +59,6 @@ export function remuxArgs(encoded: string, audio: AudioInput[], out: string) {
   const tail = ['-movflags', '+faststart', '-f', 'mp4', out]
   const head = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'mp4', '-i', encoded]
   if (!audio.length) return [...head, ...video, ...tail]
-  // Every input to 48 kHz stereo so amix takes them. pan copies mono (FC) to both sides at full level, as the editor's
-  // WebAudio does; ffmpeg's own upmix would play it 3 dB quieter. Surrounds fold in at 0.707, as WebAudio's do.
-  // shortcut: a 5.1 file's centre also goes in at full level (WebAudio: 0.707, 3 dB softer), since pan cannot tell
-  // mono's FC from 5.1's, and channels other than FL FR FC SL SR BL BR (BC, FLC, FRC, LFE) are dropped; probe channel
-  // layouts if Projects start using surround files.
-  // normalize=0 keeps each file at its own volume, not 1/n. apad + -shortest: silence after the last sound, cut where
-  // the video ends. adelay takes at most 2^31-1 ms; a start that late is past any video anyway.
-  const lanes = audio.map(
-    (a, i) =>
-      `[${i + 1}:a]pan=stereo|FL=FL+FC+0.707*SL+0.707*BL|FR=FR+FC+0.707*SR+0.707*BR,aresample=48000,volume=${a.volume},` +
-      `adelay=${Math.min(Math.round(a.start * 1000), 2 ** 31 - 1)}:all=1[a${i}]`,
-  )
-  const mix = `${audio.map((_, i) => `[a${i}]`).join('')}amix=inputs=${audio.length}:normalize=0,apad[mix]`
-  return [...head, ...audio.flatMap((a) => ['-i', a.path]), '-filter_complex', [...lanes, mix].join(';'),
+  return [...head, ...audio.flatMap((a) => ['-i', a.path]), '-filter_complex', audioFiltergraph(audio, 1),
     '-map', '0:v', '-map', '[mix]', ...video, '-c:a', 'aac', '-b:a', '192k', '-shortest', ...tail]
 }
