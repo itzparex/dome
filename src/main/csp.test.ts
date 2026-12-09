@@ -5,11 +5,25 @@ describe('csp', () => {
   test('appCsp returns the strict offline production baseline', () => {
     const csp = appCsp()
     expect(csp).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; frame-src 'self' dome-scene:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
     )
     expect(csp).not.toMatch(/\bhttps?:/)
     expect(csp).not.toContain('*')
     expect(csp).not.toContain("'unsafe-eval'")
+  })
+
+  test('appCsp validates sceneOrigin and allows dome-scene://scene or loopback scene servers without duplicates', () => {
+    expect(appCsp({ sceneOrigin: 'dome-scene://scene' })).toContain("frame-src 'self' dome-scene:;")
+    expect(appCsp({ sceneOrigin: 'http://127.0.0.1:4321' })).toContain(
+      "frame-src 'self' dome-scene: http://127.0.0.1:4321;",
+    )
+    expect(appCsp({ devUrl: 'http://localhost:5173', sceneOrigin: 'http://localhost:4321' })).toContain(
+      "frame-src 'self' dome-scene: http://localhost:4321;",
+    )
+
+    expect(() => appCsp({ sceneOrigin: 'dome-scene://other' })).toThrow(/sceneOrigin/i)
+    expect(() => appCsp({ sceneOrigin: 'https://evil.example:4321' })).toThrow(/sceneOrigin/i)
+    expect(() => appCsp({ sceneOrigin: 'not-a-url' })).toThrow(/sceneOrigin/i)
   })
 
   test('appCsp adds script nonce when provided and rejects unsafe nonce values', () => {

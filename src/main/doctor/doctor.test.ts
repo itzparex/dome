@@ -399,4 +399,43 @@ describe('doctor: full media manifest at drop', () => {
     expect(lastOwnWrite(join(root, 'assets.json'))).toBe(text)
     expect(ownWrite(join(root, 'assets.json'))).toBe(true)
   }, 60_000)
+
+  it('scans Tier 2 .js/.mjs scenes for openVideo and loadImage references without matching bare setup identifiers', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dome-doctor-tier2-'))
+    const outside = mkdtempSync(join(tmpdir(), 'dome-doctor-tier2-secret-'))
+    try {
+      copyFileSync(join(root, 'speaker.mp4'), join(dir, 'speaker.mp4'))
+      copyFileSync(join(root, 'poster.png'), join(dir, 'poster.png'))
+      writeFileSync(
+        join(dir, 'fx.js'),
+        `export const duration = 3
+export async function setup({ loadImage, openVideo }) {
+  const img = await loadImage('poster.png')
+  const missImg = await loadImage("missing-still.png")
+  const vid = openVideo('speaker.mp4')
+  const missVid = openVideo("missing-clip.mp4")
+  // bare call without string literal should not crash or pollute refs
+  const dyn = (x) => loadImage(x)
+  return { img, missImg, vid, missVid, dyn }
+}
+export function renderFrame() {}
+`,
+      )
+      const m = await inspectProject(p({ scenes: ['fx.js'] }), dir)
+      expect(m.media.find((e) => e.file === 'poster.png')?.referencedBy).toEqual(['scene:fx.js:loadImage'])
+      expect(m.media.find((e) => e.file === 'speaker.mp4')?.referencedBy).toEqual(['scene:fx.js:openVideo'])
+      expect(m.missing).toEqual([
+        { file: 'missing-clip.mp4', referencedBy: ['scene:fx.js:openVideo'] },
+        { file: 'missing-still.png', referencedBy: ['scene:fx.js:loadImage'] },
+      ])
+
+      writeFileSync(join(outside, 'secret.txt'), 'TOPSECRET')
+      symlinkSync(join(outside, 'secret.txt'), join(dir, 'leak.txt'))
+      writeFileSync(join(dir, 'fx.js'), 'export const duration = 3\nexport async function setup({ loadImage }) { return loadImage("leak.txt") }\nexport function renderFrame() {}')
+      await expect(inspectProject(p({ scenes: ['fx.js'] }), dir)).rejects.toThrow(/must stay inside the Project folder/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(outside, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

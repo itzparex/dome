@@ -63,6 +63,35 @@ describe('validateProjectExport — the wired export path fails closed', () => {
     write('mismatch.json', JSON.stringify(validScene({ size: { w: 1920, h: 1080 } })))
     await expect(validateProjectExport(dir)).rejects.toThrow(/size_mismatch/)
   })
+
+  it('refuses > 2 Tier 2 escape-hatch Scenes (3 .js, 1 .json + 3 .html, or 3 renderFrame .html) while allowing 2 .js and >=3 legacy renderAt .html', async () => {
+    write('a.js', 'export const duration = 3; export function renderFrame() {}')
+    write('b.mjs', 'export const duration = 3; export function renderFrame() {}')
+    write('c.js', 'export const duration = 3; export function renderFrame() {}')
+    projectJson(['a.js', 'b.mjs'])
+    await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 0 })
+
+    projectJson(['a.js', 'b.mjs', 'c.js'])
+    await expect(validateProjectExport(dir)).rejects.toThrow(/at most 2 Tier 2 escape-hatch Scenes/)
+
+    write('intro.json', JSON.stringify(validScene()))
+    write('h1.html', '<canvas id="c" width="1080" height="1920"></canvas><script>window.TOTAL=3;window.renderAt=()=>{}</script>')
+    write('h2.html', '<canvas id="c" width="1080" height="1920"></canvas><script>window.TOTAL=3;window.renderAt=()=>{}</script>')
+    write('h3.html', '<canvas id="c" width="1080" height="1920"></canvas><script>window.TOTAL=3;window.renderAt=()=>{}</script>')
+    projectJson(['intro.json', 'h1.html', 'h2.html', 'h3.html'])
+    await expect(validateProjectExport(dir)).rejects.toThrow(/at most 2 Tier 2 escape-hatch Scenes/)
+
+    // Legacy renderAt-only HTML > 2 passes
+    projectJson(['h1.html', 'h2.html', 'h3.html'])
+    await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 0 })
+
+    // 3 renderFrame HTML scenes fail closed even without any .json or .js
+    write('rf1.html', '<canvas id="c"></canvas><script>window.TOTAL=3;window.renderFrame=()=>{}</script>')
+    write('rf2.html', '<canvas id="c"></canvas><script>window.TOTAL=3;function renderFrame(){}</script>')
+    write('rf3.html', '<canvas id="c"></canvas><script>window.TOTAL=3;renderFrame=()=>{}</script>')
+    projectJson(['rf1.html', 'rf2.html', 'rf3.html'])
+    await expect(validateProjectExport(dir)).rejects.toThrow(/at most 2 Tier 2 escape-hatch Scenes/)
+  })
 })
 
 describe('validateProjectExport — A11 one output resolution per plan', () => {

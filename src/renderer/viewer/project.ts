@@ -1,3 +1,5 @@
+import { findTier2LimitViolation } from '../../main/scene-sandbox'
+
 export type Size = { w: number; h: number }
 /** An Audio file: `file` inside the Project folder, played from `start` (Project time) at `volume` 0..1. */
 export type Audio = { file: string; start: number; volume: number }
@@ -33,6 +35,8 @@ export function parseProject(json: any): Project {
   if (!Array.isArray(scenes) || !scenes.length || !scenes.every((s) => typeof s === 'string' && s)) throw new Error('project.json: "scenes" must list at least one Scene file name')
   const bad = scenes.find(outside)
   if (bad) throw new Error(`project.json: Scene "${bad}" must be a file inside the Project folder`)
+  const tier2Violation = findTier2LimitViolation(scenes)
+  if (tier2Violation) throw new Error(`project.json: ${tier2Violation.message}`)
   if (footage !== undefined) {
     if (typeof footage !== 'string' || footage.trim().length === 0) throw new Error('project.json: "footage" must name a video file')
     if (outside(footage)) throw new Error(`project.json: footage "${footage}" must be a file inside the Project folder`)

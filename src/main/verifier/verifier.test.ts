@@ -424,4 +424,69 @@ describe('verifyProject — Tier 2 .html subprocess and pixel blank-frame checks
     expect(createdStillsDir).toContain('dome-verify-stills-')
     expect(existsSync(createdStillsDir)).toBe(false)
   }, 60_000)
+
+  it('enforces tier2_limit_exceeded for 3 .js/.mjs scenes, 1 .json + 3 .html scenes, and 3 renderFrame .html scenes', async () => {
+    const dirJs = tempDir('dome-verify-tier2-js-')
+    for (const f of ['a.js', 'b.mjs', 'c.js']) {
+      writeFileSync(join(dirJs, f), 'export const duration = 3; export function renderFrame(ctx) { ctx.fillStyle = "#f0a726"; ctx.fillRect(0,0,1080,1920) }')
+    }
+    writeProject(dirJs, { scenes: ['a.js', 'b.mjs', 'c.js'] })
+    const rJs = await verifyProject(dirJs)
+    expect(rJs.ok).toBe(false)
+    expect(rJs.issues).toContainEqual(expect.objectContaining({ code: 'tier2_limit_exceeded', target: 'project.json' }))
+
+    const dirMixed = tempDir('dome-verify-tier2-mix-')
+    writeFileSync(join(dirMixed, 'intro.json'), JSON.stringify(jsonScene()))
+    for (const f of ['a.html', 'b.html', 'c.html']) cpSync(HELLO_HTML, join(dirMixed, f))
+    writeProject(dirMixed, { scenes: ['intro.json', 'a.html', 'b.html', 'c.html'] })
+    const rMixed = await verifyProject(dirMixed)
+    expect(rMixed.ok).toBe(false)
+    expect(rMixed.issues).toContainEqual(expect.objectContaining({ code: 'tier2_limit_exceeded', target: 'project.json' }))
+
+    const dirRf = tempDir('dome-verify-tier2-rf-')
+    for (const f of ['a.html', 'b.html', 'c.html']) {
+      writeFileSync(join(dirRf, f), '<canvas id="c"></canvas><script>window.TOTAL = 3; window.renderFrame = () => {}</script>')
+    }
+    writeProject(dirRf, { scenes: ['a.html', 'b.html', 'c.html'] })
+    const rRf = await verifyProject(dirRf)
+    expect(rRf.ok).toBe(false)
+    expect(rRf.issues).toContainEqual(expect.objectContaining({ code: 'tier2_limit_exceeded', target: 'project.json' }))
+  }, 60_000)
+
+  it('verifies .js/.mjs renderFrame Scenes through check-scenes.mjs and catches blank_frame and render errors', async () => {
+    const dirPass = tempDir('dome-verify-tier2-pass-')
+    ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=64x64', '-frames:v', '1'], join(dirPass, 'badge.png'))
+    writeFileSync(
+      join(dirPass, 'fx.mjs'),
+      `export const duration = 3
+export async function setup({ loadImage }) {
+  const img = await loadImage('badge.png')
+  return { img }
+}
+export function renderFrame(ctx, state) {
+  ctx.fillStyle = '#f0a726'
+  ctx.fillRect(0, 0, state.width, state.height)
+  ctx.drawImage(state.data.img, 40, 40, 120, 120)
+}
+`,
+    )
+    writeProject(dirPass, { scenes: ['fx.mjs'] })
+    const passReport = await verifyProject(dirPass)
+    expect(passReport.ok).toBe(true)
+    expect(passReport.issues).toEqual([])
+
+    const dirBlank = tempDir('dome-verify-tier2-blank-')
+    writeFileSync(join(dirBlank, 'empty.js'), 'export const duration = 3; export function renderFrame() {}')
+    writeFileSync(
+      join(dirBlank, 'broken.js'),
+      'export const duration = 3; export function renderFrame() { throw new Error("tier2 render crash") }',
+    )
+    writeProject(dirBlank, { scenes: ['empty.js', 'broken.js'] })
+    const failReport = await verifyProject(dirBlank)
+    expect(failReport.ok).toBe(false)
+    expect(failReport.issues).toContainEqual(expect.objectContaining({ code: 'blank_frame', target: 'empty.js', path: 'start' }))
+    expect(failReport.issues).toContainEqual(
+      expect.objectContaining({ code: 'scene_check_failed', target: 'broken.js', message: expect.stringContaining('tier2 render crash') }),
+    )
+  }, 60_000)
 })

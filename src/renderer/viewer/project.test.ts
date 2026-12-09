@@ -161,4 +161,26 @@ describe('parseProject', () => {
       )
     }
   })
+
+  it('enforces at most 2 Tier 2 escape-hatch Scenes while keeping legacy HTML-only projects valid', () => {
+    const base = { size: { w: 1080, h: 1920 }, fps: 30 }
+    expect(parseProject({ ...base, scenes: ['intro.json', 'fx1.js', 'fx2.mjs'] }).scenes).toEqual([
+      'intro.json',
+      'fx1.js',
+      'fx2.mjs',
+    ])
+    expect(parseProject({ ...base, scenes: ['a.html', 'b.html', 'c.html', 'd.html'] }).scenes).toEqual([
+      'a.html',
+      'b.html',
+      'c.html',
+      'd.html',
+    ])
+
+    expect(() => parseProject({ ...base, scenes: ['a.js', 'b.mjs', 'c.js'] })).toThrow(
+      'project.json: at most 2 Tier 2 escape-hatch Scenes are allowed per video (found 3: a.js, b.mjs, c.js)',
+    )
+    expect(() => parseProject({ ...base, scenes: ['intro.json', 'a.html', 'b.html', 'c.html'] })).toThrow(
+      'project.json: at most 2 Tier 2 escape-hatch Scenes are allowed per video (found 3: a.html, b.html, c.html)',
+    )
+  })
 })
