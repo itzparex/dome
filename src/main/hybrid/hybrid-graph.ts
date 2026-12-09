@@ -18,6 +18,14 @@ const isPositiveEvenInt = (n: unknown): n is number =>
 
 const isFiniteNumber = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 
+function hybridVideoEncodeArgs(crf: number): string[] {
+  return [
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(crf),
+    '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
+    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+  ]
+}
+
 function assertPositiveEvenInt(value: unknown, label: string): number {
   if (!isPositiveEvenInt(value)) {
     throw new Error(`Invalid ${label} ${JSON.stringify(value)}: expected a positive even integer`)
@@ -60,14 +68,11 @@ export function buildHybridArgs(opts: HybridArgsOptions): string[] {
     ...opts.audio.flatMap((a) => ['-i', a.path]),
   ]
 
-  const videoGraph = `[0:v]scale=${tw}:${th},setsar=1[base];[1:v]scale=${tw}:${th},setsar=1[ov];[base][ov]overlay=0:0:format=auto,format=yuv420p[v]`
+  const videoGraph = `[0:v]scale=${tw}:${th},setsar=1[base];[1:v]scale=${tw}:${th},setsar=1[ov];[base][ov]overlay=0:0:format=auto:shortest=1,format=yuv420p[v]`
   const filterComplex = opts.audio.length ? `${videoGraph};${audioFiltergraph(opts.audio, 2)}` : videoGraph
 
   const maps = opts.audio.length ? ['-map', '[v]', '-map', '[mix]'] : ['-map', '[v]']
-  const videoEncode = [
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(opts.crf),
-    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-  ]
+  const videoEncode = hybridVideoEncodeArgs(opts.crf)
   const audioEncode = opts.audio.length ? ['-c:a', 'aac', '-b:a', '192k', '-shortest'] : []
   const tail = ['-movflags', '+faststart', '-f', 'mp4', opts.out]
 
@@ -172,10 +177,7 @@ export function buildHybridSequenceArgs(opts: HybridSequenceOptions): string[] {
     ...audio.flatMap((a) => ['-i', a.path]),
   ]
   const maps = audio.length ? ['-map', '[v]', '-map', '[mix]'] : ['-map', '[v]']
-  const videoEncode = [
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(opts.crf),
-    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-  ]
+  const videoEncode = hybridVideoEncodeArgs(opts.crf)
   const audioEncode = audio.length ? ['-c:a', 'aac', '-b:a', '192k', '-shortest'] : []
   const tail = ['-movflags', '+faststart', '-f', 'mp4', opts.out]
 

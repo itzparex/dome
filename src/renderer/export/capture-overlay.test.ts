@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { Transition } from '../viewer/project'
 import { captureOverlay, probeCanvasPixelFormat, type VideoFrameLike } from './capture-overlay'
 
 type FakeFrameOpts = {
@@ -423,5 +424,285 @@ describe('captureOverlay', () => {
       }),
     ).rejects.toThrow('broken pipe')
     expect(sinkFailFrame.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('handles undefined transitions or empty [] on 1 scene via drawEachFrame identically', async () => {
+    const writtenNoTrans: Uint8Array[] = []
+    await captureOverlay({
+      scenes: [{ total: 2 / 30, canvas: dummyCanvas, renderAt: async () => {} }],
+      fps: 30,
+      width: 2,
+      height: 2,
+      expectedPixFmt: 'rgba',
+      sink: { writeFrame: async (c) => void writtenNoTrans.push(c.slice()) },
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      createFrame: () => makeFakeFrame({ format: 'RGBA', codedWidth: 2, codedHeight: 2 }),
+    })
+
+    const writtenEmptySingle: Uint8Array[] = []
+    await captureOverlay({
+      scenes: [{ total: 2 / 30, canvas: dummyCanvas, renderAt: async () => {} }],
+      fps: 30,
+      width: 2,
+      height: 2,
+      expectedPixFmt: 'rgba',
+      transitions: [],
+      sink: { writeFrame: async (c) => void writtenEmptySingle.push(c.slice()) },
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      createFrame: () => makeFakeFrame({ format: 'RGBA', codedWidth: 2, codedHeight: 2 }),
+    })
+
+    expect(writtenNoTrans).toHaveLength(2)
+    expect(writtenEmptySingle).toHaveLength(2)
+  })
+
+  it.each(['bgra', 'rgba'] as const)(
+    'crossfades two 2.0 s scenes (0.5 s overlap = 15 f -> 105 frames) with premultiplied alpha and buffer reuse (%s)',
+    async (expectedPixFmt) => {
+      const rawFormat = expectedPixFmt === 'bgra' ? 'BGRA' : 'RGBA'
+      const [width, height] = [4, 2] // 8 pixels total -> 32 bytes/frame
+      const rowBytes = width * 4
+      const stride = rowBytes + 16
+      const allocBytes = stride * height
+
+      const s0Times: number[] = []
+      const s1Times: number[] = []
+      let currentScene: 's0' | 's1' = 's0'
+      const frames: Array<ReturnType<typeof makeFakeFrame>> = []
+      const copyBuffers: ArrayBufferLike[] = []
+      const writtenChunks: Uint8Array[] = []
+      const writtenBuffers: ArrayBufferLike[] = []
+      const progress: number[] = []
+
+      // Pixel 0: opaque red vs opaque green (in RGBA: [255,0,0,255] vs [0,255,0,255]; in BGRA: [0,0,255,255] vs [0,255,0,255])
+      // Pixel 1: opaque red vs transparent green payload ([255,0,0,255] vs [0,255,0,0])
+      // Pixel 2: transparent white vs transparent blue ([255,255,255,0] vs [0,0,255,0]) -> stays [0,0,0,0]
+      // Pixel 3: 50% green vs 50% blue ([0,255,0,128] vs [0,0,255,128])
+      const fillScenePixels = (dest: Uint8Array, scene: 's0' | 's1') => {
+        dest.fill(0x55) // poison stride padding
+        for (let y = 0; y < height; y++) {
+          const row = y * stride
+          for (let x = 0; x < width; x++) {
+            const off = row + x * 4
+            if (x === 0) {
+              if (scene === 's0') {
+                dest[off] = expectedPixFmt === 'rgba' ? 255 : 0
+                dest[off + 1] = 0
+                dest[off + 2] = expectedPixFmt === 'bgra' ? 255 : 0
+                dest[off + 3] = 255
+              } else {
+                dest[off] = 0
+                dest[off + 1] = 255
+                dest[off + 2] = 0
+                dest[off + 3] = 255
+              }
+            } else if (x === 1) {
+              if (scene === 's0') {
+                dest[off] = expectedPixFmt === 'rgba' ? 255 : 0
+                dest[off + 1] = 0
+                dest[off + 2] = expectedPixFmt === 'bgra' ? 255 : 0
+                dest[off + 3] = 255
+              } else {
+                dest[off] = 0
+                dest[off + 1] = 255
+                dest[off + 2] = 0
+                dest[off + 3] = 0
+              }
+            } else if (x === 2) {
+              dest[off] = scene === 's0' ? 255 : 0
+              dest[off + 1] = scene === 's0' ? 255 : 0
+              dest[off + 2] = 255
+              dest[off + 3] = 0
+            } else {
+              if (scene === 's0') {
+                dest[off] = 0
+                dest[off + 1] = 255
+                dest[off + 2] = 0
+                dest[off + 3] = 128
+              } else {
+                dest[off] = expectedPixFmt === 'bgra' ? 255 : 0
+                dest[off + 1] = 0
+                dest[off + 2] = expectedPixFmt === 'rgba' ? 255 : 0
+                dest[off + 3] = 128
+              }
+            }
+          }
+        }
+      }
+
+      const c0 = { tag: 's0' } as unknown as CanvasImageSource
+      const c1 = { tag: 's1' } as unknown as CanvasImageSource
+
+      await captureOverlay({
+        scenes: [
+          {
+            total: 2,
+            canvas: c0,
+            renderAt: async (t) => {
+              currentScene = 's0'
+              s0Times.push(t)
+            },
+          },
+          {
+            total: 2,
+            canvas: c1,
+            renderAt: async (t) => {
+              currentScene = 's1'
+              s1Times.push(t)
+            },
+          },
+        ],
+        fps: 30,
+        width,
+        height,
+        expectedPixFmt,
+        transitions: [{ kind: 'crossfade', duration: 0.5 }],
+        sink: {
+          writeFrame: async (chunk) => {
+            writtenBuffers.push(chunk.buffer)
+            writtenChunks.push(chunk.slice())
+          },
+        },
+        signal: new AbortController().signal,
+        onProgress: (p) => progress.push(p),
+        createFrame: (canvas) => {
+          const which = canvas === c0 ? 's0' : 's1'
+          expect(which).toBe(currentScene)
+          const f = makeFakeFrame({
+            format: rawFormat,
+            codedWidth: width,
+            codedHeight: height,
+            allocBytes,
+            copyTo: async (dest) => {
+              copyBuffers.push(dest.buffer)
+              fillScenePixels(dest, which)
+              return [{ offset: 0, stride }]
+            },
+          })
+          frames.push(f)
+          return f
+        },
+      })
+
+      // 45 solo s0 + 15 overlap + 45 solo s1 = 105 emitted frames; 45 + 30 + 45 = 120 VideoFrames opened & closed.
+      expect(writtenChunks).toHaveLength(105)
+      expect(frames).toHaveLength(120)
+      for (const f of frames) expect(f.close).toHaveBeenCalledTimes(1)
+
+      // Zero per-frame buffer allocations across the 120 captures and 105 emissions
+      expect(new Set(copyBuffers).size).toBe(1)
+      expect(new Set(writtenBuffers).size).toBeLessThanOrEqual(2) // tightA (solo) + outBuf (transition)
+
+      expect(s0Times).toHaveLength(60)
+      expect(s1Times).toHaveLength(60)
+      for (let i = 0; i < 60; i++) {
+        expect(s0Times[i]).toBeCloseTo(i / 30, 8)
+        expect(s1Times[i]).toBeCloseTo(i / 30, 8)
+      }
+      expect(progress).toHaveLength(105)
+      expect(progress[0]).toBeCloseTo(1 / 105, 8)
+      expect(progress[104]).toBe(1)
+
+      // Frame 10 (solo s0): pixel 0 is pure red
+      const f10 = writtenChunks[10]!
+      expect([f10[0], f10[1], f10[2], f10[3]]).toEqual(expectedPixFmt === 'rgba' ? [255, 0, 0, 255] : [0, 0, 255, 255])
+
+      // Frame 52 (k = 7 of 15 -> w = 7.5 / 15 = 0.5 exact):
+      const f52 = writtenChunks[52]!
+      // Pixel 0: 50% red + 50% green -> [128, 128, 0, 255] in rgba, [0, 128, 128, 255] in bgra
+      expect([f52[0], f52[1], f52[2], f52[3]]).toEqual(expectedPixFmt === 'rgba' ? [128, 128, 0, 255] : [0, 128, 128, 255])
+      // Pixel 1: opaque red + transparent -> premultiplied alpha keeps pure red [255, 0, 0, 128] / [0, 0, 255, 128]
+      expect([f52[4], f52[5], f52[6], f52[7]]).toEqual(expectedPixFmt === 'rgba' ? [255, 0, 0, 128] : [0, 0, 255, 128])
+      // Pixel 2: transparent + transparent -> zeroed [0, 0, 0, 0]
+      expect([f52[8], f52[9], f52[10], f52[11]]).toEqual([0, 0, 0, 0])
+      // Pixel 3: 50% green (a=128) + 50% blue (a=128) at w=0.5 -> aOut = 128/255 -> [0, 128, 128, 128] / [128, 128, 0, 128]
+      expect([f52[12], f52[13], f52[14], f52[15]]).toEqual(expectedPixFmt === 'rgba' ? [0, 128, 128, 128] : [128, 128, 0, 128])
+
+      // Frame 95 (solo s1): pixel 0 is pure green
+      const f95 = writtenChunks[95]!
+      expect([f95[0], f95[1], f95[2], f95[3]]).toEqual([0, 255, 0, 255])
+    },
+  )
+
+  it('fails closed on invalid transition counts, sub-frame overlap, insufficient solo frames, or bad transition objects', async () => {
+    const baseScenes = [
+      { total: 2, canvas: dummyCanvas, renderAt: async () => {} },
+      { total: 2, canvas: dummyCanvas, renderAt: async () => {} },
+    ]
+    const run = (scenes: typeof baseScenes, transitions: Transition[]) =>
+      captureOverlay({
+        scenes,
+        fps: 30,
+        width: 4,
+        height: 2,
+        expectedPixFmt: 'bgra',
+        transitions,
+        sink: { writeFrame: async () => {} },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        createFrame: () => makeFakeFrame({ format: 'BGRA', codedWidth: 4, codedHeight: 2 }),
+      })
+
+    await expect(run(baseScenes, [])).rejects.toThrow(/transitions/i)
+    await expect(run([baseScenes[0]!], [{ kind: 'crossfade', duration: 0.5 }])).rejects.toThrow(/transitions/i)
+    await expect(run(baseScenes, [{ kind: 'crossfade', duration: 0.5 }, { kind: 'crossfade', duration: 0.5 }])).rejects.toThrow(/transitions/i)
+    await expect(run(baseScenes, [{ kind: 'crossfade', duration: 0.01 }])).rejects.toThrow(/frame/i)
+    await expect(
+      run(
+        [
+          { total: 0.5, canvas: dummyCanvas, renderAt: async () => {} },
+          { total: 2, canvas: dummyCanvas, renderAt: async () => {} },
+        ],
+        [{ kind: 'crossfade', duration: 0.5 }],
+      ),
+    ).rejects.toThrow(/solo/i)
+    await expect(
+      run(
+        [
+          { total: 2, canvas: dummyCanvas, renderAt: async () => {} },
+          { total: 1, canvas: dummyCanvas, renderAt: async () => {} },
+          { total: 2, canvas: dummyCanvas, renderAt: async () => {} },
+        ],
+        [{ kind: 'crossfade', duration: 0.5 }, { kind: 'crossfade', duration: 0.5 }],
+      ),
+    ).rejects.toThrow(/solo/i)
+    await expect(run(baseScenes, [{ kind: 'wipe', duration: 0.5 } as unknown as Transition])).rejects.toThrow(/crossfade/i)
+  })
+
+  it('closes captured VideoFrames when aborting or throwing mid-transition', async () => {
+    const ctl = new AbortController()
+    const frames: Array<ReturnType<typeof makeFakeFrame>> = []
+    let writes = 0
+
+    await expect(
+      captureOverlay({
+        scenes: [
+          { total: 2 / 30, canvas: dummyCanvas, renderAt: async () => {} },
+          { total: 2 / 30, canvas: dummyCanvas, renderAt: async () => {} },
+        ],
+        fps: 30,
+        width: 4,
+        height: 2,
+        expectedPixFmt: 'rgba',
+        transitions: [{ kind: 'crossfade', duration: 1 / 30 }],
+        sink: {
+          writeFrame: async () => {
+            if (++writes === 2) ctl.abort() // abort right after the overlap frame finishes writing
+          },
+        },
+        signal: ctl.signal,
+        onProgress: () => {},
+        createFrame: () => {
+          const f = makeFakeFrame({ format: 'RGBA', codedWidth: 4, codedHeight: 2 })
+          frames.push(f)
+          return f
+        },
+      }),
+    ).rejects.toThrow()
+
+    expect(frames).toHaveLength(3) // 1 solo + 2 overlap frames
+    for (const f of frames) expect(f.close).toHaveBeenCalledTimes(1)
   })
 })

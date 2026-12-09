@@ -29,6 +29,8 @@ function ff(args: string[], input?: Buffer) {
 type ProbeStream = {
   codec_name: string
   color_space?: string
+  color_transfer?: string
+  color_primaries?: string
 }
 
 function probeStreams(file: string): ProbeStream[] {
@@ -69,9 +71,10 @@ describe('buildHybridArgs', () => {
       '-hide_banner', '-loglevel', 'error', '-y',
       '-i', 'footage.mp4',
       '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '1080x1920', '-r', '30', '-i', 'pipe:0',
-      '-filter_complex', '[0:v]scale=1080:1920,setsar=1[base];[1:v]scale=1080:1920,setsar=1[ov];[base][ov]overlay=0:0:format=auto,format=yuv420p[v]',
+      '-filter_complex', '[0:v]scale=1080:1920,setsar=1[base];[1:v]scale=1080:1920,setsar=1[ov];[base][ov]overlay=0:0:format=auto:shortest=1,format=yuv420p[v]',
       '-map', '[v]',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+      '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
       '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
       '-movflags', '+faststart', '-f', 'mp4', 'out.mp4',
     ])
@@ -90,12 +93,13 @@ describe('buildHybridArgs', () => {
       '-i', '/tmp/vo.wav',
       '-i', '/tmp/bgm.wav',
       '-filter_complex',
-      '[0:v]scale=540:960,setsar=1[base];[1:v]scale=540:960,setsar=1[ov];[base][ov]overlay=0:0:format=auto,format=yuv420p[v];' +
+      '[0:v]scale=540:960,setsar=1[base];[1:v]scale=540:960,setsar=1[ov];[base][ov]overlay=0:0:format=auto:shortest=1,format=yuv420p[v];' +
       '[2:a]pan=stereo|FL=FL+FC+0.707*SL+0.707*BL|FR=FR+FC+0.707*SR+0.707*BR,aresample=48000,volume=1,adelay=500:all=1[a0];' +
       '[3:a]pan=stereo|FL=FL+FC+0.707*SL+0.707*BL|FR=FR+FC+0.707*SR+0.707*BR,aresample=48000,volume=0.25,adelay=0:all=1[a1];' +
       '[a0][a1]amix=inputs=2:normalize=0,apad[mix]',
       '-map', '[v]', '-map', '[mix]',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28',
+      '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
       '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
       '-c:a', 'aac', '-b:a', '192k', '-shortest',
       '-movflags', '+faststart', '-f', 'mp4', 'out.mp4',
@@ -173,6 +177,7 @@ describe('buildHybridSequenceArgs', () => {
       '-filter_complex', '[0:v]fps=30,scale=1080:1920,setsar=1,format=yuv420p,settb=AVTB[c0];[c0]null[v]',
       '-map', '[v]',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+      '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
       '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
       '-movflags', '+faststart', '-f', 'mp4', 'sequence.mp4',
     ])
@@ -199,6 +204,7 @@ describe('buildHybridSequenceArgs', () => {
       '[a0]amix=inputs=1:normalize=0,apad[mix]',
       '-map', '[v]', '-map', '[mix]',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
+      '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
       '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
       '-c:a', 'aac', '-b:a', '192k', '-shortest',
       '-movflags', '+faststart', '-f', 'mp4', 'sequence.mp4',
@@ -483,7 +489,11 @@ describe.skipIf(skip)('hybrid-graph real ffmpeg probes (ADR 0009 Open #1)', () =
 
     const audioStreams = probeStreams(outWithAudio)
     expect(audioStreams.map((s) => s.codec_name)).toEqual(['h264', 'aac'])
-    expect(audioStreams[0]?.color_space).toBe('bt709')
+    expect(audioStreams[0]).toMatchObject({
+      color_space: 'bt709',
+      color_transfer: 'bt709',
+      color_primaries: 'bt709',
+    })
 
     const volRun = spawnSync(
       'ffmpeg',
@@ -509,7 +519,11 @@ describe.skipIf(skip)('hybrid-graph real ffmpeg probes (ADR 0009 Open #1)', () =
 
     const videoOnlyStreams = probeStreams(outNoAudio)
     expect(videoOnlyStreams.map((s) => s.codec_name)).toEqual(['h264'])
-    expect(videoOnlyStreams[0]?.color_space).toBe('bt709')
+    expect(videoOnlyStreams[0]).toMatchObject({
+      color_space: 'bt709',
+      color_transfer: 'bt709',
+      color_primaries: 'bt709',
+    })
   }, 30_000)
 
   it('A12: cross-fades three 3.0 s solid clips with two 0.5 s transitions to ~8.0 s and blends midpoint yellow', () => {
@@ -550,6 +564,11 @@ describe.skipIf(skip)('hybrid-graph real ffmpeg probes (ADR 0009 Open #1)', () =
     )
 
     expect(probeFormatDuration(out)).toBeCloseTo(8.0, 1)
+    expect(probeStreams(out)[0]).toMatchObject({
+      color_space: 'bt709',
+      color_transfer: 'bt709',
+      color_primaries: 'bt709',
+    })
 
     const sampleAt = (t: number) => {
       const buf = ff([
@@ -579,5 +598,36 @@ describe.skipIf(skip)('hybrid-graph real ffmpeg probes (ADR 0009 Open #1)', () =
     expect(atBlue.b).toBeGreaterThan(200)
     expect(atBlue.r).toBeLessThan(35)
     expect(atBlue.g).toBeLessThan(35)
+  }, 30_000)
+
+  it('shortest=1 stops overlay output at the overlay stream length when footage is longer', () => {
+    const w = 64
+    const h = 64
+    const longFootage = join(dir, 'long-4s.mp4')
+    ff([
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', `color=c=0x0000FF:s=${w}x${h}:r=30:d=4`,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+      longFootage,
+    ])
+    const out = join(dir, 'trimmed-105.mp4')
+    const raw105 = Buffer.alloc(w * h * 4 * 105)
+    ff(
+      buildHybridArgs({
+        footage: longFootage,
+        overlay: { width: w, height: h, fps: 30, pixFmt: 'bgra' },
+        targetSize: { w, h },
+        crf: 20,
+        audio: [],
+        out,
+      }),
+      raw105,
+    )
+    const frames = execFileSync(
+      'ffprobe',
+      ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', out],
+      { encoding: 'utf8', maxBuffer: MAX_BUFFER, windowsHide: true, timeout: 30_000 },
+    ).trim()
+    expect(frames).toBe('105')
   }, 30_000)
 })
