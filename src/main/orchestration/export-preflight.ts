@@ -5,8 +5,21 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ingestProject } from '../ingest'
+import { assertSinglePlanResolution } from '../../renderer/export/resolution'
 import { validateScene } from '../../renderer/scene-schema/scene-schema'
+import type { Size } from '../../renderer/viewer/project'
 import { validateProjectScenes, type ManifestSource } from './project-validation'
+
+const MULTI_RESOLUTION_KEYS = ['resolutions', 'outputs', 'targets', 'outputSize'] as const
+
+async function readRawProjectObject(dir: string): Promise<Record<string, unknown> | null> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(join(dir, 'project.json'), 'utf8'))
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * Reads the Project's Tier 1 .json Scenes for validation. project.json's scene list is partitioned by extension:
@@ -39,10 +52,25 @@ async function readTier1Scenes(dir: string): Promise<readonly unknown[]> {
  * an empty one. The live producer is ingestProject (a fresh manifest, no stale assets.json trust); `produce` is
  * injectable so the exit-2 path is provable without a missing file on disk.
  */
-export async function validateProjectExport(dir: string, produce: ManifestSource = ingestProject): Promise<{ validated: number }> {
+export async function validateProjectExport(
+  dir: string,
+  produce: ManifestSource = ingestProject,
+  opts?: { target?: Size; allowProxy?: boolean },
+): Promise<{ validated: number }> {
   const result = await validateProjectScenes({ dir, produceManifest: produce, readScenes: readTier1Scenes, validate: validateScene })
-  if (result.ok) return { validated: result.validated }
-  if (result.exitCode === 2) throw new Error('Cannot export: the Project manifest is missing. Reopen the Project or run Doctor, then try again.')
-  const detail = result.failures.map((f) => `  ${f.scene} ${f.path} [${f.code}]: ${f.message}`).join('\n')
-  throw new Error(`Cannot export: ${result.failures.length} Scene error${result.failures.length === 1 ? '' : 's'}.\n${detail}`)
+  if (!result.ok) {
+    if (result.exitCode === 2) throw new Error('Cannot export: the Project manifest is missing. Reopen the Project or run Doctor, then try again.')
+    const detail = result.failures.map((f) => `  ${f.scene} ${f.path} [${f.code}]: ${f.message}`).join('\n')
+    throw new Error(`Cannot export: ${result.failures.length} Scene error${result.failures.length === 1 ? '' : 's'}.\n${detail}`)
+  }
+
+  const planSize = result.manifest.project.size
+  const raw = await readRawProjectObject(dir)
+  if (raw && MULTI_RESOLUTION_KEYS.some((k) => k in raw)) {
+    throw new Error(
+      `plan: one output resolution per plan — expected ${planSize.w}x${planSize.h}, got multiple/extra output resolutions in project.json`,
+    )
+  }
+  if (opts?.target !== undefined) assertSinglePlanResolution(planSize, opts.target, { allowProxy: opts.allowProxy })
+  return { validated: result.validated }
 }
