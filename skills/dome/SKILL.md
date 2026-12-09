@@ -52,7 +52,7 @@ Then, with no `project.json` in the folder, go on with the steps below. With one
    - **Tier 2 `.html` Scenes (`<= 2` cap):** Use for WebGL / classic `three.js` or standalone ADR 0001 pages (you can start from `starter-2d.html` in this skill's folder when writing a standalone `.html` Scene, keeping `?t=` and `?scale=`).
    Done when every Scene in `project.json` exists as a valid file inside the Project folder.
 
-6. **Still check.** Check every Scene before handing over (`start` at `t = 0`, `middle` at `duration / 2`, and `end` at `t = (frameCount - 1) / fps`, plus animated beats via `--at=`). For Tier 1 `.json`-only Projects, `check-scenes.mjs` validates schema, assets, timing, and coverage deterministically with no browser needed; visually verify layout, margins, safe zone (`9:16`), and non-blank content (`blank_frame`). For Tier 2 `.js`/`.mjs`/`.html` Scenes, open and inspect every rendered PNG still outside the Project folder: nothing clipped or off-canvas, readable type, no solid-black or empty transparent canvas (`blank_frame`, except intentional transparent regions over `footage`), and safe zone respected.
+6. **Still check.** Check every Scene before handing over (`start` at `t = 0`, `middle` at `duration / 2`, and `end` at `t = (frameCount - 1) / fps`, plus animated beats via `--at=`). For Tier 1 `.json`-only Projects, `check-scenes.mjs` checks `version === 1`, `size`, `duration` (`sceneLength` + `soloSceneLength`), non-empty `primitives`, `image.props.src` inside Project & on disk, and non-empty `group.props.children` with no browser needed, while DOME's `verifyProject` and `export:check` (`validateScene`, `validateProjectExport`) additionally enforce the full closed schema (`[0, duration]` zero `temporal_gap`, `inherited_range`, `asset_too_short`), audio wiring/non-silence, and `blank_frame` pixel checks — visually verify layout, margins, safe zone (`9:16`), and non-blank content yourself. For Tier 2 `.js`/`.mjs`/`.html` Scenes, open and inspect every rendered PNG still outside the Project folder: nothing clipped or off-canvas, readable type, no solid-black or empty transparent canvas (`blank_frame`, except intentional transparent regions over `footage`), and safe zone respected.
 
 7. **Final check.** After your last edit to any file, shared helper, or stylesheet, run the checker on the Project:
 
@@ -77,7 +77,7 @@ Then, with no `project.json` in the folder, go on with the steps below. With one
     { "kind": "crossfade", "duration": 0.5 }
   ],
   "audio": [
-    { "file": "vo/narration.mp3", "start": 0, "volume": 1 },
+    { "file": "vo/vo-narration.mp3", "start": 0, "volume": 1 },
     { "file": "music-bed.mp3", "start": 0, "volume": 0.25 }
   ]
 }
@@ -90,7 +90,7 @@ Then, with no `project.json` in the folder, go on with the steps below. With one
 - `transitions` (**symmetric cross-fades, `A12`**, optional): if present, MUST have exact length `scenes.length - 1`. Every item MUST be `{ "kind": "crossfade", "duration": <seconds > 0> }`. **Never** use `inDuration`, `outDuration`, wipes, or asymmetric properties (`parseTransition` fails closed). Remember `soloSceneLength`: every Scene's solo time (`duration - overlapIn - overlapOut`) must be `>= 2 s` (`60 F` at 30 fps; `120 F` at 60 fps), or verification fails with `solo_scene_length`.
 - `footage` (**hybrid overlay mode, `A7`**, optional): relative in-Project video path (e.g. `"speaker.mp4"`). When set, DOME composites transparent RGBA/BGRA Scene overlays over the base `footage` in ffmpeg (ADR 0009), keeping Scene backgrounds transparent wherever `footage` should show through, and `#resolution` offers plan `size` and `540p proxy` (540 px short side).
 - `audio` (**audio & voiceover wiring, `A2` / `A6`**): optional list of `{ "file": "...", "start": 0, "volume": 1 }`. `file` follows the same in-Project path rule; `start` is `>= 0` seconds of Project time; `volume` is `0` to `1` (defaults to `1`).
-  - Name voiceover files clearly with whole words `vo` or `voiceover` (e.g. `vo/narration.mp3`, `snapflow-vo.mp3`; background tracks use `music`, `bg`, `bed`).
+  - Name voiceover files clearly with whole word `vo` or `voiceover` in the **file name** without extension (DOME inspects only the basename, ignoring folder names — e.g. `vo/vo-narration.mp3` or `snapflow-vo.mp3` is recognized as `voiceover`, whereas `vo/speech.mp3` becomes `unwired`; background tracks use `music`, `bg`, `bed`).
   - **Every voiceover audio file in the Project folder MUST be listed in `project.json` `audio`** (an unwired voiceover fails verification with `unwired_voiceover`).
   - Wired audio MUST be non-silent (`> -60 dB` peak / LUFS; silent or `<= -60 dB` tracks fail with `silent_audio`).
 
@@ -218,7 +218,7 @@ Use `.html` Scenes (also counted under the `<= 2` Tier 2 cap when paired with `.
 - `window.renderAt(t)` or `window.renderFrame(ctx, state)`: deterministic function of time (`t` or `state.t`); may be async (await before drawing, never after).
 - `window.ready`: promise resolving once fonts, images, and assets load (DOME waits up to `15 s`). Include `document.fonts.ready` and `img.decode()` promises.
 - Optional `window.EVENTS = [{ name, t }]`, plus `?t=<seconds>` and `?scale=<n>` handling.
-- **Video files in `.html` Scenes:** include `<script src="/dome-video.js"></script>` before the Scene script, then `const speaker = domeVideo('speaker.mp4')`, add `speaker.ready` to `window.ready` (providing `.duration`, `.width`, `.height`), and draw `ctx.drawImage(await speaker.frameAt(t), x, y, w, h)` inside the same `renderAt` call without keeping the returned canvas across calls. (Never use a `<video>` tag — it draws black in Export. Outside DOME, `check-scenes.mjs` loads `dome-video-stand-in.js` when Playwright is installed.)
+- **Video files in `.html` Scenes:** include `<script src="/dome-video.js"></script>` before the Scene script, then `const speaker = domeVideo('speaker.mp4')`, add `speaker.ready` to `window.ready` (providing `.duration`, `.width`, `.height`), and draw `ctx.drawImage(await speaker.frameAt(t), x, y, w, h)` inside the same `renderAt` call without keeping the returned canvas across calls. (Never use a `<video>` tag — it draws black in Export. Outside DOME, `check-scenes.mjs` loads `dome-video-stand-in.js` to stand in for `domeVideo` when Playwright is installed.)
 - **3D (`three.js`):** copy local `three/build/three.cjs` (v0.185 or older) wrapped as a classic script `(function(){var exports={}; <three.cjs>; window.THREE=exports})()`, create `new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true })`, draw onto `#c` inside `renderAt`, and check for global `const` name collisions across classic scripts.
 - **Shared files:** version URLs (`helpers.js?v=1`) and bump `?v=` on every edit so DOME does not reuse a cached copy.
 
@@ -273,12 +273,13 @@ node <this skill folder>/check-scenes.mjs <project folder> [<stills folder>] [--
 ```
 
 - It prints `PASS` or `FAIL` per Scene and exits `1` if any check fails. Done when every Scene passes and it exits 0.
-- It enforces everything DOME's verifier checks:
-  - `project.json` validity and single-resolution lock (`multi_resolution_plan`, no `resolutions`/`outputs`/`targets`/`outputSize`)
-  - Tier 1 `.json` closed schema (`version`, `id`, `duration`, `size`, `primitives`, `size_mismatch`, `temporal_gap` over `[0, duration]`, `inherited_range`, `asset_too_short`, `missing_asset`)
-  - Tier 2 `<= 2` escape-hatch cap (`tier2_limit_exceeded`)
-  - Rendered `2–6 s` Frame band (`scene_length`: `60–180 F` at 30 fps, `120–360 F` at 60 fps) and `>= 2 s` solo screen time with `transitions` (`solo_scene_length` / `soloSceneLength`)
+- **What `check-scenes.mjs` checks directly:**
+  - `project.json` readability (`size`, `fps`, `scenes` inside the Project folder and on disk, and `audio` paths inside the Project folder and on disk)
+  - Tier 1 `.json` Scenes (browserless): valid JSON object, `version === 1`, `size` matching `project.json`, `duration` (`2–6 s` Frame band `sceneLength`: `60–180 F` at 30 fps, `120–360 F` at 60 fps, and `>= 2 s` solo time `soloSceneLength` with `transitions`), non-empty `primitives` array, `image.props.src` inside Project and on disk, and non-empty `group.props.children`
+  - Tier 2 `.js`/`.mjs`/`.html` Scenes: `<= 2` Tier 2 escape-hatch cap (`tier2_limit_exceeded`), `duration` / `TOTAL` (`sceneLength` + `soloSceneLength`), `<canvas id="c">` size, `window.renderAt(t)` / `renderFrame(ctx, state)`, `window.ready` within `15 s`, page errors, and console errors
+- **What DOME's `verifyProject` and `export:check` preflight (`validateScene`, `validateProjectExport`) additionally enforce at open/verify/export:**
+  - Full closed Tier 1 `.json` schema (`id`, `bad_duration`, unknown keys, `duplicate_id`, `unknown_kind`, `bad_range`, `time_out_of_range`, `inherited_range`, closed `props` `missing_prop` / `unknown_prop`, `bad_asset_kind`, `asset_too_short`, `[0, duration]` zero `temporal_gap`, `missing_asset`)
+  - Forbidden multi-resolution keys in `project.json` (`multi_resolution_plan`: `resolutions`, `outputs`, `targets`, `outputSize`) and exact target resolution lock
   - Audio wiring and non-silence (`unwired_voiceover`, `silent_audio` `<= -60 dB`)
-  - Non-blank frames at `start` (`0`), `middle` (`duration / 2`), and `end` (`(frameCount - 1) / fps`) (`blank_frame`: empty transparent or solid-black frames)
-  - Page errors, console errors, broken contracts, and `ready` resolving within `15 s`
-- `.json`-only Projects validate deterministically without needing a browser or Playwright. Projects with `.js`, `.mjs`, or `.html` Scenes use Playwright (`npm install playwright` or `-g`) driving Chrome/Edge to capture start, middle, end, and `--at=` stills (plus `dome-video-stand-in.js` for `domeVideo` / `openVideo`).
+  - Blank-frame pixel inspection (`blank_frame` at `start = 0`, `middle = duration / 2`, and `end = (frameCount - 1) / fps`: empty transparent or solid-black frames) and `scene_length` / `solo_scene_length`
+- `.json`-only Projects validate deterministically without needing a browser or Playwright. Projects with `.js`, `.mjs`, or `.html` Scenes use Playwright (`npm install playwright` or `-g`) driving Chrome/Edge to capture start, middle, end, and `--at=` stills (using `dome-video-stand-in.js` to stand in for `domeVideo`, which `check-scenes.mjs` also wires for `openVideo` in `.js`/`.mjs` Scenes).

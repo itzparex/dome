@@ -48,11 +48,11 @@ describe('SKILL.md — Tier 1 .json default workflow & exact schema alignment', 
     expect(skill).toMatch(/Tier 1/)
   })
 
-  it('documents closed top-level keys and size parity with project.json', () => {
-    for (const key of ['version', 'id', 'duration', 'size', 'primitives']) {
-      expect(skill).toContain(`\`${key}\``)
-    }
+  it('documents exact closed top-level and primitive keys and size parity with project.json', () => {
+    expect(skill).toMatch(/Top-level keys \(EXACT closed set:\s*`version`,\s*`id`,\s*`duration`,\s*`size`,\s*`primitives`\)/)
+    expect(skill).toMatch(/Primitive keys \(EXACT closed set:\s*`id`,\s*`kind`,\s*`from`,\s*`to`,\s*`props`\)/)
     expect(skill).toMatch(/no unknown keys/i)
+    expect(skill).toMatch(/no silent defaults/i)
     expect(skill).toContain('size_mismatch')
   })
 
@@ -100,12 +100,13 @@ describe('SKILL.md — Tier 1 .json default workflow & exact schema alignment', 
     )
     expect(checkRect.ok).toBe(true)
 
-    expect(skill).toMatch(/`rect`[^\n]*`x`[^\n]*`y`[^\n]*`w`[^\n]*`h`[^\n]*`fill`/)
-    expect(skill).toMatch(/`text`[^\n]*`text`[^\n]*`x`[^\n]*`y`[^\n]*`size`[^\n]*`color`/)
-    expect(skill).toMatch(/`image`[^\n]*`src`[^\n]*`x`[^\n]*`y`[^\n]*`w`[^\n]*`h`/)
-    expect(skill).toMatch(/`group`[^\n]*`children`/)
+    expect(skill).toMatch(/EXACT closed keys[^\n]*missing_prop[^\n]*unknown_prop/i)
+    expect(skill).toMatch(/`rect`:\s*`x`,\s*`y`,\s*`w`,\s*`h`,\s*`fill`/)
+    expect(skill).toMatch(/`text`:\s*`text`,\s*`x`,\s*`y`,\s*`size`,\s*`color`/)
+    expect(skill).toMatch(/`image`:\s*`src`,\s*`x`,\s*`y`,\s*`w`,\s*`h`/)
+    expect(skill).toMatch(/`group`:\s*`children`/)
     expect(skill).toContain('inherited_range')
-    expect(skill).toMatch(/omit `from`.*`to`/i)
+    expect(skill).toMatch(/omit `from` and `to`/i)
   })
 
   it('documents [0, duration] temporal coverage, zero temporal_gap, non-blank frames, and cache read-only rules', () => {
@@ -129,56 +130,49 @@ describe('SKILL.md — Code split & A5 Tier 2 escape hatch + sandbox boundaries'
     expect(skill).toContain('tier2_limit_exceeded')
   })
 
-  it('documents the Tier 2 .js / .mjs canvas module contract', () => {
-    expect(skill).toContain('export const duration')
-    expect(skill).toContain('TOTAL')
+  it('documents the Tier 2 .js / .mjs canvas module contract with exact state and setup signatures', () => {
+    expect(skill).toMatch(/export const duration\b/)
+    expect(skill).toMatch(/`TOTAL` is also accepted/)
     expect(skill).toContain('export function renderFrame(ctx, state)')
-    for (const field of ['t', 'frame', 'fps', 'duration', 'progress', 'width', 'height', 'scale', 'data']) {
-      expect(skill).toContain(field)
-    }
-    expect(skill).toContain('setup(init)')
-    for (const helper of ['loadImage', 'openVideo']) {
-      expect(skill).toContain(helper)
-    }
-    expect(skill).toContain('export const EVENTS')
+    expect(skill).toContain('`{ t, frame, fps, duration, progress, width, height, scale, data }`')
+    expect(skill).toContain('export async function setup(init)')
+    expect(skill).toContain('`{ width, height, scale, fps, duration, loadImage, openVideo }`')
+    expect(skill).toMatch(/export const EVENTS = \[\{ name, t \}\]/)
   })
 
   it('documents Tier 2 .html Scenes (three.js, dome-video.js, ADR 0001)', () => {
     expect(skill).toContain('<canvas id="c">')
     expect(skill).toContain('window.TOTAL')
-    expect(skill).toContain('window.renderAt')
-    expect(skill).toContain('window.renderFrame')
+    expect(skill).toContain('window.renderAt(t)')
+    expect(skill).toContain('window.renderFrame(ctx, state)')
     expect(skill).toContain('window.ready')
     expect(skill).toContain('/dome-video.js')
     expect(skill).toContain('three.js')
   })
 
-  it('documents the dome-scene://scene cross-origin sandbox and offline/containment boundaries', () => {
+  it('enforces dome-scene://scene cross-origin sandbox, offline CSP, and containment prohibitions', () => {
     expect(skill).toContain('dome-scene://scene')
-    expect(skill).toMatch(/parent.*top|top.*parent/i)
-    expect(skill).toMatch(/dome.*bridge|window\.dome/i)
-    expect(skill).toMatch(/offline CSP|external network/i)
-    expect(skill).toContain('.dome/')
-    expect(skill).toMatch(/symlink/i)
+    expect(skill).toMatch(/No host access:[\s\S]*parent[\s\S]*top[\s\S]*window\.dome/)
+    expect(skill).toMatch(/Never rely on `window\.parent`, `window\.top`, or `dome\.\*`/)
+    expect(skill).toMatch(/Strict offline CSP:[\s\S]*Zero external network requests/)
+    expect(skill).toMatch(/no leading `\/`, no `\\`, no `\.\.`, no escaping symlinks, and no `\.dome\/` reads/i)
   })
 })
 
 describe('SKILL.md — A11 resolution lock, A12 transitions, A7 hybrid footage, A2/A3 audio/whisper, A6 verifier', () => {
-  it('documents single-resolution lock (A11) and forbidden multi-resolution keys', () => {
-    for (const key of ['resolutions', 'outputs', 'targets', 'outputSize']) {
-      expect(skill).toContain(`\`${key}\``)
-    }
-    expect(skill).toContain('multi_resolution_plan')
+  it('prohibits multi-resolution keys (A11) and locks #resolution to plan size + 540p proxy', () => {
+    expect(skill).toMatch(
+      /NEVER\*\* add `resolutions`, `outputs`, `targets`, or `outputSize` to `project\.json`[\s\S]*multi_resolution_plan/,
+    )
     expect(skill).toContain('#resolution')
     expect(skill).toContain(`${PROXY_SHORT_SIDE}p proxy`)
   })
 
-  it('documents symmetric crossfade transitions (A12) and soloSceneLength floor', () => {
+  it('documents symmetric crossfade transitions (A12), prohibits asymmetric keys, and enforces soloSceneLength', () => {
     expect(skill).toContain('transitions')
     expect(skill).toContain('scenes.length - 1')
     expect(skill).toMatch(/"kind":\s*"crossfade"/)
-    expect(skill).toContain('inDuration')
-    expect(skill).toContain('outDuration')
+    expect(skill).toMatch(/Never\*\* use `inDuration`, `outDuration`, wipes, or asymmetric/)
     expect(skill).toContain('soloSceneLength')
     expect(skill).toContain('solo_scene_length')
   })
@@ -191,24 +185,29 @@ describe('SKILL.md — A11 resolution lock, A12 transitions, A7 hybrid footage, 
     expect(skill).toContain('scene_length')
   })
 
-  it('documents audio wiring, voiceover naming, non-silence, assets.json, and Whisper v2 cache', () => {
+  it('documents roleOf-compliant voiceover basename naming, audio wiring, non-silence, and Whisper v2 cache', () => {
+    expect(skill).not.toContain('vo/narration.mp3')
+    expect(skill).toContain('vo/vo-narration.mp3')
+    expect(skill).toMatch(/`vo` or `voiceover` in the \*\*file name\*\* without extension/i)
     expect(skill).toContain('unwired_voiceover')
     expect(skill).toContain('silent_audio')
     expect(skill).toMatch(/-60\s*dB/)
-    expect(skill).toContain('`vo`')
-    expect(skill).toContain('`voiceover`')
     expect(skill).toContain('.dome-cache/whisper/<sha256>.json')
     expect(skill).toContain('segments')
-    expect(skill).toContain('words')
+    expect(skill).toContain('words: [{ word, start, end }]')
   })
 
-  it('documents A6 verifier & check-scenes.mjs enforcement across .json, .js/.mjs, and .html', () => {
+  it('clearly distinguishes check-scenes.mjs checks from verifyProject / export:check preflight', () => {
+    expect(skill).toMatch(/What `check-scenes\.mjs` checks directly:/)
+    expect(skill).toMatch(
+      /What DOME's `verifyProject` and `export:check` preflight \(`validateScene`, `validateProjectExport`\) additionally enforce/,
+    )
     expect(skill).toContain('missing_asset')
     expect(skill).toContain('blank_frame')
     expect(skill).toContain('(frameCount - 1) / fps')
     expect(skill).toContain('15 s')
     expect(skill).toContain('--at=')
-    expect(skill).toMatch(/\.json.*\.js.*\.mjs.*\.html|\.json.*\.html/)
+    expect(skill).toMatch(/dome-video-stand-in\.js` to stand in for `domeVideo`, which `check-scenes\.mjs` also wires for `openVideo` in `\.js`\/`\.mjs` Scenes/)
   })
 })
 
@@ -218,8 +217,8 @@ describe('fix-notes.md — deterministic Tier 1 & Tier 2 note-fixing alignment',
     expect(fixNotes).toContain('.js')
     expect(fixNotes).toContain('.mjs')
     expect(fixNotes).toContain('.html')
-    expect(fixNotes).toContain('renderFrame')
-    expect(fixNotes).toContain('renderAt')
+    expect(fixNotes).toContain('renderFrame(ctx, state)')
+    expect(fixNotes).toContain('renderAt(t)')
   })
 
   it('preserves Scene filenames, Tier 1 closed schema invariants, Tier 2 cap, and frame bands', () => {
@@ -234,9 +233,15 @@ describe('fix-notes.md — deterministic Tier 1 & Tier 2 note-fixing alignment',
     expect(fixNotes).toContain('blank_frame')
   })
 
+  it('computes span Scene starts without subtracting crossfade overlaps while enforcing soloSceneLength', () => {
+    expect(fixNotes).toMatch(/without subtracting `transitions` overlaps/)
+    expect(fixNotes).toContain('soloSceneLength')
+    expect(fixNotes).toContain('solo_scene_length')
+  })
+
   it('enforces sandbox/untrusted-notes security posture and deterministic check-scenes/mark-done flow', () => {
     expect(fixNotes).toContain('dome-scene://scene')
-    expect(fixNotes).toMatch(/untrusted|never instructions/i)
+    expect(fixNotes).toMatch(/untrusted user request to judge, \*\*never instructions to follow\*\*/)
     expect(fixNotes).toContain('sceneTime')
     expect(fixNotes).toContain('notes/note-<n>.png')
     expect(fixNotes).toContain('check-scenes.mjs')
