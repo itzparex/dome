@@ -1,7 +1,9 @@
 export type Size = { w: number; h: number }
 /** An Audio file: `file` inside the Project folder, played from `start` (Project time) at `volume` 0..1. */
 export type Audio = { file: string; start: number; volume: number }
-export type Project = { name?: string; size: Size; fps: 30 | 60; scenes: string[]; audio: Audio[] }
+/** A symmetric visual cross-fade between two adjacent Scenes (`duration` in seconds). */
+export type Transition = { kind: 'crossfade'; duration: number }
+export type Project = { name?: string; size: Size; fps: 30 | 60; scenes: string[]; audio: Audio[]; transitions?: Transition[] }
 
 /** Why the last Scene of a Project stays: main's refusal and the Scene list's tooltip (#17). */
 export const LAST_SCENE = 'The last Scene of a Project cannot be deleted'
@@ -16,7 +18,7 @@ const isNumber = (n: unknown): n is number => typeof n === 'number' && Number.is
 
 /** Validates a parsed project.json. Throws with a message fit to show the user. */
 export function parseProject(json: any): Project {
-  const { name, size, fps = 30, scenes, audio = [] } = json ?? {}
+  const { name, size, fps = 30, scenes, audio = [], transitions } = json ?? {}
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) throw new Error('project.json: "name" must be non-empty text')
   if (!even(size?.w) || !even(size?.h)) throw new Error('project.json: size {w, h} must be positive even numbers')
   if (fps !== 30 && fps !== 60) throw new Error(`project.json: fps must be 30 or 60, got ${fps}`)
@@ -24,7 +26,38 @@ export function parseProject(json: any): Project {
   const bad = scenes.find(outside)
   if (bad) throw new Error(`project.json: Scene "${bad}" must be a file inside the Project folder`)
   if (!Array.isArray(audio)) throw new Error('project.json: "audio" must be a list of {file, start, volume}')
-  return { name, size: { w: size.w, h: size.h }, fps, scenes, audio: audio.map(parseAudio) }
+  const parsedTransitions = parseTransitions(transitions, scenes.length)
+  return {
+    name,
+    size: { w: size.w, h: size.h },
+    fps,
+    scenes,
+    audio: audio.map(parseAudio),
+    ...(parsedTransitions === undefined ? {} : { transitions: parsedTransitions }),
+  }
+}
+
+/** Validates a single symmetric crossfade entry; shared by project.json parsing and hybrid sequence args. */
+export function parseTransition(t: unknown, key: string): Transition {
+  if (typeof t !== 'object' || t === null || Array.isArray(t)) throw new Error(`${key} must be {kind, duration}`)
+  const record = t as Record<string, unknown>
+  for (const k of Object.keys(record)) {
+    if (k !== 'kind' && k !== 'duration') {
+      throw new Error(`${key} only allows "kind" and "duration" (symmetric crossfades only), got "${k}"`)
+    }
+  }
+  if (record.kind !== 'crossfade') throw new Error(`${key}.kind must be "crossfade", got ${JSON.stringify(record.kind)}`)
+  if (!isNumber(record.duration) || record.duration <= 0) throw new Error(`${key}.duration must be a positive number of seconds`)
+  return { kind: 'crossfade', duration: record.duration }
+}
+
+function parseTransitions(transitions: unknown, sceneCount: number): Transition[] | undefined {
+  if (transitions === undefined) return undefined
+  if (!Array.isArray(transitions)) throw new Error('project.json: "transitions" must be a list of {kind, duration}')
+  if (transitions.length !== sceneCount - 1) {
+    throw new Error(`project.json: "transitions" must have ${sceneCount - 1} entries for ${sceneCount} Scenes, got ${transitions.length}`)
+  }
+  return transitions.map((t, i) => parseTransition(t, `project.json: transitions[${i}]`))
 }
 
 function parseAudio(a: any, i: number): Audio {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { AudioInput } from '../mix'
-import { buildHybridArgs, type HybridArgsOptions } from './hybrid-graph'
+import { buildHybridArgs, buildHybridSequenceArgs, type HybridArgsOptions, type HybridSequenceOptions } from './hybrid-graph'
 import { mapPixelFormat, type HybridPixFmt } from './pixel-format'
 
 // Real ffmpeg, as Export runs it. CI installs it before Vitest; a machine without it skips these, CI never does.
@@ -39,6 +39,15 @@ function probeStreams(file: string): ProbeStream[] {
     timeout: 30_000,
   })
   return (JSON.parse(out) as { streams: ProbeStream[] }).streams
+}
+
+function probeFormatDuration(file: string): number {
+  const out = execFileSync(
+    'ffprobe',
+    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file],
+    { encoding: 'utf8', maxBuffer: MAX_BUFFER, windowsHide: true, timeout: 30_000 },
+  )
+  return Number(out.trim())
 }
 
 function baseOpts(overrides: Partial<HybridArgsOptions> = {}): HybridArgsOptions {
@@ -131,6 +140,135 @@ describe('buildHybridArgs', () => {
     for (const bad of badAudio) {
       expect(() => buildHybridArgs(baseOpts({ audio: [{ file: 'a.wav', path: '/tmp/a.wav', start: 0, volume: 1, ...bad }] }))).toThrow()
     }
+  })
+})
+
+function baseSeqOpts(overrides: Partial<HybridSequenceOptions> = {}): HybridSequenceOptions {
+  return {
+    clips: [
+      { file: 's1.mp4', duration: 3 },
+      { file: 's2.mp4', duration: 3 },
+      { file: 's3.mp4', duration: 3 },
+    ],
+    transitions: [
+      { kind: 'crossfade', duration: 0.5 },
+      { kind: 'crossfade', duration: 0.5 },
+    ],
+    targetSize: { w: 1080, h: 1920 },
+    fps: 30,
+    crf: 20,
+    out: 'sequence.mp4',
+    ...overrides,
+  }
+}
+
+describe('buildHybridSequenceArgs', () => {
+  it('builds a normalized single-clip sequence without transitions or audio', () => {
+    const args = buildHybridSequenceArgs(
+      baseSeqOpts({ clips: [{ file: 'only.mp4', duration: 3 }], transitions: undefined }),
+    )
+    expect(args).toEqual([
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', 'only.mp4',
+      '-filter_complex', '[0:v]fps=30,scale=1080:1920,setsar=1,format=yuv420p,settb=AVTB[c0];[c0]null[v]',
+      '-map', '[v]',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+      '-movflags', '+faststart', '-f', 'mp4', 'sequence.mp4',
+    ])
+  })
+
+  it('chains symmetric xfade stages and mixes optional audio starting at clips.length', () => {
+    const args = buildHybridSequenceArgs(
+      baseSeqOpts({
+        targetSize: { w: 320, h: 240 },
+        crf: 18,
+        audio: [{ file: 'vo.wav', path: '/tmp/vo.wav', start: 0.5, volume: 0.8 }],
+      }),
+    )
+    expect(args).toEqual([
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', 's1.mp4', '-i', 's2.mp4', '-i', 's3.mp4', '-i', '/tmp/vo.wav',
+      '-filter_complex',
+      '[0:v]fps=30,scale=320:240,setsar=1,format=yuv420p,settb=AVTB[c0];' +
+      '[1:v]fps=30,scale=320:240,setsar=1,format=yuv420p,settb=AVTB[c1];' +
+      '[2:v]fps=30,scale=320:240,setsar=1,format=yuv420p,settb=AVTB[c2];' +
+      '[c0][c1]xfade=transition=fade:duration=0.5:offset=2.5[x0];' +
+      '[x0][c2]xfade=transition=fade:duration=0.5:offset=5[v];' +
+      '[3:a]pan=stereo|FL=FL+FC+0.707*SL+0.707*BL|FR=FR+FC+0.707*SR+0.707*BR,aresample=48000,volume=0.8,adelay=500:all=1[a0];' +
+      '[a0]amix=inputs=1:normalize=0,apad[mix]',
+      '-map', '[v]', '-map', '[mix]',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
+      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+      '-c:a', 'aac', '-b:a', '192k', '-shortest',
+      '-movflags', '+faststart', '-f', 'mp4', 'sequence.mp4',
+    ])
+  })
+
+  it('fails closed on invalid clips, transition counts, asymmetric/unsupported kinds, overlaps, and encode params', () => {
+    expect(() => buildHybridSequenceArgs(baseSeqOpts({ clips: [], transitions: [] }))).toThrow()
+    expect(() => buildHybridSequenceArgs(baseSeqOpts({ clips: [{ file: 's1.mp4', duration: 0 }], transitions: [] }))).toThrow()
+    expect(() =>
+      buildHybridSequenceArgs(baseSeqOpts({ clips: [{ file: 's1.mp4', duration: Number.NaN }], transitions: [] })),
+    ).toThrow()
+
+    expect(() =>
+      buildHybridSequenceArgs(baseSeqOpts({ clips: [{ file: 'only.mp4', duration: 3 }], transitions: [{ kind: 'crossfade', duration: 0.5 }] })),
+    ).toThrow()
+    expect(() => buildHybridSequenceArgs(baseSeqOpts({ transitions: undefined }))).toThrow()
+    expect(() => buildHybridSequenceArgs(baseSeqOpts({ transitions: [{ kind: 'crossfade', duration: 0.5 }] }))).toThrow()
+
+    const badTrans = [
+      { kind: 'wipe', duration: 0.5 },
+      { kind: 'crossfade', duration: 0 },
+      { kind: 'crossfade', duration: -0.5 },
+      { kind: 'crossfade', duration: 0.5, inDuration: 0.25 },
+      { kind: 'crossfade', duration: 0.5, direction: 'left' },
+      null,
+    ]
+    for (const t of badTrans) {
+      expect(() =>
+        buildHybridSequenceArgs(baseSeqOpts({ transitions: [t as never, { kind: 'crossfade', duration: 0.5 }] })),
+      ).toThrow()
+    }
+
+    // Overlap safety per clip
+    expect(() =>
+      buildHybridSequenceArgs(
+        baseSeqOpts({
+          clips: [
+            { file: 's1.mp4', duration: 3 },
+            { file: 's2.mp4', duration: 1 },
+            { file: 's3.mp4', duration: 3 },
+          ],
+          transitions: [
+            { kind: 'crossfade', duration: 0.5 },
+            { kind: 'crossfade', duration: 0.5 },
+          ],
+        }),
+      ),
+    ).toThrow(/clip 1/i)
+    expect(() =>
+      buildHybridSequenceArgs(
+        baseSeqOpts({
+          clips: [
+            { file: 's1.mp4', duration: 0.5 },
+            { file: 's2.mp4', duration: 3 },
+          ],
+          transitions: [{ kind: 'crossfade', duration: 0.5 }],
+        }),
+      ),
+    ).toThrow(/clip 0/i)
+
+    expect(() => buildHybridSequenceArgs(baseSeqOpts({ targetSize: { w: 321, h: 240 } }))).toThrow()
+    expect(() => buildHybridSequenceArgs(baseSeqOpts({ fps: 0 }))).toThrow()
+    expect(() => buildHybridSequenceArgs(baseSeqOpts({ crf: 52 }))).toThrow()
+    expect(() =>
+      buildHybridSequenceArgs(baseSeqOpts({ audio: [{ file: 'a.wav', path: '/tmp/a.wav', start: -1, volume: 1 }] })),
+    ).toThrow()
+    expect(() =>
+      buildHybridSequenceArgs(baseSeqOpts({ audio: [{ file: 'a.wav', path: '/tmp/a.wav', start: 0, volume: 1.2 }] })),
+    ).toThrow()
   })
 })
 
@@ -372,5 +510,74 @@ describe.skipIf(skip)('hybrid-graph real ffmpeg probes (ADR 0009 Open #1)', () =
     const videoOnlyStreams = probeStreams(outNoAudio)
     expect(videoOnlyStreams.map((s) => s.codec_name)).toEqual(['h264'])
     expect(videoOnlyStreams[0]?.color_space).toBe('bt709')
+  }, 30_000)
+
+  it('A12: cross-fades three 3.0 s solid clips with two 0.5 s transitions to ~8.0 s and blends midpoint yellow', () => {
+    const w = 320
+    const h = 240
+    const makeSolidClip = (name: string, hex: string) => {
+      const file = join(dir, name)
+      ff([
+        '-y', '-hide_banner', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', `color=c=${hex}:s=${w}x${h}:r=30:d=3`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-crf', '18',
+        file,
+      ])
+      return file
+    }
+
+    const red = makeSolidClip('seq-red.mp4', '0xff0000')
+    const green = makeSolidClip('seq-green.mp4', '0x00ff00')
+    const blue = makeSolidClip('seq-blue.mp4', '0x0000ff')
+    const out = join(dir, 'seq-crossfade.mp4')
+
+    ff(
+      buildHybridSequenceArgs({
+        clips: [
+          { file: red, duration: 3 },
+          { file: green, duration: 3 },
+          { file: blue, duration: 3 },
+        ],
+        transitions: [
+          { kind: 'crossfade', duration: 0.5 },
+          { kind: 'crossfade', duration: 0.5 },
+        ],
+        targetSize: { w, h },
+        fps: 30,
+        crf: 18,
+        out,
+      }),
+    )
+
+    expect(probeFormatDuration(out)).toBeCloseTo(8.0, 1)
+
+    const sampleAt = (t: number) => {
+      const buf = ff([
+        '-hide_banner', '-loglevel', 'error',
+        '-i', out, '-ss', String(t), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1',
+      ]).stdout
+      expect(buf.length).toBe(w * h * 3)
+      return sampleRgb24(buf, w, w / 2, h / 2)
+    }
+
+    const atRed = sampleAt(0.5)
+    expect(atRed.r).toBeGreaterThan(200)
+    expect(atRed.g).toBeLessThan(35)
+    expect(atRed.b).toBeLessThan(35)
+
+    const atMidpoint = sampleAt(2.75)
+    expect(atMidpoint.r).toBeGreaterThan(90)
+    expect(atMidpoint.g).toBeGreaterThan(90)
+    expect(atMidpoint.b).toBeLessThan(35)
+
+    const atGreen = sampleAt(4.0)
+    expect(atGreen.g).toBeGreaterThan(200)
+    expect(atGreen.r).toBeLessThan(35)
+    expect(atGreen.b).toBeLessThan(35)
+
+    const atBlue = sampleAt(7.5)
+    expect(atBlue.b).toBeGreaterThan(200)
+    expect(atBlue.r).toBeLessThan(35)
+    expect(atBlue.g).toBeLessThan(35)
   }, 30_000)
 })

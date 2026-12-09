@@ -77,4 +77,64 @@ describe('parseProject', () => {
     const json = JSON.parse(readFileSync(resolve(__dirname, '../../../examples/hello/project.json'), 'utf8'))
     expect(parseProject(json)).toEqual({ size: { w: 1080, h: 1920 }, fps: 30, scenes: ['hello.html'], audio: [] })
   })
+
+  it('omits transitions when absent and accepts symmetric crossfades matching scene boundaries', () => {
+    const without = parseProject({ size: { w: 1080, h: 1920 }, scenes: ['a.html', 'b.html'] })
+    expect('transitions' in without).toBe(false)
+
+    const oneScene = parseProject({ size: { w: 1080, h: 1920 }, scenes: ['a.html'], transitions: [] })
+    expect(oneScene.transitions).toEqual([])
+
+    const valid = parseProject({
+      size: { w: 1080, h: 1920 },
+      scenes: ['a.html', 'b.html', 'c.html'],
+      transitions: [
+        { kind: 'crossfade', duration: 0.5 },
+        { kind: 'crossfade', duration: 0.75 },
+      ],
+    })
+    expect(valid.transitions).toEqual([
+      { kind: 'crossfade', duration: 0.5 },
+      { kind: 'crossfade', duration: 0.75 },
+    ])
+  })
+
+  it('rejects non-array, wrong-length, unsupported, non-positive, or asymmetric transitions', () => {
+    const base = { size: { w: 1080, h: 1920 }, scenes: ['a.html', 'b.html', 'c.html'] }
+    expect(() => parseProject({ ...base, transitions: 'crossfade' })).toThrow(/transitions/)
+    expect(() => parseProject({ ...base, transitions: null })).toThrow(/transitions/)
+    expect(() => parseProject({ ...base, transitions: [{ kind: 'crossfade', duration: 0.5 }] })).toThrow(/transitions/)
+    expect(() =>
+      parseProject({
+        ...base,
+        transitions: [
+          { kind: 'crossfade', duration: 0.5 },
+          { kind: 'crossfade', duration: 0.5 },
+          { kind: 'crossfade', duration: 0.5 },
+        ],
+      }),
+    ).toThrow(/transitions/)
+
+    const badItems: [unknown, RegExp][] = [
+      [null, /transitions\[0\]/],
+      [['crossfade', 0.5], /transitions\[0\]/],
+      [{ kind: 'wipe', duration: 0.5 }, /transitions\[0\]\.kind/],
+      [{ kind: 'slide', duration: 0.5 }, /transitions\[0\]\.kind/],
+      [{ kind: 'crossfade', duration: 0 }, /transitions\[0\]\.duration/],
+      [{ kind: 'crossfade', duration: -0.5 }, /transitions\[0\]\.duration/],
+      [{ kind: 'crossfade', duration: Number.NaN }, /transitions\[0\]\.duration/],
+      [{ kind: 'crossfade', duration: Number.POSITIVE_INFINITY }, /transitions\[0\]\.duration/],
+      [{ kind: 'crossfade', duration: '0.5' }, /transitions\[0\]\.duration/],
+      [{ kind: 'crossfade', duration: 0.5, inDuration: 0.2 }, /transitions\[0\]/],
+      [{ kind: 'crossfade', duration: 0.5, outDuration: 0.3 }, /transitions\[0\]/],
+      [{ kind: 'crossfade', duration: 0.5, direction: 'left' }, /transitions\[0\]/],
+      [{ kind: 'crossfade', duration: 0.5, easing: 'ease-in' }, /transitions\[0\]/],
+    ]
+    for (const [bad, msg] of badItems) {
+      expect(
+        () => parseProject({ ...base, transitions: [bad, { kind: 'crossfade', duration: 0.5 }] }),
+        JSON.stringify(bad),
+      ).toThrow(msg)
+    }
+  })
 })

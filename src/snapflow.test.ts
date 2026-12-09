@@ -6,6 +6,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+type SceneFramesRule = {
+  sceneLength: (total: number, fps: number) => { frames: number; min: number; max: number; ok: boolean }
+  soloSceneLength: (
+    total: number,
+    overlapIn: number | undefined,
+    overlapOut: number | undefined,
+    fps: number,
+  ) => { frames: number; solo: number; soloFrames: number; min: number; max: number; ok: boolean }
+}
+const { sceneLength, soloSceneLength } = (await import(
+  new URL('../skills/dome/scene-frames.mjs', import.meta.url).href
+)) as SceneFramesRule
+
 /**
  * SnapFlow Pro regression fixtures — one per failure diagnosed in the first DOME promo attempt.
  *
@@ -116,13 +129,44 @@ describe('SnapFlow Pro — one Scene ran 63.5 s with 11 beats crammed in', () =>
   // src/e2e/skill-final-check.e2e.ts — "the checker rejects a Scene outside the 2–6 s band by Frames"
   // asserts 63.5 s → 1905 Frames and exit 1. This file stays hermetic; the live checker runs there.
 
-  it.skip('bounds the solo time a Scene shows between transition overlaps (guard pending)', () => {
-    // Planned assertion: with transitions present, a Scene whose EFFECTIVE visible time falls below
-    // the band floor FAILs even when its rendered Frame count passes — the crammed-feel failure the
-    // rendered-duration rule cannot see. The blocker is the transition layer (symmetric cross-fades
-    // keyed on the scene pair), NOT a plan schema: durations live in window.TOTAL and the checker
-    // reads them today; what does not exist yet is overlap to subtract. Plan-level arithmetic
-    // (sum of Scenes minus overlaps equals timeline) is plan.json territory and arrives with it.
+  it('bounds the solo time a Scene shows between transition overlaps', () => {
+    const withTransitions = parseProject({
+      ...SNAPFLOW_PLAN,
+      transitions: [
+        { kind: 'crossfade', duration: 0.5 },
+        { kind: 'crossfade', duration: 0.5 },
+        { kind: 'crossfade', duration: 0.5 },
+      ],
+    })
+    expect(withTransitions.transitions).toHaveLength(3)
+
+    expect(() =>
+      parseProject({
+        ...SNAPFLOW_PLAN,
+        transitions: [
+          { kind: 'crossfade', duration: 0.5, inDuration: 0.25 },
+          { kind: 'crossfade', duration: 0.5 },
+          { kind: 'crossfade', duration: 0.5 },
+        ],
+      }),
+    ).toThrow(/transitions\[0\]/)
+    expect(() =>
+      parseProject({
+        ...SNAPFLOW_PLAN,
+        transitions: [
+          { kind: 'wipe', duration: 0.5 },
+          { kind: 'crossfade', duration: 0.5 },
+          { kind: 'crossfade', duration: 0.5 },
+        ],
+      }),
+    ).toThrow(/transitions\[0\]\.kind/)
+
+    // A 2.5 s middle Scene passes rendered length (75 F) yet fails solo time between two 0.5 s crossfades (45 F < 60 F).
+    expect(sceneLength(2.5, 30)).toMatchObject({ frames: 75, ok: true })
+    expect(soloSceneLength(2.5, 0.5, 0.5, 30)).toMatchObject({ solo: 1.5, soloFrames: 45, min: 60, max: 180, ok: false })
+
+    // A 3.5 s middle Scene leaves 2.5 s (75 F >= 60 F) of solo screen time and passes.
+    expect(soloSceneLength(3.5, 0.5, 0.5, 30)).toMatchObject({ solo: 2.5, soloFrames: 75, min: 60, max: 180, ok: true })
   })
 })
 

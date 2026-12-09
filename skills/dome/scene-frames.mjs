@@ -17,3 +17,20 @@ export const sceneLength = (total, fps) => {
   const frames = frameCount(total, fps)
   return { frames, min, max, ok: frames >= min && frames <= max }
 }
+
+/** { frames, solo, soloFrames, min, max, ok } for a Scene of `total` seconds minus crossfade overlaps at `fps`. */
+export const soloSceneLength = (total, overlapIn = 0, overlapOut = 0, fps) => {
+  const { min, max } = band(fps)
+  const frames = frameCount(total, fps)
+  const solo = total - overlapIn - overlapOut
+  const soloFrames = solo > 0 ? frameCount(solo, fps) : 0
+  const overlapsValid =
+    Number.isFinite(overlapIn) &&
+    overlapIn >= 0 &&
+    Number.isFinite(overlapOut) &&
+    overlapOut >= 0 &&
+    overlapIn < total &&
+    overlapOut < total
+  const ok = overlapsValid && frames >= min && frames <= max && solo > 0 && soloFrames >= min
+  return { frames, solo, soloFrames, min, max, ok }
+}
