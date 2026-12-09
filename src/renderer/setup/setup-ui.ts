@@ -1,4 +1,5 @@
 import type { Agent, Checks } from '../../main/setup-checks'
+import type { WhisperProgressState } from '../../main/whisper/whisper-ipc'
 import { HANDOFF_ORDER, setInstalledAgents } from '../agent/handoff-ui'
 import { dome } from '../bridge'
 import { $, errorText, HOLD, toast } from '../dom'
@@ -29,6 +30,27 @@ export function wireSetup(): Promise<void> {
   let toldStale = seen
   const say = (text: string) => (status.textContent = text)
   const os = osOf(navigator.platform)
+  let whisperProgress: WhisperProgressState = { state: 'idle' }
+
+  const formatWhisperProgress = (p: WhisperProgressState): string | null => {
+    switch (p.state) {
+      case 'downloading': {
+        const what = p.target === 'binary' ? 'Whisper binary' : '141 MB model'
+        const amt = p.percent !== null ? `${Math.round(p.percent)}%` : `${Math.round(p.downloadedBytes / 1024)} KB`
+        return `Downloading ${what}... ${amt}`
+      }
+      case 'verifying':
+        return 'Verifying SHA-256...'
+      case 'cancelled':
+        return 'Download cancelled'
+      case 'error':
+        return p.message
+      case 'done':
+        return 'Ready offline for local voiceover captions'
+      case 'idle':
+        return null
+    }
+  }
 
   return new Promise((done) => {
     const open = () => {
@@ -45,6 +67,30 @@ export function wireSetup(): Promise<void> {
       say('Checking')
       work.then(show, (e) => (say(errorText(e)), open())).finally(() => ((recheck.disabled = false), busy(false)))
     }
+    const syncWhisperRow = () => {
+      const li = list.querySelector<HTMLLIElement>('li[data-check="whisper"]')
+      if (!li) return
+      const detailEl = li.querySelector('p')
+      const btn = li.querySelector<HTMLButtonElement>('button.whisper-btn')
+      const active = whisperProgress.state === 'downloading' || whisperProgress.state === 'verifying'
+      const msg = formatWhisperProgress(whisperProgress)
+      if (detailEl) {
+        if (active || whisperProgress.state === 'cancelled' || whisperProgress.state === 'error') {
+          detailEl.textContent = msg ?? li.dataset.defaultDetail ?? ''
+        } else {
+          detailEl.textContent = li.dataset.defaultDetail ?? detailEl.textContent
+        }
+      }
+      if (btn && btn.dataset.mode !== 'install-mac') {
+        if (active) {
+          btn.innerHTML = icon('dismiss') + 'Cancel'
+          btn.disabled = false
+        } else if (btn.dataset.idleLabel) {
+          btn.innerHTML = icon('arrow-sync') + btn.dataset.idleLabel
+          btn.disabled = false
+        }
+      }
+    }
     const show = (c: Checks) => {
       setInstalledAgents(c.agents ?? (c.agent ? [c.agent] : []))
       const rows = setupRows(c, os)
@@ -54,10 +100,11 @@ export function wireSetup(): Promise<void> {
       if (pass && box.hidden && !stale) return done()
       const brewFirst = rows.some((r) => r.id === 'brew')
       list.replaceChildren(...rows.map((r) => row(r, brewFirst && !!r.command?.startsWith('brew '))))
+      syncWhisperRow()
       prompt = setupPrompt(rows, os)
       copyPrompt.hidden = !prompt
       open()
-      if (!pass) return say('')
+      if (!pass) return say(whisperProgress.state === 'downloading' || whisperProgress.state === 'verifying' ? (formatWhisperProgress(whisperProgress) ?? '') : '')
       if (stale) return (toldStale = true), done(), say('Your DOME skill differs from this DOME. Update it, or Re-check to go on')
       say('All set')
       recheck.hidden = true
@@ -147,8 +194,68 @@ export function wireSetup(): Promise<void> {
         })
         li.append(install)
       }
+      if (r.id === 'whisper') li.dataset.defaultDetail = r.detail
+      if (r.whisper) {
+        const mode = r.whisper
+        if (mode === 'install-mac') {
+          const install = el('button', { className: 'skill whisper-btn', innerHTML: icon('play') + 'Install Whisper' })
+          install.dataset.mode = mode
+          const off = (on: boolean) => ((install.disabled = on), on ? (install.dataset.off = '') : delete install.dataset.off)
+          install.addEventListener('click', (e) => {
+            if (!isTrustedUiEvent(e)) return
+            off(true)
+            const mine = (text: string) => install.isConnected && say(text)
+            dome.runInstall('whisper').then(
+              () => mine('Running in a terminal. Re-check when it is done'),
+              (err) => (off(false), mine(errorText(err))),
+            )
+          })
+          li.append(install)
+        } else {
+          const idleLabel = mode === 'install-win' ? 'Install Whisper' : 'Download model (141 MB)'
+          const btn = el('button', { className: 'skill whisper-btn', innerHTML: icon('arrow-sync') + idleLabel })
+          btn.dataset.mode = mode
+          btn.dataset.idleLabel = idleLabel
+          btn.addEventListener('click', (e) => {
+            if (!isTrustedUiEvent(e)) return
+            if (whisperProgress.state === 'downloading' || whisperProgress.state === 'verifying') {
+              btn.disabled = true
+              void dome.whisper.cancel().catch((err) => {
+                btn.disabled = false
+                const msg = errorText(err)
+                const detailEl = li.querySelector('p')
+                if (detailEl) detailEl.textContent = msg
+                if (!box.hidden) say(msg)
+              })
+              return
+            }
+            void dome.whisper.install().then(
+              (checks) => {
+                if (!box.hidden) show(checks)
+              },
+              (err) => {
+                const msg = errorText(err)
+                if (whisperProgress.state !== 'cancelled' && whisperProgress.state !== 'error') {
+                  whisperProgress = { state: 'error', message: msg }
+                }
+                syncWhisperRow()
+                if (!box.hidden) say(whisperProgress.state === 'cancelled' ? 'Download cancelled' : msg)
+              },
+            )
+          })
+          li.append(btn)
+        }
+      }
       return li
     }
+    dome.whisper.onProgress((p) => {
+      whisperProgress = p
+      if (box.hidden) return
+      syncWhisperRow()
+      if (p.state === 'downloading' || p.state === 'verifying') say(formatWhisperProgress(p) ?? '')
+      else if (p.state === 'cancelled') say('Download cancelled')
+      else if (p.state === 'error') say(p.message)
+    })
     recheck.addEventListener('click', (e) => {
       if (!isTrustedUiEvent(e)) return
       ask(dome.recheckTools())

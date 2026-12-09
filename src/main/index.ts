@@ -21,6 +21,7 @@ import { blurs, ground, readSettings, withHandoffAgent, withIdleMinutes, withThe
 import { handoffTask } from './handoff'
 import { runInstall } from './terminal'
 import { allPass, installSkill, mediaChecks, refreshPath, runChecks, skillState, withInstallDirs, type Checks } from './setup-checks'
+import { createWhisperInstaller } from './whisper/whisper-ipc'
 
 if (process.platform !== 'win32') process.env.PATH = withInstallDirs(process.env.PATH ?? '', homedir())
 
@@ -85,7 +86,7 @@ function openProject(win: BrowserWindow, dir: string) {
   useProject(win, dir)
   // Runtime enforcement (Slice 1): the doctor pass runs first at open, producing assets.json. Fire-and-forget
   // like the Session file — the Project still opens; a producer failure logs the producer's own named error.
-  ingestProject(dir).catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
+  ingestProject(dir, { whisper: { dataDir: app.getPath('userData') } }).catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
   try {
     writeFileSync(recentFile(), JSON.stringify(addRecent(savedRecent(), projectDir!)))
   } catch (e) {
@@ -134,7 +135,7 @@ const skillTo = () => join(homedir(), '.claude', 'skills', 'dome') // per call: 
 let passed = false
 let onPass = () => {} // runs once, on the first pass
 async function checks() {
-  const found = await runChecks(SKILL_FROM, skillTo())
+  const found = await runChecks(SKILL_FROM, skillTo(), { dataDir: app.getPath('userData') })
   if (!passed && allPass(found)) (passed = true), onPass() // once in, in: Export's own ffmpeg check never shuts Projects
   return found
 }
@@ -169,6 +170,7 @@ async function copyAll(paths: string[]) {
 }
 
 app.whenReady().then(() => {
+  process.env.DOME_DATA_DIR ||= app.getPath('userData')
   protocol.handle('dome', serve)
   handleProjectFiles()
   // Text only, size capped: the page copies the prompts it builds. Scenes cannot reach the bridge (ADR 0003).
@@ -297,6 +299,25 @@ app.whenReady().then(() => {
   win.on('leave-full-screen', () => sendFullScreen(false))
   on('window:full-screen-now', (e) => (e.returnValue = win.isFullScreen()))
   handleUpdates(win.webContents)
+  const whisperInstaller = createWhisperInstaller({
+    dataDir: () => app.getPath('userData'),
+    isPackaged: app.isPackaged,
+    sendProgress: (p) => {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('whisper:progress', p)
+    },
+    runChecks: checks,
+    onInstalled: () => {
+      if (projectDir) {
+        void ingestProject(projectDir, { whisper: { dataDir: app.getPath('userData') } }).catch((e) =>
+          console.error('[dome] whisper post-install ingest failed:', e),
+        )
+      }
+    },
+  })
+  handle('whisper:status', () => whisperInstaller.status())
+  handle('whisper:install', () => whisperInstaller.install())
+  handle('whisper:cancel', () => whisperInstaller.cancel())
+  app.on('before-quit', () => void whisperInstaller.cancel())
   const hybridExporter: HybridExporter = handleHybridExport(handle, {
     projectDir: () => projectDir,
     isOtherExporting: exporting,

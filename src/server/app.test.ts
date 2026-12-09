@@ -1,9 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { appCsp, sceneCsp } from '../main/csp'
 import type { Checks } from '../main/setup-checks'
+import { DEFAULT_WHISPER_MODEL, getWhisperPaths } from '../main/whisper/whisper-setup'
 import { startDomeServer, type DomeServerHandle } from './app'
 
 const PASSING_CHECKS: Checks = {
@@ -15,6 +18,7 @@ const PASSING_CHECKS: Checks = {
   skill: 'current',
   browser: true,
   brew: true,
+  whisper: { ready: false, binary: false, model: false, modelBytes: DEFAULT_WHISPER_MODEL.bytes },
 }
 
 describe('localhost server', () => {
@@ -41,8 +45,8 @@ describe('localhost server', () => {
     writeFileSync(join(rendererDir, 'index.html'), '<!doctype html><html><head><title>DOME</title></head><body>hi</body></html>')
     writeFileSync(join(skillFrom, 'SKILL.md'), '# DOME skill\n')
     writeFileSync(join(logoDir, 'dome-32.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
-    writeFileSync(join(project, 'project.json'), JSON.stringify({ name: 'Demo', width: 1280, height: 720, fps: 30, scenes: ['a.html'] }))
-    writeFileSync(join(project, 'a.html'), '<!doctype html><html><body>Scene A</body></html>')
+    writeFileSync(join(project, 'project.json'), JSON.stringify({ name: 'Demo', size: { w: 1280, h: 720 }, fps: 30, scenes: ['a.html'] }))
+    writeFileSync(join(project, 'a.html'), '<!doctype html><html><body><canvas id="c" width="1280" height="720"></canvas></body></html>')
     writeFileSync(join(root, 'secret.txt'), 'do-not-leak')
 
     const srv = await startDomeServer(
@@ -131,6 +135,7 @@ describe('localhost server', () => {
 
     const escape = await fetch(`${srv.url}/project/%2e%2e/secret.txt`)
     expect(escape.status).toBe(404)
+    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
   })
 
   test('persists theme and handoff agent, handles file uploads, notes, and AI handoff', async () => {
@@ -201,6 +206,7 @@ describe('localhost server', () => {
       headers: { 'x-dome-token': srv.token },
     })
     expect(delImg.status).toBe(200)
+    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
   })
 
   test('streams authenticated SSE events', async () => {
@@ -214,4 +220,151 @@ describe('localhost server', () => {
     expect(new TextDecoder().decode(chunk.value)).toContain(': connected')
     ctrl.abort()
   })
+
+  test('mirrors whisper status/install/cancel endpoints, SSE whisper progress, and web bridge whisper API', async () => {
+    const modelBytes = Buffer.from('web-whisper-model-bytes')
+    const modelSha = createHash('sha256').update(modelBytes).digest('hex')
+    const prevUrl = process.env.DOME_WHISPER_TEST_MODEL_URL
+    const prevSha = process.env.DOME_WHISPER_TEST_MODEL_SHA256
+    const prevBytes = process.env.DOME_WHISPER_TEST_MODEL_BYTES
+
+    const modelSrv = createServer((req, res) => {
+      if (req.url === '/slow') {
+        res.writeHead(200, { 'content-length': '20000' })
+        res.write(Buffer.alloc(1024, 0x11))
+        return
+      }
+      res.writeHead(200, { 'content-length': String(modelBytes.length) })
+      res.end(modelBytes)
+    })
+    await new Promise<void>((resolve) => modelSrv.listen(0, '127.0.0.1', resolve))
+    const modelPort = (modelSrv.address() as { port: number }).port
+    cleanups.push(() => new Promise<void>((resolve) => modelSrv.close(() => resolve())))
+
+    try {
+      const { srv, dataDir } = await boot()
+      const auth = { 'x-dome-token': srv.token }
+      const html = await (await fetch(`${srv.url}/`)).text()
+      expect(html).toContain('/api/whisper/status')
+      expect(html).toContain('/api/whisper/install')
+      expect(html).toContain('/api/whisper/cancel')
+
+      const paths = getWhisperPaths({ dataDir })
+      mkdirSync(paths.binDir, { recursive: true })
+      writeFileSync(paths.managedBinaryPath, process.platform === 'win32' ? 'mz' : '#!/bin/sh\n', { mode: 0o755 })
+      if (process.platform !== 'win32') chmodSync(paths.managedBinaryPath, 0o755)
+
+      const initialStatus = await (await fetch(`${srv.url}/api/whisper/status`, { headers: auth })).json()
+      expect(initialStatus).toEqual({ state: 'idle' })
+
+      // Subscribe to SSE to observe `event: whisper` updates
+      const ctrl = new AbortController()
+      const sseRes = await fetch(`${srv.url}/api/events`, { headers: auth, signal: ctrl.signal })
+      const reader = sseRes.body!.getReader()
+      const decoder = new TextDecoder()
+      let sseText = ''
+      const pump = (async () => {
+        try {
+          while (true) {
+            const { value, done } = await reader.read()
+            if (done) break
+            sseText += decoder.decode(value, { stream: true })
+          }
+        } catch {}
+      })()
+
+      // Cancel mid-stream test
+      process.env.DOME_WHISPER_TEST_MODEL_URL = `http://127.0.0.1:${modelPort}/slow`
+      process.env.DOME_WHISPER_TEST_MODEL_SHA256 = 'a'.repeat(64)
+      process.env.DOME_WHISPER_TEST_MODEL_BYTES = '20000'
+      const installSlowPromise = fetch(`${srv.url}/api/whisper/install`, { method: 'POST', headers: auth })
+      await expect.poll(() => sseText.includes('event: whisper')).toBe(true)
+
+      const cancelRes = await fetch(`${srv.url}/api/whisper/cancel`, { method: 'POST', headers: auth })
+      expect(cancelRes.status).toBe(200)
+      const slowRes = await installSlowPromise
+      expect(slowRes.status).toBe(400)
+      expect((await slowRes.json()).error).toContain('cancelled')
+
+      // Valid install
+      process.env.DOME_WHISPER_TEST_MODEL_URL = `http://127.0.0.1:${modelPort}/valid`
+      process.env.DOME_WHISPER_TEST_MODEL_SHA256 = modelSha
+      process.env.DOME_WHISPER_TEST_MODEL_BYTES = String(modelBytes.length)
+      const installRes = await fetch(`${srv.url}/api/whisper/install`, { method: 'POST', headers: auth })
+      expect(installRes.status).toBe(200)
+      expect(readFileSync(paths.managedModelPath)).toEqual(modelBytes)
+      expect(await (await fetch(`${srv.url}/api/whisper/status`, { headers: auth })).json()).toEqual({ state: 'done' })
+      expect(sseText).toContain('"state":"done"')
+
+      ctrl.abort()
+      await pump
+    } finally {
+      if (prevUrl === undefined) delete process.env.DOME_WHISPER_TEST_MODEL_URL
+      else process.env.DOME_WHISPER_TEST_MODEL_URL = prevUrl
+      if (prevSha === undefined) delete process.env.DOME_WHISPER_TEST_MODEL_SHA256
+      else process.env.DOME_WHISPER_TEST_MODEL_SHA256 = prevSha
+      if (prevBytes === undefined) delete process.env.DOME_WHISPER_TEST_MODEL_BYTES
+      else process.env.DOME_WHISPER_TEST_MODEL_BYTES = prevBytes
+    }
+  })
+
+  test('passes dataDir into runChecks and ignores assets.json + .dome-cache writes on SSE', async () => {
+    const preDataDir = mkdtempSync(join(tmpdir(), 'dome-web-data-'))
+    cleanups.push(() => rmSync(preDataDir, { recursive: true, force: true }))
+    const paths = getWhisperPaths({ dataDir: preDataDir })
+    mkdirSync(paths.binDir, { recursive: true })
+    mkdirSync(paths.modelsDir, { recursive: true })
+    writeFileSync(paths.managedBinaryPath, process.platform === 'win32' ? 'mz' : '#!/bin/sh\n', { mode: 0o755 })
+    if (process.platform !== 'win32') chmodSync(paths.managedBinaryPath, 0o755)
+    writeFileSync(paths.managedModelPath, 'model-bytes')
+
+    const { srv, project } = await boot({ dataDir: preDataDir, checkTools: undefined })
+    const auth = { 'x-dome-token': srv.token }
+
+    const toolsRes = await fetch(`${srv.url}/api/tools`, { headers: auth })
+    expect(toolsRes.status).toBe(200)
+    const tools = (await toolsRes.json()) as Checks
+    expect(tools.whisper).toEqual({
+      ready: true,
+      binary: true,
+      model: true,
+      modelBytes: DEFAULT_WHISPER_MODEL.bytes,
+    })
+
+    // Also verify SSE ignores .dome-cache/* and ownWrite assets.json while forwarding normal scene changes
+    const ctrl = new AbortController()
+    const sseRes = await fetch(`${srv.url}/api/events`, { headers: auth, signal: ctrl.signal })
+    const reader = sseRes.body!.getReader()
+    const dec = new TextDecoder()
+    let sseText = ''
+    const pump = (async () => {
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          sseText += dec.decode(value, { stream: true })
+        }
+      } catch {}
+    })()
+
+    if (tools.ffmpeg && tools.ffprobe && tools.agent && tools.browser) {
+      await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: auth })
+      await expect.poll(() => {
+        try {
+          return JSON.parse(readFileSync(join(project, 'assets.json'), 'utf8')).version
+        } catch {
+          return null
+        }
+      }).toBe(1)
+      mkdirSync(join(project, '.dome-cache', 'whisper'), { recursive: true })
+      writeFileSync(join(project, '.dome-cache', 'whisper', 'cached.json'), '{}')
+      writeFileSync(join(project, 'b.html'), '<!doctype html><html><body>B</body></html>')
+      await expect.poll(() => sseText.includes('"b.html"')).toBe(true)
+      expect(sseText).not.toContain('assets.json')
+      expect(sseText).not.toContain('.dome-cache')
+    }
+
+    ctrl.abort()
+    await pump
+  }, 20_000)
 })

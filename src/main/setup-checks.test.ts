@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { AGENTS, ffmpegNewEnough, ffmpegVersion, findAgent, findAgents, findOnPath, hashFolder, installSkill, mergePath, skillState, withInstallDirs } from './setup-checks'
+import { AGENTS, allPass, ffmpegNewEnough, ffmpegVersion, findAgent, findAgents, findOnPath, hashFolder, installSkill, mergePath, runChecks, skillState, withInstallDirs, type Checks } from './setup-checks'
+import { DEFAULT_WHISPER_MODEL, getWhisperPaths } from './whisper/whisper-setup'
 
 const made: string[] = []
 afterEach(() => made.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
@@ -114,3 +115,63 @@ it('adds the PATH entries the registry has and the app does not, with %VARS% exp
   )
   expect(mergePath('', ['ERROR: The system was unable to find the specified registry key or value.'], {})).toBe('')
 })
+
+it('reports optional whisper readiness from managed dataDir with zero DOME_WHISPER_* env vars without changing allPass', async () => {
+  const prevBin = process.env.DOME_WHISPER_BIN
+  const prevModel = process.env.DOME_WHISPER_MODEL
+  const prevData = process.env.DOME_DATA_DIR
+  delete process.env.DOME_WHISPER_BIN
+  delete process.env.DOME_WHISPER_MODEL
+  delete process.env.DOME_DATA_DIR
+
+  try {
+    const emptyDataDir = folder()
+    const fromDir = skill(folder())
+    const toDir = join(folder(), '.claude', 'skills', 'dome')
+
+    const missing = await runChecks(fromDir, toDir, { dataDir: emptyDataDir })
+    expect(missing.whisper).toMatchObject({
+      ready: false,
+      model: false,
+      modelBytes: DEFAULT_WHISPER_MODEL.bytes,
+    })
+    expect(typeof missing.whisper?.binary).toBe('boolean')
+
+    // Whisper never gates mandatory Setup readiness
+    const mandatoryPass: Checks = {
+      ffmpeg: true,
+      ffmpegVersion: '7.1',
+      ffprobe: true,
+      agent: 'claude',
+      skill: 'current',
+      browser: true,
+      brew: true,
+      whisper: { ready: false, binary: false, model: false, modelBytes: DEFAULT_WHISPER_MODEL.bytes },
+    }
+    expect(allPass(mandatoryPass)).toBe(true)
+
+    // Populating managed binary and model inside dataDir reports whisper ready with zero env vars
+    const dataDir = folder()
+    const paths = getWhisperPaths({ dataDir })
+    mkdirSync(paths.binDir, { recursive: true })
+    mkdirSync(paths.modelsDir, { recursive: true })
+    writeFileSync(paths.managedBinaryPath, process.platform === 'win32' ? 'mz' : '#!/bin/sh\n', { mode: 0o755 })
+    if (process.platform !== 'win32') chmodSync(paths.managedBinaryPath, 0o755)
+    writeFileSync(paths.managedModelPath, 'ggml-model-bytes')
+
+    const ready = await runChecks(fromDir, toDir, { dataDir })
+    expect(ready.whisper).toEqual({
+      ready: true,
+      binary: true,
+      model: true,
+      modelBytes: DEFAULT_WHISPER_MODEL.bytes,
+    })
+  } finally {
+    if (prevBin === undefined) delete process.env.DOME_WHISPER_BIN
+    else process.env.DOME_WHISPER_BIN = prevBin
+    if (prevModel === undefined) delete process.env.DOME_WHISPER_MODEL
+    else process.env.DOME_WHISPER_MODEL = prevModel
+    if (prevData === undefined) delete process.env.DOME_DATA_DIR
+    else process.env.DOME_DATA_DIR = prevData
+  }
+}, 20_000)

@@ -8,6 +8,7 @@ import type {
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
+import type { WhisperProgressState } from '../main/whisper/whisper-ipc'
 
 // The theme (#114) is on <html> before the page's first paint (read in step from main), and System follows the OS live.
 // So is the platform: on a Mac the header gives way to the OS's own window buttons from the first frame.
@@ -92,6 +93,15 @@ const bridge = {
     onStatus: (cb: (s: UpdateStatus) => void) => {
       ipcRenderer.on('updates:status', (_e, s: UpdateStatus) => cb(s))
       void ipcRenderer.invoke('updates:status').then(cb)
+    },
+  },
+  whisper: {
+    status: (): Promise<WhisperProgressState> => ipcRenderer.invoke('whisper:status'),
+    install: (): Promise<Checks> => ipcRenderer.invoke('whisper:install'),
+    cancel: (): Promise<void> => ipcRenderer.invoke('whisper:cancel'),
+    onProgress: (cb: (p: WhisperProgressState) => void) => {
+      ipcRenderer.on('whisper:progress', (_e, p: WhisperProgressState) => cb(p))
+      void ipcRenderer.invoke('whisper:status').then(cb)
     },
   },
   onFileSaved: (cb: (file: string, own: boolean) => void) => void ipcRenderer.on('file-saved', (_e, file: string, own: boolean) => cb(file, own)),

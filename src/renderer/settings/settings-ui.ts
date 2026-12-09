@@ -1,5 +1,7 @@
 import type { HandoffTarget } from '../../main/handoff'
 import type { Settings, Theme } from '../../main/settings'
+import type { Checks } from '../../main/setup-checks'
+import type { WhisperProgressState } from '../../main/whisper/whisper-ipc'
 import { dome } from '../bridge'
 import { getHandoffAgent, onHandoffChange, setInstalledAgents, setPreferredHandoffAgent } from '../agent/handoff-ui'
 import { setIdleMinutes } from '../agent/status-ui'
@@ -7,8 +9,62 @@ import { $, errorText } from '../dom'
 import { icon } from '../icons'
 import { probeH264 } from '../viewer/probe'
 import { installTrustedUiGuard, isTrustedUiEvent } from '../security/trusted-ui'
-import { AGENT_NAMES, osOf, setupRows } from '../setup/setup'
+import { AGENT_NAMES, osOf, setupRows, type Os } from '../setup/setup'
 import { updateView, type Run } from './updates'
+
+export type WhisperAction = 'install' | 'cancel' | 'run-mac'
+
+/** Maps current Whisper check + download progress + OS to Settings > Setup status text and button state. */
+export function whisperView(
+  tools: Checks | null,
+  progress: WhisperProgressState,
+  os: Os,
+): { text: string; button: string | null; action: WhisperAction | null } {
+  if (progress.state === 'downloading') {
+    const what = progress.target === 'binary' ? 'Whisper binary' : '141 MB model'
+    const amt = progress.percent !== null ? `${Math.round(progress.percent)}%` : `${Math.round(progress.downloadedBytes / 1024)} KB`
+    return { text: `Downloading ${what}... ${amt}`, button: 'Cancel', action: 'cancel' }
+  }
+  if (progress.state === 'verifying') {
+    return { text: 'Verifying SHA-256...', button: 'Cancel', action: 'cancel' }
+  }
+  if (tools === null) {
+    if (progress.state === 'error') return { text: progress.message, button: null, action: null }
+    if (progress.state === 'cancelled') return { text: 'Download cancelled', button: null, action: null }
+    return { text: 'Checking Whisper', button: null, action: null }
+  }
+  const w = tools.whisper ?? { ready: false, binary: false, model: false, modelBytes: 147964211 }
+  if (w.ready) {
+    return { text: 'Ready offline (whisper-cli + SHA-256 verified model)', button: null, action: null }
+  }
+
+  let text: string
+  let button: string | null = null
+  let action: WhisperAction | null = null
+  if (!w.binary) {
+    if (os === 'win') {
+      text = 'Whisper binary and 141 MB English model download once (SHA-256 verified) and work offline afterward.'
+      button = 'Install Whisper'
+      action = 'install'
+    } else if (os === 'mac') {
+      text = tools.brew
+        ? 'Install Whisper via Homebrew (brew install whisper-cpp), then download the 141 MB model.'
+        : 'Install Homebrew first (brew install whisper-cpp), then download the 141 MB model.'
+      button = tools.brew ? 'Install Whisper' : null
+      action = tools.brew ? 'run-mac' : null
+    } else {
+      text = 'Install whisper-cli on PATH, then download the 141 MB offline model.'
+    }
+  } else {
+    text = '141 MB English model downloads once (SHA-256 verified) and works offline afterward.'
+    button = 'Download model (141 MB)'
+    action = 'install'
+  }
+
+  if (progress.state === 'error') text = progress.message
+  else if (progress.state === 'cancelled') text = 'Download cancelled'
+  return { text, button, action }
+}
 
 /** Draws Settings' copy of the recent Projects (General), again whenever one leaves the list (#18). */
 export const showSettingsRecent = (recent: HTMLElement[]) =>
@@ -144,23 +200,125 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   })
   void dome.updates.version().then((v) => ($('app-version').textContent = `v${v}`))
 
+  const os = osOf(navigator.platform)
   const encoder = $('encoder')
+  const whisperText = $('whisper-text')
+  const whisperAction = $('whisper-action') as HTMLButtonElement
+  let latestH264: Awaited<ReturnType<typeof probeH264>> | null = null
+  let latestTools: Checks | null = null
+  let whisperProgress: WhisperProgressState = { state: 'idle' }
+  let whisperBusy = false
+  let currentWhisperAction: WhisperAction | null = null
+
+  const refreshEncoder = (tools: Checks) => {
+    if (!latestH264) return
+    // An optional row (the skill, Whisper) that fails is a plain no, never the accent of a missing requirement.
+    const item = (label: string, ok: boolean, optional = false) =>
+      `<span>${label} <b class="${ok || optional ? '' : 'no'}">${icon(ok ? 'checkmark-circle' : 'dismiss-circle')}${ok ? 'yes' : 'no'}</b></span>`
+    encoder.innerHTML =
+      item('H.264 hardware', latestH264.hardware) +
+      item('H.264 software', latestH264.software) +
+      item('ffmpeg 4.4+', tools.ffmpeg) +
+      item('ffprobe', tools.ffprobe) +
+      // the rest of the Setup window's rows (its ffmpeg row is the two above)
+      setupRows(tools, os)
+        .filter((r) => r.id !== 'ffmpeg')
+        .map((r) => item(r.name, r.ok, r.optional))
+        .join('')
+  }
+
+  const renderWhisper = () => {
+    const view = whisperView(latestTools, whisperProgress, os)
+    whisperText.textContent = view.text
+    whisperAction.hidden = !view.button
+    whisperAction.textContent = view.button ?? ''
+    whisperAction.disabled = whisperBusy || !view.action
+    currentWhisperAction = view.action
+  }
+
+  whisperAction.addEventListener('click', (e) => {
+    if (!isTrustedUiEvent(e) || !currentWhisperAction) return
+    const act = currentWhisperAction
+    if (act === 'cancel') {
+      whisperBusy = true
+      renderWhisper()
+      void dome.whisper.cancel().then(
+        () => {
+          whisperBusy = false
+          renderWhisper()
+        },
+        (err) => {
+          whisperBusy = false
+          whisperProgress = { state: 'error', message: errorText(err) }
+          renderWhisper()
+        },
+      )
+      return
+    }
+    if (act === 'run-mac') {
+      whisperBusy = true
+      renderWhisper()
+      void dome.runInstall('whisper').then(
+        () => {
+          whisperBusy = false
+          renderWhisper()
+          whisperText.textContent = 'Running in a terminal. Re-check or reopen Settings when finished.'
+        },
+        (err) => {
+          whisperBusy = false
+          whisperProgress = { state: 'error', message: errorText(err) }
+          renderWhisper()
+        },
+      )
+      return
+    }
+    void dome.whisper.install().then(
+      (updatedTools) => {
+        latestTools = updatedTools
+        refreshEncoder(updatedTools)
+        renderWhisper()
+      },
+      (err) => {
+        if (whisperProgress.state !== 'error' && whisperProgress.state !== 'cancelled') {
+          whisperProgress = { state: 'error', message: errorText(err) }
+        }
+        renderWhisper()
+      },
+    )
+  })
+
+  dome.whisper.onProgress((p) => {
+    whisperProgress = p
+    renderWhisper()
+    if (p.state === 'done' && !latestTools?.whisper?.ready) {
+      void dome.tools().then(
+        (tools) => {
+          latestTools = tools
+          refreshEncoder(tools)
+          renderWhisper()
+        },
+        () => {},
+      )
+    }
+  })
+
   Promise.all([probeH264(), dome.tools()]).then(
     ([h264, tools]) => {
+      latestH264 = h264
+      latestTools = tools
       const found = tools.agents ?? (tools.agent ? [tools.agent] : [])
       setInstalledAgents(found)
       handoffHint.textContent = found.length
         ? `Installed on this computer: ${found.map((a) => AGENT_NAMES[a]).join(', ')}. Choose which AI opens when you hand off a task.`
         : 'No AI CLI detected on PATH yet. Handoff copies the prompt to your clipboard for any AI.'
-      // An optional row (the skill) that fails is a plain no, never the accent of a missing requirement.
-      const item = (label: string, ok: boolean, optional = false) =>
-        `<span>${label} <b class="${ok || optional ? '' : 'no'}">${icon(ok ? 'checkmark-circle' : 'dismiss-circle')}${ok ? 'yes' : 'no'}</b></span>`
-      encoder.innerHTML =
-        item('H.264 hardware', h264.hardware) + item('H.264 software', h264.software) + item('ffmpeg 4.4+', tools.ffmpeg) + item('ffprobe', tools.ffprobe) +
-        // the rest of the Setup window's rows (its ffmpeg row is the two above)
-        setupRows(tools, osOf(navigator.platform)).filter((r) => r.id !== 'ffmpeg').map((r) => item(r.name, r.ok, r.optional)).join('')
+      refreshEncoder(tools)
+      renderWhisper()
       console.log('[dome] probe', JSON.stringify({ h264, tools }))
     },
-    (e) => (encoder.textContent = `Startup check failed: ${e}`),
+    (e) => {
+      encoder.textContent = `Startup check failed: ${e}`
+      whisperText.textContent = `Startup check failed: ${errorText(e)}`
+      whisperAction.hidden = true
+    },
   )
 }

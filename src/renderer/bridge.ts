@@ -8,6 +8,7 @@ import type {
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
+import type { WhisperProgressState } from '../main/whisper/whisper-ipc'
 import type { Audio } from './viewer/project'
 
 export type {
@@ -85,6 +86,12 @@ export type Bridge = {
     open(): Promise<void>
     /** Called with the current status, then on every change. */
     onStatus(cb: (s: UpdateStatus) => void): void
+  }
+  whisper: {
+    status(): Promise<WhisperProgressState>
+    install(): Promise<Checks>
+    cancel(): Promise<void>
+    onProgress(cb: (p: WhisperProgressState) => void): void
   }
   /** own: the app wrote it itself (an Export's MP4), so it is not Claude activity. */
   onFileSaved(cb: (file: string, own: boolean) => void): void

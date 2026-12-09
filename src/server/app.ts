@@ -7,15 +7,18 @@ import { basename, extname, join, resolve } from 'node:path'
 import { appCsp, sceneCsp } from '../main/csp'
 import { fileUnder } from '../main/file-under'
 import { handoffTask } from '../main/handoff'
+import { ingestProject } from '../main/ingest'
 import { ownNotesWrite, writeNoteImage, writeNotes } from '../main/notes-files'
 import { ownLanded, ownTemp, ownWrite } from '../main/owned-writes'
 import { copyIn, deleteScene, listFiles, writeAudio } from '../main/project-files'
+import { isDomeCachePath } from '../main/proxies/proxies'
 import { addRecent, removeRecent } from '../main/recent-projects'
 import { writeSession } from '../main/session-file'
 import { readSettings, withHandoffAgent, withIdleMinutes, withTheme, writeSettings, type Settings } from '../main/settings'
 import { allPass, installSkill, mediaChecks, refreshPath, runChecks, skillState, withInstallDirs, type Checks } from '../main/setup-checks'
 import { runInstall } from '../main/terminal'
 import { watchProject } from '../main/watch-project'
+import { createWhisperInstaller } from '../main/whisper/whisper-ipc'
 import { copyToClipboard, ensureDir, pickFilesDialog, pickFolderDialog, pickSaveFileDialog, trashFile, userDataDir, type PickFilesResult, type PickFolderResult } from './os-bridge'
 import { renderWebBridgeScript } from './web-bridge-script'
 import { createWebExport } from './web-export'
@@ -63,10 +66,11 @@ export type DomeServerOptions = {
   skillFrom: string
   logoDir: string
   version: string
+  isPackaged?: boolean
   dataDir?: string
   initialProject?: string
   skillTo?: () => string
-  checkTools?: (skillFrom: string, skillTo: string) => Promise<Checks>
+  checkTools?: (skillFrom: string, skillTo: string, opts?: { dataDir?: string }) => Promise<Checks>
   copyClipboard?: (text: string) => void
   pickFolder?: (title: string) => Promise<PickFolderResult>
   pickFiles?: (title: string) => Promise<PickFilesResult>
@@ -237,13 +241,15 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
   let onPass = () => {}
 
   const sseClients = new Set<ServerResponse>()
-  const broadcastFileSaved = (file: string, own: boolean) => {
-    const payload = `data: ${JSON.stringify({ file, own })}\n\n`
+  const broadcastSse = (event: string | null, data: unknown) => {
+    const prefix = event ? `event: ${event}\n` : ''
+    const payload = `${prefix}data: ${JSON.stringify(data)}\n\n`
     for (const res of sseClients) {
       if (res.writableEnded) sseClients.delete(res)
       else res.write(payload)
     }
   }
+  const broadcastFileSaved = (file: string, own: boolean) => broadcastSse(null, { file, own })
 
   const heartbeat = setInterval(() => {
     for (const res of sseClients) {
@@ -272,7 +278,8 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     stopWatch = watchProject(watched, (file) => {
       if (file === 'notes.json' && ownNotesWrite(watched)) return
       if (file === 'project.json' && ownWrite(join(watched, 'project.json'))) return
-      if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-export-/.test(file)) return
+      if (file === 'assets.json' && ownWrite(join(watched, 'assets.json'))) return
+      if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-(export|hybrid)-/.test(file) || isDomeCachePath(file)) return
       broadcastFileSaved(file, ownLanded(join(watched, file)))
     })
   }
@@ -281,6 +288,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     if (!passed) return { error: 'Install what the Setup window lists first' }
     if (!isFolder(dir)) return { error: `${dir} is not a folder DOME can open` }
     useProject(dir)
+    ingestProject(dir, { whisper: { dataDir } }).catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
     try {
       writeFileSync(recentFile(), JSON.stringify(addRecent(savedRecent(), projectDir!)))
     } catch (e) {
@@ -309,7 +317,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
   }
 
   async function checks(): Promise<Checks> {
-    const found = await runToolsCheck(opts.skillFrom, skillTo())
+    const found = await runToolsCheck(opts.skillFrom, skillTo(), { dataDir })
     if (!passed && allPass(found)) {
       passed = true
       onPass()
@@ -322,6 +330,19 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
 
   let early: Promise<Checks> | null = checks()
   const webExport = createWebExport(() => projectDir, pickSave)
+  const whisperInstaller = createWhisperInstaller({
+    dataDir: () => dataDir,
+    isPackaged: opts.isPackaged ?? false,
+    sendProgress: (p) => broadcastSse('whisper', p),
+    runChecks: checks,
+    onInstalled: () => {
+      if (projectDir) {
+        void ingestProject(projectDir, { whisper: { dataDir } }).catch((e) =>
+          console.error('[dome] whisper post-install ingest failed:', e),
+        )
+      }
+    },
+  })
 
   const saveSettings = (next: Settings) => {
     const before = settings
@@ -472,6 +493,19 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
       if (method === 'POST' && path === '/api/tools/run') {
         const { id } = await readJson(req)
         await doInstall(id)
+        return sendJson(res, 200, { ok: true })
+      }
+
+      if (method === 'GET' && path === '/api/whisper/status') {
+        return sendJson(res, 200, whisperInstaller.status())
+      }
+
+      if (method === 'POST' && path === '/api/whisper/install') {
+        return sendJson(res, 200, await whisperInstaller.install())
+      }
+
+      if (method === 'POST' && path === '/api/whisper/cancel') {
+        await whisperInstaller.cancel()
         return sendJson(res, 200, { ok: true })
       }
 
@@ -672,6 +706,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     close: async () => {
       clearInterval(heartbeat)
       stopWatch()
+      await whisperInstaller.cancel().catch(() => {})
       await webExport.abort().catch(() => {})
       for (const client of sseClients) client.end()
       sseClients.clear()

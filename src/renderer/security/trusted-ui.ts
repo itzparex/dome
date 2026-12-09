@@ -1,6 +1,6 @@
 /** Privileged shell-spawning, install, handoff, update, and app-settings controls requiring trusted user input. */
 export const PRIVILEGED_SELECTOR =
-  '.run, .handoff, .handoff-menu [role="menuitem"], .handoff-menu summary, #update-action, [data-check="skill"] button, #setup-recheck, #setup-prompt, .agent-pick, #handoff-agent, #idle-minutes, input[name="theme"]'
+  '.run, .handoff, .handoff-menu [role="menuitem"], .handoff-menu summary, #update-action, [data-check="skill"] button, [data-check="whisper"] button, #whisper-action, #setup-recheck, #setup-prompt, .agent-pick, #handoff-agent, #idle-minutes, input[name="theme"]'
 
 const GUARDED_EVENTS = ['click', 'change', 'submit'] as const
 const guardedDocs = new WeakSet<object>()
