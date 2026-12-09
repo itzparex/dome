@@ -137,4 +137,28 @@ describe('parseProject', () => {
       ).toThrow(msg)
     }
   })
+
+  it('omits footage when absent and accepts a relative footage path inside the Project folder', () => {
+    const without = parseProject({ size: { w: 1080, h: 1920 }, scenes: ['a.html'] })
+    expect('footage' in without).toBe(false)
+
+    expect(parseProject({ size: { w: 1080, h: 1920 }, scenes: ['a.html'], footage: 'speaker.mp4' }).footage).toBe('speaker.mp4')
+    expect(parseProject({ size: { w: 1080, h: 1920 }, scenes: ['a.html'], footage: 'clips/speaker.mp4' }).footage).toBe(
+      'clips/speaker.mp4',
+    )
+  })
+
+  it('rejects invalid or escaping footage values', () => {
+    const base = { size: { w: 1080, h: 1920 }, scenes: ['a.html'] }
+    for (const bad of ['', '   ', null, 42, { file: 'a.mp4' }, ['a.mp4']]) {
+      expect(() => parseProject({ ...base, footage: bad }), JSON.stringify(bad)).toThrow(
+        'project.json: "footage" must name a video file',
+      )
+    }
+    for (const bad of ['../clip.mp4', '/clip.mp4', 'a/../../x.mp4', 'a\\b.mp4', 'C:\\clip.mp4']) {
+      expect(() => parseProject({ ...base, footage: bad }), bad).toThrow(
+        `project.json: footage "${bad}" must be a file inside the Project folder`,
+      )
+    }
+  })
 })

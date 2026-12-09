@@ -6,11 +6,12 @@ import { sceneLayout } from './viewer/scene-layout'
 import { follow, rubberband, rulerTicks, unrubberband, zoomAt, zoomed } from './viewer/timeline'
 import { createAudio, loadLanes, peaks, wavePath, type Lane } from './viewer/audio'
 import { canEncodeVideo, exportVideo } from './export/export-video'
-import { DEFAULT_RESOLUTION, exportResolutions, type ExportResolution } from './export/resolution'
+import { captureOverlay, probeCanvasPixelFormat } from './export/capture-overlay'
+import { DEFAULT_RESOLUTION, exportResolutions, proxyResolution, type ExportResolution } from './export/resolution'
 import { wireNotes } from './notes/notes-ui'
 import { AUDIO_FILE_TYPE, wireFiles } from './files/files-ui'
 import { fileKind } from './files/kind'
-import { dome } from './bridge'
+import { dome, type HybridExportMode } from './bridge'
 import { $, errorText, lockConfirm, toast } from './dom'
 import { connectPrompt, fixPrompt, sceneFixPrompt } from './agent/connect-prompt'
 import { getHandoffAgent, handoffPrompt, onHandoffChange, targetLabel, wireHandoffMenu } from './agent/handoff-ui'
@@ -463,8 +464,10 @@ async function openProject(dir: string, opened: Project & { name: string }, path
         const next = (await readProject(dir))!
         if (next === SET_UP) throw new Error(`No project.json in ${folderName(dir)}`) // deleted: the last good Project keeps playing
         // shortcut: a new Design size or fps reopens the page; rebuild in place if that turns out common.
+        const prevFootage = project.footage
         if (next.size.w !== project.size.w || next.size.h !== project.size.h || next.fps !== project.fps) return location.reload()
         project = writing || audioWrites || edits !== audioEdits ? { ...next, audio: project.audio } : next
+        if (Boolean(project.footage) !== Boolean(prevFootage)) await listResolutions(project)
         projectError = undefined
         projectState = 'ready'
       } catch (e) {
@@ -503,6 +506,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     if (exporting) {
       exporting.abort()
       dome.export.abort().catch(() => {}) // also stops ffmpeg if the remux has started; the export's own catch reports
+      dome.hybridExport.abort().catch(() => {})
       return
     }
     exportButton.disabled = true
@@ -530,10 +534,39 @@ async function openProject(dir: string, opened: Project & { name: string }, path
   exportButton.disabled = false
 }
 
+type HybridOption = ExportResolution & { hybridMode?: HybridExportMode }
+
+function hybridResolutions(size: Size): HybridOption[] {
+  const opts: HybridOption[] = [
+    { label: `${Math.min(size.w, size.h)}p`, scale: 1, w: size.w, h: size.h, hybridMode: 'export' },
+  ]
+  const proxy = proxyResolution(size)
+  if (proxy.w !== size.w || proxy.h !== size.h) {
+    opts.push({ label: '540p proxy', scale: proxy.w / size.w, w: proxy.w, h: proxy.h, hybridMode: 'proxy' })
+  }
+  return opts
+}
+
 const picker = $('resolution') as HTMLSelectElement
-let resolutions: ExportResolution[] = []
+let resolutions: HybridOption[] = []
 // Every Export resolution, 1080p picked; one this machine cannot encode is listed greyed out with the reason.
+// Hybrid Projects (with footage) lock #resolution to A11-legal options: plan size and optional 540p proxy.
 async function listResolutions(project: Project) {
+  if (project.footage) {
+    resolutions = hybridResolutions(project.size)
+    picker.replaceChildren(
+      ...resolutions.map((r) =>
+        Object.assign(document.createElement('option'), {
+          value: r.label,
+          textContent: r.label,
+          title: `${r.w}x${r.h}`,
+        }),
+      ),
+    )
+    picker.value = resolutions[0].label
+    picker.disabled = false
+    return
+  }
   resolutions = await exportResolutions(project.size, project.fps, canEncodeVideo)
   picker.replaceChildren(
     ...resolutions.map((r) =>
@@ -617,32 +650,116 @@ function drawable(frame: HTMLIFrameElement, total: number) {
   return canvas && typeof renderAt === 'function' ? { canvas, renderAt, total } : null
 }
 
+async function openExportPages(
+  size: Size,
+  list: { file: string; frame: HTMLIFrameElement | null; total: number }[],
+  resolution: ExportResolution,
+  signal: AbortSignal,
+): Promise<ExportPages> {
+  // At the Design size the viewer's own pages draw the Export, as they already are; any other size opens each Scene
+  // again at ?scale=. Either way every page is open before the first Frame, so a save never lands mid-file.
+  if (resolution.scale === 1) return { scenes: list.map((s) => drawable(s.frame!, s.total)!), close: () => {} }
+  exportStatus.textContent = `Opening Scenes at ${resolution.w}x${resolution.h}`
+  exportLabel.textContent = 'Cancel' // a Scene may take up to 15 s to open
+  exportButton.disabled = false
+  const pages = await openForExport(size, list.map((s) => s.file), resolution, signal)
+  exportLabel.textContent = 'Export'
+  exportButton.disabled = true
+  // Clears only its own line: a refusal shown meanwhile (a Project switch) stays.
+  if (exportStatus.textContent?.startsWith('Opening Scenes')) exportStatus.textContent = ''
+  return pages
+}
+
+/**
+ * Streams transparent RGBA/BGRA overlay frames to the main-process hybrid ffmpeg compositor (ADR 0009).
+ */
+async function exportHybridProject(
+  project: Project & { name: string; footage: string },
+  list: { file: string; frame: HTMLIFrameElement | null; total: number }[],
+  resolution: HybridOption & { hybridMode: HybridExportMode },
+  ctl: AbortController,
+) {
+  let begun: Awaited<ReturnType<typeof dome.hybridExport.begin>> = null
+  let pages: ExportPages | undefined
+  try {
+    const media = await dome.media()
+    ctl.signal.throwIfAborted()
+    if (!media.ffmpeg || !media.ffprobe) {
+      exportStatus.textContent = `${ffmpegDetail(media)}. Install it, then restart DOME`
+      return
+    }
+    pages = await openExportPages(project.size, list, resolution, ctl.signal)
+    if (!pages.scenes.some((s) => frameCount(s.total, project.fps) > 0)) {
+      throw new Error('The video has no length. Set window.TOTAL in a Scene, save, then Export')
+    }
+    await pages.scenes[0].renderAt(0)
+    ctl.signal.throwIfAborted()
+    const { rawFormat, pixFmt } = probeCanvasPixelFormat(pages.scenes[0].canvas, resolution.w, resolution.h)
+    begun = await dome.hybridExport.begin({
+      mode: resolution.hybridMode,
+      footage: project.footage,
+      width: resolution.w,
+      height: resolution.h,
+      fps: project.fps,
+      pixFmt: rawFormat,
+      audio: project.audio,
+      defaultName: project.name.replace(/[\\/:*?"<>|]/g, '-') + '.mp4',
+    })
+    if (!begun) {
+      ctl.signal.throwIfAborted()
+      return
+    }
+    exportLabel.textContent = 'Cancel'
+    exportButton.disabled = false
+    encoding = { done: 0, savesWaiting: false }
+    exportProgress.style.transform = 'scaleX(0)'
+    exportProgress.hidden = false
+    ctl.signal.throwIfAborted()
+    await captureOverlay({
+      scenes: pages.scenes,
+      fps: project.fps,
+      width: resolution.w,
+      height: resolution.h,
+      expectedPixFmt: pixFmt,
+      sink: dome.hybridExport,
+      signal: ctl.signal,
+      onProgress: (done) => showProgress(encoding && Object.assign(encoding, { done })),
+    })
+    encoding = null
+    ctl.signal.throwIfAborted()
+    exportStatus.textContent = 'Finishing MP4'
+    const res = await dome.hybridExport.finish()
+    exportStatus.textContent = EXPORTED + res.target
+  } catch (e) {
+    if (begun) await dome.hybridExport.abort().catch(() => {})
+    exportStatus.textContent = ctl.signal.aborted ? 'Export cancelled' : `Export failed: ${errorText(e)}`
+  } finally {
+    encoding = null
+    exportProgress.hidden = true
+    exportButton.disabled = false
+    setExporting(null)
+    exportLabel.textContent = 'Export'
+    pages?.close()
+  }
+}
+
 /**
  * Exports every Scene, in Project time order, as one MP4 at the given Export resolution. `frame` is the viewer's page
  * for that Scene, null when it has a Scene error.
  */
-async function exportProject(project: Project & { name: string }, list: { file: string; frame: HTMLIFrameElement | null; total: number }[], resolution: ExportResolution) {
+async function exportProject(project: Project & { name: string }, list: { file: string; frame: HTMLIFrameElement | null; total: number }[], resolution: HybridOption) {
   const broken = list.find((s) => !s.frame || !drawable(s.frame, s.total))
   if (broken) return refuse(`Scene ${broken.file} is not open. Fix its Scene error, save, then Export`)
   exportButton.disabled = true // no second Export while the checks and the save dialog are open
   const ctl = setExporting(new AbortController()) // from here a Project switch is refused, the checks and save dialog included
+  if (project.footage && resolution.hybridMode) {
+    return exportHybridProject({ ...project, footage: project.footage }, list, { ...resolution, hybridMode: resolution.hybridMode }, ctl)
+  }
   let path: string | null = null
   let pages: ExportPages | undefined
   try {
     if (await preflight(project, resolution)) {
-      // At the Design size the viewer's own pages draw the Export, as they already are; any other size opens each Scene
-      // again at ?scale=. Either way every page is open before the first Frame, so a save never lands mid-file.
-      if (resolution.scale === 1) pages = { scenes: list.map((s) => drawable(s.frame!, s.total)!), close: () => {} }
-      else {
-        exportStatus.textContent = `Opening Scenes at ${resolution.w}x${resolution.h}`
-        exportLabel.textContent = 'Cancel' // a Scene may take up to 15 s to open
-        exportButton.disabled = false
-        pages = await openForExport(project.size, list.map((s) => s.file), resolution, ctl.signal)
-        exportLabel.textContent = 'Export'
-        exportButton.disabled = true
-        // Clears only its own line: a refusal shown meanwhile (a Project switch) stays.
-        if (exportStatus.textContent?.startsWith('Opening Scenes')) exportStatus.textContent = ''
-      }
+      pages = await openExportPages(project.size, list, resolution, ctl.signal)
       // Checked before the save dialog, so the user never picks a file for nothing. The lengths are the pages' own.
       if (!pages.scenes.some((s) => frameCount(s.total, project.fps) > 0)) throw new Error('The video has no length. Set window.TOTAL in a Scene, save, then Export')
       path = await dome.export.begin(project.name.replace(/[\\/:*?"<>|]/g, '-') + '.mp4', project.audio) // a name Windows accepts

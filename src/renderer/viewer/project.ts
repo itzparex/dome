@@ -3,7 +3,15 @@ export type Size = { w: number; h: number }
 export type Audio = { file: string; start: number; volume: number }
 /** A symmetric visual cross-fade between two adjacent Scenes (`duration` in seconds). */
 export type Transition = { kind: 'crossfade'; duration: number }
-export type Project = { name?: string; size: Size; fps: 30 | 60; scenes: string[]; audio: Audio[]; transitions?: Transition[] }
+export type Project = {
+  name?: string
+  size: Size
+  fps: 30 | 60
+  scenes: string[]
+  audio: Audio[]
+  transitions?: Transition[]
+  footage?: string
+}
 
 /** Why the last Scene of a Project stays: main's refusal and the Scene list's tooltip (#17). */
 export const LAST_SCENE = 'The last Scene of a Project cannot be deleted'
@@ -18,13 +26,17 @@ const isNumber = (n: unknown): n is number => typeof n === 'number' && Number.is
 
 /** Validates a parsed project.json. Throws with a message fit to show the user. */
 export function parseProject(json: any): Project {
-  const { name, size, fps = 30, scenes, audio = [], transitions } = json ?? {}
+  const { name, size, fps = 30, scenes, audio = [], transitions, footage } = json ?? {}
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) throw new Error('project.json: "name" must be non-empty text')
   if (!even(size?.w) || !even(size?.h)) throw new Error('project.json: size {w, h} must be positive even numbers')
   if (fps !== 30 && fps !== 60) throw new Error(`project.json: fps must be 30 or 60, got ${fps}`)
   if (!Array.isArray(scenes) || !scenes.length || !scenes.every((s) => typeof s === 'string' && s)) throw new Error('project.json: "scenes" must list at least one Scene file name')
   const bad = scenes.find(outside)
   if (bad) throw new Error(`project.json: Scene "${bad}" must be a file inside the Project folder`)
+  if (footage !== undefined) {
+    if (typeof footage !== 'string' || footage.trim().length === 0) throw new Error('project.json: "footage" must name a video file')
+    if (outside(footage)) throw new Error(`project.json: footage "${footage}" must be a file inside the Project folder`)
+  }
   if (!Array.isArray(audio)) throw new Error('project.json: "audio" must be a list of {file, start, volume}')
   const parsedTransitions = parseTransitions(transitions, scenes.length)
   return {
@@ -34,6 +46,7 @@ export function parseProject(json: any): Project {
     scenes,
     audio: audio.map(parseAudio),
     ...(parsedTransitions === undefined ? {} : { transitions: parsedTransitions }),
+    ...(footage === undefined ? {} : { footage }),
   }
 }
 
