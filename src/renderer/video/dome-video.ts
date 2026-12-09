@@ -90,10 +90,15 @@ export function openVideo(url: string): Video {
 
   // shortcut: reads the whole file into memory; fine for files of tens of MB, stream by range for long Video files.
   async function load() {
-    const { protocol, host, pathname } = new URL(url)
+    const parsed = new URL(url)
+    const expectedOrigin =
+      globalThis.location?.protocol === 'http:' || globalThis.location?.protocol === 'https:'
+        ? globalThis.location.origin
+        : 'dome://app'
     // The fetch goes through serve(), whose fileUnder keeps it in the Project folder; this keeps it a Project file.
-    if (protocol !== 'dome:' || host !== 'app' || !pathname.startsWith('/project/'))
+    if (parsed.origin !== expectedOrigin || !parsed.pathname.startsWith('/project/'))
       throw new Error(`domeVideo: ${url} is not a file in the Project folder`)
+    const { pathname } = parsed
     const res = await fetch(url, { cache: 'no-store' })
     if (!res.ok) throw new Error(`domeVideo: ${pathname} answered ${res.status}`)
     input = new Input({ source: new BlobSource(await res.blob()), formats: ALL_FORMATS })

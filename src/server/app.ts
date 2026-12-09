@@ -14,6 +14,12 @@ import { ownLanded, ownTemp, ownWrite } from '../main/owned-writes'
 import { copyIn, deleteScene, listFiles, writeAudio } from '../main/project-files'
 import { isDomeCachePath } from '../main/proxies/proxies'
 import { addRecent, removeRecent } from '../main/recent-projects'
+import {
+  injectSceneBootstrap,
+  isBlockedSceneProjectPath,
+  renderSandboxBootstrapJs,
+  renderTier2RunnerHtml,
+} from '../main/scene-sandbox'
 import { writeSession } from '../main/session-file'
 import { readSettings, withHandoffAgent, withIdleMinutes, withTheme, writeSettings, type Settings } from '../main/settings'
 import { allPass, installSkill, mediaChecks, refreshPath, runChecks, skillState, withInstallDirs, type Checks } from '../main/setup-checks'
@@ -86,6 +92,7 @@ export type DomeServerHandle = {
   token: string
   port: number
   url: string
+  sceneOrigin: string
   close(): Promise<void>
 }
 
@@ -386,6 +393,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
           session: sessionFile(),
           skill: join(opts.skillFrom, 'SKILL.md'),
           opened: opens,
+          sceneOrigin,
         })
       }
 
@@ -596,10 +604,12 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     }
   }
 
+  let sceneOrigin = ''
+
   function serveIndex(res: ServerResponse, headOnly: boolean) {
     const htmlPath = join(opts.rendererDir, 'index.html')
     if (!existsSync(htmlPath)) {
-      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': appCsp() })
+      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': appCsp({ sceneOrigin }) })
       res.end('DOME renderer bundle not found. Run "npm run build" first.')
       return
     }
@@ -614,11 +624,94 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'content-security-policy': appCsp({ scriptNonce: nonce }),
+      'content-security-policy': appCsp({ scriptNonce: nonce, sceneOrigin }),
       'content-length': Buffer.byteLength(html),
     })
     res.end(headOnly ? undefined : html)
   }
+
+  const sceneServer = createServer((req, res) => {
+    const csp = sceneCsp()
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+      res.end('Method not allowed')
+      return
+    }
+
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    const pathname = url.pathname
+    const headOnly = req.method === 'HEAD'
+
+    if (pathname === '/__dome_tier2__/bootstrap.js') {
+      const body = renderSandboxBootstrapJs()
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': csp,
+        'content-length': Buffer.byteLength(body),
+      })
+      res.end(headOnly ? undefined : body)
+      return
+    }
+
+    if (pathname === '/__dome_tier2__/runner.html') {
+      const body = renderTier2RunnerHtml()
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': csp,
+        'content-length': Buffer.byteLength(body),
+      })
+      res.end(headOnly ? undefined : body)
+      return
+    }
+
+    if (pathname === '/dome-video.js') {
+      const dvFile = fileUnder(opts.rendererDir, '/dome-video.js')
+      if (!dvFile) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+        res.end('Not found')
+        return
+      }
+      serveStaticFile(req, res, dvFile, true, csp)
+      return
+    }
+
+    if (pathname.startsWith('/project/')) {
+      const rel = pathname.slice('/project'.length)
+      const file = projectDir && !isBlockedSceneProjectPath(rel) ? fileUnder(projectDir, rel) : null
+      if (!file) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+        res.end('Not found')
+        return
+      }
+      if (/\.html?$/i.test(file)) {
+        try {
+          const info = statSync(file)
+          if (!info.isFile()) throw new Error('Not a file')
+          const raw = readFileSync(file, 'utf8')
+          const html = injectSceneBootstrap(raw)
+          res.writeHead(200, {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'no-store',
+            'content-security-policy': csp,
+            'content-length': Buffer.byteLength(html),
+          })
+          res.end(headOnly ? undefined : html)
+        } catch {
+          const exists = existsSync(file)
+          res.writeHead(exists ? 500 : 404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+          res.end(exists ? 'Cannot read' : 'Not found')
+        }
+        return
+      }
+      serveStaticFile(req, res, file, true, csp)
+      return
+    }
+
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+    res.end('Not found')
+  })
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -642,8 +735,8 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
 
     if (pathname === '/favicon.png' || pathname === '/favicon.ico') {
       const iconFile = join(opts.logoDir, pathname === '/favicon.ico' ? 'dome.ico' : 'dome-32.png')
-      if (existsSync(iconFile)) return serveStaticFile(req, res, iconFile, false, appCsp())
-      res.writeHead(404, { 'content-security-policy': appCsp() })
+      if (existsSync(iconFile)) return serveStaticFile(req, res, iconFile, false, appCsp({ sceneOrigin }))
+      res.writeHead(404, { 'content-security-policy': appCsp({ sceneOrigin }) })
       res.end()
       return
     }
@@ -661,46 +754,54 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
 
     const file = fileUnder(opts.rendererDir, pathname)
     if (!file) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': appCsp() })
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': appCsp({ sceneOrigin }) })
       res.end('Not found')
       return
     }
-    serveStaticFile(req, res, file, false, appCsp())
+    serveStaticFile(req, res, file, false, appCsp({ sceneOrigin }))
   })
 
-  const listenOn = (candidate: number): Promise<number> =>
+  const listenServer = (srv: Server, candidate: number): Promise<number> =>
     new Promise((resolvePort, rejectPort) => {
       const onErr = (err: NodeJS.ErrnoException) => {
-        server.off('listening', onListening)
+        srv.off('listening', onListening)
         rejectPort(err)
       }
       const onListening = () => {
-        server.off('error', onErr)
-        const addr = server.address()
+        srv.off('error', onErr)
+        const addr = srv.address()
         resolvePort(typeof addr === 'object' && addr ? addr.port : candidate)
       }
-      server.once('error', onErr)
-      server.once('listening', onListening)
-      server.listen(candidate, '127.0.0.1')
+      srv.once('error', onErr)
+      srv.once('listening', onListening)
+      srv.listen(candidate, '127.0.0.1')
     })
 
+  const scenePort = await listenServer(sceneServer, 0)
+  sceneOrigin = `http://127.0.0.1:${scenePort}`
+
   let boundPort = port
-  if (port === 0 || strictPort) {
-    boundPort = await listenOn(port)
-  } else {
-    let lastErr: unknown
-    let ok = false
-    for (let p = port; p < port + 20; p++) {
-      try {
-        boundPort = await listenOn(p)
-        ok = true
-        break
-      } catch (e) {
-        lastErr = e
-        if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e
+  try {
+    if (port === 0 || strictPort) {
+      boundPort = await listenServer(server, port)
+    } else {
+      let lastErr: unknown
+      let ok = false
+      for (let p = port; p < port + 20; p++) {
+        try {
+          boundPort = await listenServer(server, p)
+          ok = true
+          break
+        } catch (e) {
+          lastErr = e
+          if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e
+        }
       }
+      if (!ok) throw lastErr
     }
-    if (!ok) throw lastErr
+  } catch (err) {
+    await new Promise<void>((done) => sceneServer.close(() => done()))
+    throw err
   }
 
   return {
@@ -708,6 +809,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     token,
     port: boundPort,
     url: `http://localhost:${boundPort}`,
+    sceneOrigin,
     close: async () => {
       clearInterval(heartbeat)
       stopWatch()
@@ -718,7 +820,10 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
       try {
         rmSync(sessionFile(), { force: true })
       } catch {}
-      await new Promise<void>((done) => server.close(() => done()))
+      await Promise.all([
+        new Promise<void>((done) => server.close(() => done())),
+        new Promise<void>((done) => sceneServer.close(() => done())),
+      ])
     },
   }
 }

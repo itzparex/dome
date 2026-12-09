@@ -1,5 +1,7 @@
 import { LAST_SCENE, parseProject, type Audio, type Project, type Size } from './viewer/project'
 import { openScene, type SceneWindow } from './viewer/scene'
+import { mountSandboxedScene, type SandboxedSceneHandle } from './viewer/sandbox-scene'
+import { SCENE_ORIGIN } from '../main/scene-sandbox'
 import { createTransport } from './viewer/transport'
 import { frameAt, frameCount } from './viewer/project-time'
 import { sceneLayout } from './viewer/scene-layout'
@@ -141,7 +143,10 @@ type Slot = {
   drawError?: string
   thumb?: string
   closeTier1?: () => void
+  sandbox?: SandboxedSceneHandle
 }
+type FrameWithMirror = HTMLIFrameElement & { __domeCanvas?: HTMLCanvasElement }
+let activeSceneOrigin = SCENE_ORIGIN
 
 // A small copy of the Scene canvas as it is now, longest side 192 px (sharp at 2x in the 96 px list slot).
 function thumbOf(c: HTMLCanvasElement) {
@@ -176,20 +181,34 @@ async function openTier1Scene(
     const detail = validated.errors.map((e) => `${e.path || '<scene>'} [${e.code}]: ${e.message}`).join('; ')
     throw new Error(detail)
   }
+  frame.removeAttribute('sandbox')
   const mounted = await mountTier1Scene(frame, validated.value, manifest, { scale, cacheBust: Date.now() })
   try {
     const w = frame.contentWindow as unknown as SceneWindow | null
     if (!w) throw new Error('Tier 1 Scene iframe has no window')
     const { total } = await openScene(w, size, t, scale)
-    return { total, close: mounted.close }
+    ;(frame as FrameWithMirror).__domeCanvas = (frame.contentDocument?.getElementById('c') as HTMLCanvasElement | null) ?? undefined
+    return {
+      total,
+      close: () => {
+        delete (frame as FrameWithMirror).__domeCanvas
+        mounted.close()
+      },
+    }
   } catch (e) {
+    delete (frame as FrameWithMirror).__domeCanvas
     mounted.close()
     throw e
   }
 }
 
 /** paths: the Session file's and the shipped SKILL.md's, which the fix prompt names. */
-async function openProject(dir: string, opened: Project & { name: string }, paths: { session: string; skill: string }) {
+async function openProject(
+  dir: string,
+  opened: Project & { name: string },
+  paths: { session: string; skill: string },
+  sceneOrigin: string,
+) {
   let project = opened
   let projectError: string | undefined // project.json broke after opening; the last good Scene order keeps playing
   // shortcut: every Scene page stays loaded, so the next one is always preloaded; keep only current + next if long Projects use too much memory.
@@ -198,8 +217,11 @@ async function openProject(dir: string, opened: Project & { name: string }, path
   let shown: Slot | undefined // the Scene page on screen
   let draws = 0 // bumped per draw, so a slow async draw never shows its page over a later one
   const win = (slot: Slot) => slot.frame.contentWindow as unknown as SceneWindow
-  // The Scene's output canvas (ADR 0001), as the DOM element, so it can be drawn from. null when the page has none.
-  const canvasOf = (slot: Slot) => win(slot).document.getElementById('c') as unknown as HTMLCanvasElement | null
+  // The Scene's output canvas (host mirror for sandboxed Tier 2, or iframe canvas#c for Tier 1). null when the page has none.
+  const canvasOf = (slot: Slot) =>
+    slot.sandbox?.canvas ?? (slot.frame.contentDocument?.getElementById('c') as HTMLCanvasElement | null) ?? null
+  const drawSlot = (slot: Slot, sceneTime: number) =>
+    slot.sandbox ? slot.sandbox.renderAt(sceneTime) : win(slot).renderAt?.(sceneTime)
   const slotAt = (t: number) => {
     const at = layout.locate(t)
     return { ...at, slot: slots.get(at.file)! }
@@ -217,6 +239,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     for (const [file, slot] of slots) {
       if (!project.scenes.includes(file)) {
         slot.closeTier1?.()
+        slot.sandbox?.close()
         slot.frame.remove()
         slots.delete(file)
       }
@@ -241,6 +264,8 @@ async function openProject(dir: string, opened: Project & { name: string }, path
   const load = async (slot: Slot, t: number, getManifest: () => Promise<Manifest>) => {
     slot.closeTier1?.()
     slot.closeTier1 = undefined
+    slot.sandbox?.close()
+    slot.sandbox = undefined
     try {
       if (isTier1Scene(slot.file)) {
         const manifest = await getManifest()
@@ -249,23 +274,26 @@ async function openProject(dir: string, opened: Project & { name: string }, path
         slot.total = mounted.total
       } else {
         const src = projectUrl(slot.file)
-        const head = await fetch(src, { method: 'HEAD' })
+        const head = await fetch(src, { method: 'HEAD', cache: 'no-store' })
         if (!head.ok) throw new Error(`Scene file ${slot.file} ${head.status === 404 ? 'not found in the Project' : 'could not be read'}`)
-        const loaded = new Promise((r) => slot.frame.addEventListener('load', r, { once: true }))
-        slot.frame.src = `${src}?v=${Date.now()}`
-        await loaded
-        // The canvas is the Scene's output (ADR 0001): show it alone at 0,0, as Export does, whatever the page's own CSS.
-        slot.frame.contentDocument?.head.insertAdjacentHTML(
-          'beforeend',
-          '<style>html,body{margin:0!important;overflow:hidden!important}#c{display:block}</style>',
-        )
-        const w = win(slot)
-        slot.total = (await openScene(w, project.size, t)).total
+        const mounted = await mountSandboxedScene({
+          frame: slot.frame,
+          file: slot.file,
+          sceneOrigin,
+          size: project.size,
+          fps: project.fps,
+          t,
+          scale: 1,
+        })
+        slot.sandbox = mounted
+        slot.total = mounted.total
       }
       slot.error = slot.drawError = undefined
     } catch (e) {
       slot.closeTier1?.()
       slot.closeTier1 = undefined
+      slot.sandbox?.close()
+      slot.sandbox = undefined
       slot.error = `${slot.file}: ${errorText(e)}`
       slot.thumb = undefined // the Scene list never shows a picture the Scene no longer draws
       return
@@ -275,11 +303,10 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     // shortcut: an async renderAt can flash the middle Frame on screen; capture off screen if a real Scene shows it.
     // A failed capture (tainted canvas) costs only the thumbnail: the Scene itself plays and exports.
     try {
-      const w = win(slot)
-      await w.renderAt!(slot.total! / 2)
+      await drawSlot(slot, slot.total! / 2)
       const canvas = canvasOf(slot)
       slot.thumb = canvas ? thumbOf(canvas) : undefined
-      await w.renderAt!(Math.min(t, slot.total!))
+      await drawSlot(slot, Math.min(t, slot.total!))
     } catch {
       slot.thumb = undefined
     }
@@ -323,7 +350,7 @@ async function openProject(dir: string, opened: Project & { name: string }, path
     }
     let drawn: unknown
     try {
-      drawn = win(slot).renderAt?.(sceneTime)
+      drawn = drawSlot(slot, sceneTime)
     } catch (e) {
       failed(e)
     }
@@ -599,7 +626,10 @@ async function openProject(dir: string, opened: Project & { name: string }, path
         return exportProject(
           project,
           // The length the viewer lays out; a broken Scene has no page, so Export refuses it.
-          layout.rows().map(({ file, len, error }) => ({ file, frame: error ? null : slots.get(file)!.frame, total: len })),
+          layout.rows().map(({ file, len, error }) => {
+            const slot = slots.get(file)!
+            return { file, frame: error ? null : slot.frame, sandbox: error ? undefined : slot.sandbox, total: len }
+          }),
           resolution,
         )
       })
@@ -719,9 +749,11 @@ const showProgress = (e: typeof encoding) => {
 }
 
 type ExportPages = { scenes: { canvas: HTMLCanvasElement; renderAt: (t: number) => unknown; total: number }[]; close: () => void }
+type ExportSceneSlot = { file: string; frame: HTMLIFrameElement | null; sandbox?: SandboxedSceneHandle; total: number }
 
-// A Scene page's output canvas and renderAt (ADR 0001), or null when it has lost either.
-function drawable(frame: HTMLIFrameElement, total: number) {
+// A Scene page's output canvas and renderAt (host mirror for sandboxed Tier 2, or iframe canvas#c for Tier 1).
+function drawable(frame: HTMLIFrameElement, total: number, sandbox?: SandboxedSceneHandle) {
+  if (sandbox) return { canvas: sandbox.canvas, renderAt: sandbox.renderAt, total }
   const canvas = frame.contentDocument?.querySelector<HTMLCanvasElement>('canvas#c')
   const renderAt = (frame.contentWindow as unknown as SceneWindow | null)?.renderAt
   return canvas && typeof renderAt === 'function' ? { canvas, renderAt, total } : null
@@ -729,17 +761,18 @@ function drawable(frame: HTMLIFrameElement, total: number) {
 
 async function openExportPages(
   size: Size,
-  list: { file: string; frame: HTMLIFrameElement | null; total: number }[],
+  fps: number,
+  list: ExportSceneSlot[],
   resolution: ExportResolution,
   signal: AbortSignal,
 ): Promise<ExportPages> {
   // At the Design size the viewer's own pages draw the Export, as they already are; any other size opens each Scene
   // again at ?scale=. Either way every page is open before the first Frame, so a save never lands mid-file.
-  if (resolution.scale === 1) return { scenes: list.map((s) => drawable(s.frame!, s.total)!), close: () => {} }
+  if (resolution.scale === 1) return { scenes: list.map((s) => drawable(s.frame!, s.total, s.sandbox)!), close: () => {} }
   exportStatus.textContent = `Opening Scenes at ${resolution.w}x${resolution.h}`
   exportLabel.textContent = 'Cancel' // a Scene may take up to 15 s to open
   exportButton.disabled = false
-  const pages = await openForExport(size, list.map((s) => s.file), resolution, signal)
+  const pages = await openForExport(size, fps, list.map((s) => s.file), resolution, signal)
   exportLabel.textContent = 'Export'
   exportButton.disabled = true
   // Clears only its own line: a refusal shown meanwhile (a Project switch) stays.
@@ -752,7 +785,7 @@ async function openExportPages(
  */
 async function exportHybridProject(
   project: Project & { name: string; footage: string },
-  list: { file: string; frame: HTMLIFrameElement | null; total: number }[],
+  list: ExportSceneSlot[],
   resolution: HybridOption & { hybridMode: HybridExportMode },
   ctl: AbortController,
 ) {
@@ -765,7 +798,7 @@ async function exportHybridProject(
       exportStatus.textContent = `${ffmpegDetail(media)}. Install it, then restart DOME`
       return
     }
-    pages = await openExportPages(project.size, list, resolution, ctl.signal)
+    pages = await openExportPages(project.size, project.fps, list, resolution, ctl.signal)
     if (!pages.scenes.some((s) => frameCount(s.total, project.fps) > 0)) {
       throw new Error('The video has no length. Set window.TOTAL in a Scene, save, then Export')
     }
@@ -825,8 +858,8 @@ async function exportHybridProject(
  * Exports every Scene, in Project time order, as one MP4 at the given Export resolution. `frame` is the viewer's page
  * for that Scene, null when it has a Scene error.
  */
-async function exportProject(project: Project & { name: string }, list: { file: string; frame: HTMLIFrameElement | null; total: number }[], resolution: HybridOption) {
-  const broken = list.find((s) => !s.frame || !drawable(s.frame, s.total))
+async function exportProject(project: Project & { name: string }, list: ExportSceneSlot[], resolution: HybridOption) {
+  const broken = list.find((s) => !s.frame || !drawable(s.frame, s.total, s.sandbox))
   if (broken) return refuse(`Scene ${broken.file} is not open. Fix its Scene error, save, then Export`)
   exportButton.disabled = true // no second Export while the checks and the save dialog are open
   const ctl = setExporting(new AbortController()) // from here a Project switch is refused, the checks and save dialog included
@@ -837,7 +870,7 @@ async function exportProject(project: Project & { name: string }, list: { file: 
   let pages: ExportPages | undefined
   try {
     if (await preflight(project, resolution)) {
-      pages = await openExportPages(project.size, list, resolution, ctl.signal)
+      pages = await openExportPages(project.size, project.fps, list, resolution, ctl.signal)
       // Checked before the save dialog, so the user never picks a file for nothing. The lengths are the pages' own.
       if (!pages.scenes.some((s) => frameCount(s.total, project.fps) > 0)) throw new Error('The video has no length. Set window.TOTAL in a Scene, save, then Export')
       path = await dome.export.begin(project.name.replace(/[\\/:*?"<>|]/g, '-') + '.mp4', project.audio) // a name Windows accepts
@@ -902,7 +935,7 @@ async function preflight(project: Project, resolution: ExportResolution) {
  * shortcut: every Scene has two pages while exporting (WebGL Scenes hold two contexts each; Chromium keeps about 16);
  * open one at a time during the encode if long WebGL Projects lose contexts, once saves can be held back for it.
  */
-async function openForExport(size: Size, files: string[], resolution: ExportResolution, signal: AbortSignal): Promise<ExportPages> {
+async function openForExport(size: Size, fps: number, files: string[], resolution: ExportResolution, signal: AbortSignal): Promise<ExportPages> {
   const frames: HTMLIFrameElement[] = []
   const cleanups: (() => void)[] = []
   const close = () => {
@@ -924,7 +957,6 @@ async function openForExport(size: Size, files: string[], resolution: ExportReso
       frame.dataset.export = file
       frames.push(frame)
       document.body.append(frame)
-      let total: number
       if (isTier1Scene(file)) {
         const mounted = await openTier1Scene(frame, file, size, 0, resolution.scale, manifest!).catch((e) =>
           Promise.reject(new Error(`${file}: ${errorText(e)}`)),
@@ -934,21 +966,29 @@ async function openForExport(size: Size, files: string[], resolution: ExportReso
           signal.throwIfAborted()
         }
         cleanups.push(mounted.close)
-        total = mounted.total
+        const scene = drawable(frame, mounted.total)
+        if (!scene) throw new Error(`${file}: Scene lost its canvas#c or renderAt`)
+        scenes.push(scene)
       } else {
-        const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }))
-        frame.src = `${projectUrl(file)}?scale=${resolution.scale}&v=${Date.now()}` // ?v=: never a cached copy from before a save
-        await loaded
-        // One at a time, so each Scene gets openScene's whole 15 s however many there are.
-        total = (
-          await openScene(frame.contentWindow as unknown as SceneWindow, size, 0, resolution.scale).catch((e) =>
-            Promise.reject(new Error(`${file}: ${errorText(e)}`)),
-          )
-        ).total
+        const head = await fetch(projectUrl(file), { method: 'HEAD', cache: 'no-store' })
+        if (!head.ok) throw new Error(`${file}: Scene file ${file} ${head.status === 404 ? 'not found in the Project' : 'could not be read'}`)
+        const mounted = await mountSandboxedScene({
+          frame,
+          file,
+          sceneOrigin: activeSceneOrigin,
+          size,
+          fps,
+          t: 0,
+          scale: resolution.scale,
+          signal,
+        }).catch((e) => Promise.reject(new Error(`${file}: ${errorText(e)}`)))
+        if (signal.aborted) {
+          mounted.close()
+          signal.throwIfAborted()
+        }
+        cleanups.push(mounted.close)
+        scenes.push({ canvas: mounted.canvas, renderAt: mounted.renderAt, total: mounted.total })
       }
-      const scene = drawable(frame, total)
-      if (!scene) throw new Error(`${file}: Scene lost its canvas#c or renderAt`)
-      scenes.push(scene)
     }
     return scenes
   }
@@ -1518,7 +1558,8 @@ void Promise.all([state.catch(() => ({ recent: [] })), settingsNow]).then(([{ re
 // The Guide (#27) on its own, so a Settings failure never keeps it shut.
 void settingsNow.then((s) => wireGuide(s.guideSeen)).catch((e) => console.error('[dome] Guide could not start:', e))
 state
-  .then(async ({ current, recent, session, skill, opened }) => {
+  .then(async ({ current, recent, session, skill, opened, sceneOrigin }) => {
+    activeSceneOrigin = sceneOrigin || SCENE_ORIGIN
     $('recent').replaceChildren(...recentRows(recent))
     const project = await readProject(current).catch((e) => {
       showError(errorText(e), 'Project error')
@@ -1538,7 +1579,7 @@ state
       })
     }
     if (project === SET_UP) return showSetUp(current!)
-    if (project) return openProject(current!, project, { session, skill }).catch((e) => showError(errorText(e), 'Project error'))
+    if (project) return openProject(current!, project, { session, skill }, activeSceneOrigin).catch((e) => showError(errorText(e), 'Project error'))
     if (project === null) {
       showError('Open a Project folder, or drop one on the window.', 'No Project')
       const open = Object.assign(document.createElement('button'), { className: 'primary', innerHTML: icon('folder-open') + 'Open folder' })

@@ -44,11 +44,13 @@ test('3 Scenes play and step across both cuts in Project time, drawing the right
   const { app, page } = await launch({ project: threeScenes() })
   await expectAt(page, 0, 'a.html', RED)
   // The viewer shows the canvas alone, as Export does: no page margin, no scrollbars (#29).
+  const currentHandle = await page.locator('iframe.current').elementHandle()
+  const currentFrame = (await currentHandle?.contentFrame())!
+  await currentHandle?.dispose()
   expect(
-    await page.evaluate(() => {
-      const doc = document.querySelector<HTMLIFrameElement>('iframe.current')!.contentDocument!
-      const r = doc.querySelector('canvas')!.getBoundingClientRect()
-      const root = doc.documentElement
+    await currentFrame.evaluate(() => {
+      const r = document.querySelector('canvas')!.getBoundingClientRect()
+      const root = document.documentElement
       return [r.left, r.top, root.scrollWidth <= root.clientWidth, root.scrollHeight <= root.clientHeight]
     }),
   ).toEqual([0, 0, true, true])
@@ -74,7 +76,10 @@ test('3 Scenes play and step across both cuts in Project time, drawing the right
       new Promise<string[]>((done) => {
         const out: string[] = []
         const sample = () => {
-          const c = document.querySelector<HTMLIFrameElement>('iframe.current')!.contentDocument!.querySelector('canvas')!
+          const f = document.querySelector<HTMLIFrameElement>('iframe.current') as
+            | (HTMLIFrameElement & { __domeCanvas?: HTMLCanvasElement })
+            | null
+          const c = f?.__domeCanvas ?? f?.contentDocument?.querySelector('canvas')!
           const p = c.getContext('2d')!.getImageData(0, 0, 1, 1).data.join(',')
           if (out.at(-1) !== p) out.push(p)
           if (document.getElementById('play')!.getAttribute('aria-label') === 'Play' && out.length > 1) return done(out)

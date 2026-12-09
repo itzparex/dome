@@ -198,6 +198,8 @@ async function collectReferences(
       }
     } else {
       for (const m of content.matchAll(/domeVideo\(\s*(['"])(.+?)\1\s*\)/g)) add(m[2], `scene:${scene}:domeVideo`)
+      for (const m of content.matchAll(/\bopenVideo\(\s*(['"])(.+?)\1/g)) add(m[2], `scene:${scene}:openVideo`)
+      for (const m of content.matchAll(/\bloadImage\(\s*(['"])(.+?)\1/g)) add(m[2], `scene:${scene}:loadImage`)
     }
   }
   const out = new Map<string, string[]>()

@@ -31,7 +31,8 @@ else new MutationObserver((_, seen) => document.documentElement && (seen.disconn
 
 const bridge = {
   project: {
-    state: (): Promise<{ current: string | null; recent: string[]; session: string; skill: string; opened: number }> => ipcRenderer.invoke('project:state'),
+    state: (): Promise<{ current: string | null; recent: string[]; session: string; skill: string; opened: number; sceneOrigin?: string }> =>
+      ipcRenderer.invoke('project:state'),
     // Both resolve to an error message, or undefined once the window is reloading into the new Project.
     choose: (): Promise<string | undefined> => ipcRenderer.invoke('project:choose'),
     // No call takes a free path: Scenes share this page's origin and must not point the file server at any folder.
@@ -130,11 +131,11 @@ const bridge = {
   },
 }
 
-// Scenes are same-origin frames of the app page and can read parent.dome. The app's first module takes the bridge
-// before any Scene loads; every later take() throws, so a Scene can never open folders, write Notes or Export.
+// The app's first module takes the bridge before any Scene loads; subframes and later take() calls are refused.
 let taken = false
 contextBridge.exposeInMainWorld('dome', {
   take: () => {
+    if (window.top !== window) throw new Error('The DOME bridge is only available to the top app window')
     if (taken) throw new Error('The DOME bridge is already taken')
     taken = true
     return bridge

@@ -155,7 +155,20 @@ test('Export progress fills the Export button by scaleX, not width; done turns t
     await token(page, '--accent', 'rgb(1, 2, 3)')
     await page.locator('#export').click()
     const middle = page.locator('iframe[data-export="b.html"]')
-    await expect.poll(() => middle.evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).held), { timeout: 15_000 }).toBe(true)
+    const middleFrame = async () => {
+      const h = await middle.elementHandle().catch(() => null)
+      if (!h) return null
+      try {
+        return await h.contentFrame()
+      } finally {
+        await h.dispose().catch(() => {})
+      }
+    }
+    await expect
+      .poll(async () => (await middleFrame())?.evaluate(() => (window as unknown as { held?: boolean }).held).catch(() => null), {
+        timeout: 15_000,
+      })
+      .toBe(true)
     const fill = page.locator('#export-progress')
     await expect(fill).toBeVisible()
     const box = await fill.evaluate((el) => ({ width: (el as HTMLElement).offsetWidth, button: el.parentElement!.clientWidth, transform: getComputedStyle(el).transform }))
@@ -163,7 +176,7 @@ test('Export progress fills the Export button by scaleX, not width; done turns t
     const [, x] = /^matrix\(([\d.]+), 0, 0, 1, 0, 0\)$/.exec(box.transform) ?? []
     expect(Number(x)).toBeGreaterThan(0)
     expect(Number(x)).toBeLessThan(1)
-    await middle.evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).openGate())
+    await (await middleFrame())!.evaluate(() => (window as unknown as { openGate: () => void }).openGate())
     await expect(page.locator('#export-status')).toHaveText(/^Exported /, { timeout: 60_000 })
     await expect(fill).toBeHidden()
     await expect(page.locator('#export-status')).toHaveCSS('color', 'rgb(1, 2, 3)')

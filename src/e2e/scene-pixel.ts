@@ -4,7 +4,10 @@ import type { Page } from '@playwright/test'
 export const scenePixel = (page: Page) =>
   page
     .evaluate(() => {
-      const c = document.querySelector<HTMLIFrameElement>('iframe.current')?.contentDocument?.querySelector('canvas')
+      const f = document.querySelector<HTMLIFrameElement>('iframe.current') as
+        | (HTMLIFrameElement & { __domeCanvas?: HTMLCanvasElement })
+        | null
+      const c = f?.__domeCanvas ?? f?.contentDocument?.querySelector('canvas')
       return c ? Array.from(c.getContext('2d')!.getImageData(0, 0, 1, 1).data.slice(0, 3)) : null
     })
     .catch((e: Error) => {

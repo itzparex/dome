@@ -33,7 +33,8 @@ async function openViaDialog(app: ElectronApplication, page: Page, dir: string) 
 // Top-left pixel of the Scene canvas, or null while no Scene is drawn.
 const pixel = (page: Page) =>
   page.evaluate(() => {
-    const c = document.querySelector('iframe')?.contentDocument?.querySelector('canvas')
+    const f = document.querySelector('iframe') as (HTMLIFrameElement & { __domeCanvas?: HTMLCanvasElement }) | null
+    const c = f?.__domeCanvas ?? f?.contentDocument?.querySelector('canvas')
     return c ? Array.from(c.getContext('2d')!.getImageData(0, 0, 1, 1).data.slice(0, 3)) : null
   }).catch(() => null) // the page reloaded mid-read; the poll tries again
 
@@ -99,43 +100,61 @@ test('empty state, clear project.json errors, recent Projects, last Project reop
   writeFileSync(join(empty, 'project.json'), JSON.stringify({ size: { w: 200, h: 200 }, scenes: ['e.html'] }))
   await expect.poll(() => pixel(page)).toEqual([0, 0, 255])
 
-  // Scenes share this page's origin, so the bridge goes to the app once, before any Scene loads. A Scene that reaches
-  // for it (open a folder, write notes.json, start an Export) gets nothing.
+  // Scenes run inside the cross-origin dome-scene://scene sandbox: no bridge, no parent/top access, no top navigation.
   expect(await page.evaluate(() => Object.keys(window.dome))).toEqual(['take'])
-  const fromScene = () =>
-    page.evaluate(() => {
-      const parent = document.querySelector('iframe')!.contentWindow!.parent as typeof window
+  expect(
+    await page.evaluate(() => {
       try {
-        return Object.keys(parent.dome.take())
+        return Object.keys(window.dome.take())
       } catch (e) {
         return (e as Error).message
       }
-    })
-  expect(await fromScene()).toMatch(/already taken/)
-  // The preload runs in the top frame only: a Scene frame has no bridge of its own.
-  expect(await page.evaluate(() => 'dome' in document.querySelector('iframe')!.contentWindow!)).toBe(false)
-  // Nor can it send the window to another page or open a new one, where the preload would run again with a bridge
-  // nobody took (#126). The signal: main's own will-navigate listener, which runs after the app's, saw it refused.
-  await app.evaluate(({ BrowserWindow }) => {
-    const g = globalThis as { seen?: boolean[] }
-    g.seen = []
-    BrowserWindow.getAllWindows()[0].webContents.on('will-navigate', (e) => g.seen!.push(e.defaultPrevented))
+    }),
+  ).toMatch(/already taken/)
+
+  const iframeHandle = await page.locator('iframe').first().elementHandle()
+  const sceneFrame = (await iframeHandle?.contentFrame())!
+  await iframeHandle?.dispose()
+  expect(sceneFrame).not.toBeNull()
+
+  const sandboxCheck = await sceneFrame.evaluate(() => {
+    const catchName = (fn: () => unknown) => {
+      try {
+        fn()
+        return 'ok'
+      } catch (e) {
+        return e instanceof Error ? e.name : String(e)
+      }
+    }
+    return {
+      origin: window.origin,
+      frameElement: window.frameElement,
+      hasDome: 'dome' in window,
+      parentDocument: catchName(() => parent.document),
+      parentDome: catchName(() => (parent as unknown as { dome: unknown }).dome),
+      topLocationRead: catchName(() => top!.location.href),
+      topLocationWrite: catchName(() => {
+        top!.location.href = '/project/e.html'
+      }),
+      topHistoryReplace: catchName(() => {
+        top!.history.replaceState(null, '', '/project/e.html')
+      }),
+      opened: window.open('/index.html'),
+    }
   })
-  const opened = await page.evaluate(() => {
-    const scene = document.querySelector('iframe')!.contentWindow!
-    scene.top!.location.href = '/project/e.html'
-    return scene.open('/index.html')
+  expect(sandboxCheck).toEqual({
+    origin: 'dome-scene://scene',
+    frameElement: null,
+    hasDome: false,
+    parentDocument: 'SecurityError',
+    parentDome: 'SecurityError',
+    topLocationRead: 'SecurityError',
+    topLocationWrite: 'SecurityError',
+    topHistoryReplace: 'SecurityError',
+    opened: null,
   })
-  expect(opened).toBeNull()
-  await expect.poll(() => app.evaluate(() => (globalThis as { seen?: boolean[] }).seen)).toEqual([true])
   expect(page.url()).toBe('dome://app/index.html')
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
-  // A top URL changed in place (no navigation to refuse) sends the window back to the app page, which works again.
-  await page.evaluate(() => {
-    ;(window as { old?: boolean }).old = true
-    document.querySelector('iframe')!.contentWindow!.top!.history.replaceState(null, '', '/project/e.html')
-  })
-  await expect.poll(() => page.evaluate(() => !(window as { old?: boolean }).old && location.href).catch(() => null)).toBe('dome://app/index.html')
   await expect.poll(() => pixel(page)).toEqual([0, 0, 255])
   await app.close()
 })

@@ -5,7 +5,9 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { inspectProject, type AssetsManifest } from '../doctor/doctor'
+import { staysUnder } from '../file-under'
 import { ingestProject } from '../ingest'
+import { findTier2LimitViolation } from '../scene-sandbox'
 import { assertSinglePlanResolution } from '../../renderer/export/resolution'
 import { validateScene } from '../../renderer/scene-schema/scene-schema'
 import { parseProject, type Size } from '../../renderer/viewer/project'
@@ -92,6 +94,24 @@ export async function validateProjectExport(
     throw new Error(
       `plan: one output resolution per plan — expected ${planSize.w}x${planSize.h}, got multiple/extra output resolutions in project.json`,
     )
+  }
+  const rawScenes = raw?.scenes
+  if (Array.isArray(rawScenes) && rawScenes.every((s): s is string => typeof s === 'string')) {
+    const htmlSources = new Map<string, string>()
+    for (const scene of rawScenes) {
+      if (!/\.html?$/i.test(scene)) continue
+      const scenePath = join(dir, scene)
+      if (!staysUnder(dir, scenePath)) continue
+      try {
+        htmlSources.set(scene, await readFile(scenePath, 'utf8'))
+      } catch {
+        // Missing/unreadable HTML scenes are caught by the Scene loader / verifier
+      }
+    }
+    const tier2Violation = findTier2LimitViolation(rawScenes, htmlSources)
+    if (tier2Violation) {
+      throw new Error(`project.json: ${tier2Violation.message}`)
+    }
   }
   if (opts?.target !== undefined) assertSinglePlanResolution(planSize, opts.target, { allowProxy: opts.allowProxy })
   return { validated: result.validated }

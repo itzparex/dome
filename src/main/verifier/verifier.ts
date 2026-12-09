@@ -8,10 +8,13 @@ import { validateScene, type Scene } from '../../renderer/scene-schema/scene-sch
 import { parseProject, type Project } from '../../renderer/viewer/project'
 import { frameCount } from '../../renderer/viewer/project-time'
 import { inspectProject, type AssetsManifest } from '../doctor/doctor'
+import { staysUnder } from '../file-under'
+import { findTier2LimitViolation } from '../scene-sandbox'
 
 export type VerificationCode =
   | 'multi_resolution_plan'
   | 'project_invalid'
+  | 'tier2_limit_exceeded'
   | 'manifest_error'
   | 'missing_asset'
   | 'unwired_voiceover'
@@ -397,15 +400,46 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
     }
   }
 
+  let tier2Violation: ReturnType<typeof findTier2LimitViolation> = null
+  if (isPlainObject(rawJson) && Array.isArray(rawJson.scenes) && rawJson.scenes.every((s): s is string => typeof s === 'string' && s.length > 0)) {
+    const outside = (f: string) => f.startsWith('/') || f.includes('\\') || f.split('/').includes('..')
+    const htmlSources = new Map<string, string>()
+    for (const scene of rawJson.scenes) {
+      if (outside(scene) || !/\.html?$/i.test(scene)) continue
+      const full = join(dir, scene)
+      if (!staysUnder(dir, full)) continue
+      try {
+        htmlSources.set(scene, await readFile(full, 'utf8'))
+      } catch {
+        // Missing/unreadable scene files are reported by manifest/checker below
+      }
+    }
+    tier2Violation = findTier2LimitViolation(rawJson.scenes, htmlSources)
+    if (tier2Violation) {
+      issues.push({
+        code: 'tier2_limit_exceeded',
+        target: 'project.json',
+        path: 'scenes',
+        message: tier2Violation.message,
+      })
+    }
+  }
+
   let project: Project
   try {
     project = parseProject(rawJson)
   } catch (err) {
-    issues.push({
-      code: 'project_invalid',
-      target: 'project.json',
-      message: (err as Error).message,
-    })
+    const message = (err as Error).message
+    if (!(tier2Violation && message === `project.json: ${tier2Violation.message}`)) {
+      issues.push({
+        code: 'project_invalid',
+        target: 'project.json',
+        message,
+      })
+    }
+    return { ok: false, manifest: null, issues }
+  }
+  if (tier2Violation) {
     return { ok: false, manifest: null, issues }
   }
 

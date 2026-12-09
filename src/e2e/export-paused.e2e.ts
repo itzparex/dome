@@ -38,7 +38,15 @@ for (const resolution of ['720p', '1080p']) {
     await page.locator('#resolution').selectOption(resolution)
     const paused = page.locator('#export-paused')
     await expect(paused).toBeHidden()
-    const held = () => page.evaluate(() => [...document.querySelectorAll('iframe')].some((f) => (f.contentWindow as any)?.held))
+    const held = async () => {
+      for (const f of page.frames()) {
+        if (f === page.mainFrame()) continue
+        try {
+          if (await f.evaluate(() => Boolean((window as unknown as { held?: boolean }).held))) return true
+        } catch {}
+      }
+      return false
+    }
     await page.locator('#export').click()
     await expect.poll(held).toBe(true)
 
@@ -58,7 +66,10 @@ for (const resolution of ['720p', '1080p']) {
     await expect(page.locator('#notes-told')).toHaveText('Notes wait for the Export')
     await expect(page.locator('#note')).toHaveAttribute('aria-pressed', 'false')
 
-    await page.evaluate(() => document.querySelectorAll('iframe').forEach((f) => (f.contentWindow as any)?.openGate?.()))
+    for (const f of page.frames()) {
+      if (f === page.mainFrame()) continue
+      await f.evaluate(() => (window as unknown as { openGate?: () => void }).openGate?.()).catch(() => {})
+    }
     await expect(page.locator('#export-status')).toHaveText(/^Exported /, { timeout: 60_000 })
     await expect(paused).toBeHidden()
     for (const id of ['#play', '#back', '#fwd', '#note', '#pen']) await expect(page.locator(id)).toBeEnabled()

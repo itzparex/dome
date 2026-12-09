@@ -6,7 +6,7 @@
 // folder), plus one at each --at Scene time. Without it, it prints how to install it and runs the still check
 // fallback, which catches less.
 import { execSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -45,6 +45,35 @@ const hasTransitions = Array.isArray(project.transitions) && project.transitions
 const transitionDuration = (t) => (t && typeof t === 'object' && typeof t.duration === 'number' ? t.duration : Number.NaN)
 // DOME's rule (parseProject): every file project.json names stays inside the Project folder.
 const outside = (f) => typeof f !== 'string' || !f || f.startsWith('/') || f.includes('\\') || f.split('/').includes('..')
+const isTier1SceneFile = (f) => typeof f === 'string' && f.toLowerCase().endsWith('.json')
+const isTier2ModuleFile = (f) => typeof f === 'string' && /\.(?:mjs|js)$/i.test(f)
+const hasRenderFrameSource = (htmlSource) =>
+  /\b(?:window\.|self\.|globalThis\.)?renderFrame\s*=|\bfunction\s+renderFrame\b/.test(htmlSource)
+
+const MAX_TIER2_SCENES = 2
+const htmlSources = new Map()
+for (const f of scenes) {
+  if (typeof f === 'string' && !outside(f) && /\.html?$/i.test(f)) {
+    const full = join(dir, f)
+    if (existsSync(full)) {
+      try {
+        htmlSources.set(f, readFileSync(full, 'utf8'))
+      } catch {}
+    }
+  }
+}
+const RESERVED_APP_JSON_FILES = new Set(['project.json', 'notes.json', 'assets.json'])
+const hasTier1Scene = scenes.some((s) => isTier1SceneFile(s) && !RESERVED_APP_JSON_FILES.has(s.toLowerCase()))
+const tier2Scenes = hasTier1Scene
+  ? scenes.filter((s) => !isTier1SceneFile(s))
+  : scenes.filter((s) => isTier2ModuleFile(s) || (htmlSources.has(s) && hasRenderFrameSource(htmlSources.get(s))))
+if (tier2Scenes.length > MAX_TIER2_SCENES) {
+  console.log(
+    `FAIL project.json\n  at most ${MAX_TIER2_SCENES} Tier 2 escape-hatch Scenes are allowed per video (found ${tier2Scenes.length}: ${tier2Scenes.join(', ')})`,
+  )
+  console.log('1 failed')
+  process.exit(1)
+}
 
 const hasDomeVideoScript = (htmlPath) => {
   try {
@@ -148,12 +177,138 @@ function findPlaywright() {
   }
 }
 
-async function checkScene(browser, htmlPath, out, index) {
+function createTier2ModuleRunner(jsPath) {
+  const runnerDir = mkdtempSync(join(tmpdir(), 'dome-tier2-check-'))
+  const runnerPath = join(runnerDir, 'runner.html')
+  const projectRootUrl = pathToFileURL(resolve(dir)).href.replace(/\/?$/, '/')
+  const moduleUrl = pathToFileURL(jsPath).href
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<base href="${projectRootUrl}" />
+</head>
+<body>
+<canvas id="c" width="${size.w}" height="${size.h}"></canvas>
+<script type="module">
+const projectRootUrl = ${JSON.stringify(projectRootUrl)};
+const moduleUrl = ${JSON.stringify(moduleUrl)};
+const c = document.getElementById('c');
+const resolveProjectAsset = (src) => {
+  if (typeof src !== 'string' || !src.trim()) {
+    throw new Error('Tier 2 asset path must stay inside the Project folder');
+  }
+  if (src.includes('\\\\')) {
+    throw new Error(\`Tier 2 asset "\${src}" must stay inside the Project folder\`);
+  }
+  let target;
+  if (src.startsWith('/project/')) {
+    const rel = src.slice('/project/'.length);
+    if (rel.startsWith('/') || rel.split('/').includes('..')) {
+      throw new Error(\`Tier 2 asset "\${src}" must stay inside the Project folder\`);
+    }
+    target = new URL(rel, projectRootUrl);
+  } else if (src.startsWith('/')) {
+    throw new Error(\`Tier 2 asset "\${src}" must stay inside the Project folder\`);
+  } else {
+    target = new URL(src, moduleUrl);
+  }
+  if (!target.href.startsWith(projectRootUrl)) {
+    throw new Error(\`Tier 2 asset "\${src}" must stay inside the Project folder\`);
+  }
+  return target;
+};
+
+const loadImage = async (src) => {
+  const target = resolveProjectAsset(src);
+  const img = new Image();
+  img.src = target.href;
+  await img.decode();
+  if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+    throw new Error(\`Image \${src} decoded with zero dimensions\`);
+  }
+  return img;
+};
+
+const openVideo = (src) => {
+  const target = resolveProjectAsset(src);
+  if (typeof window.domeVideo !== 'function') {
+    throw new Error('draws a video (domeVideo): install Playwright to check it');
+  }
+  return window.domeVideo(target.href);
+};
+
+const readyPromise = (async () => {
+  const mod = await import(moduleUrl);
+  const total = mod.duration ?? mod.TOTAL ?? self.duration ?? self.TOTAL;
+  if (typeof total !== 'number' || !Number.isFinite(total) || total <= 0) {
+    throw new Error('Tier 2 Scene must export duration (or TOTAL) in seconds');
+  }
+  const fn = mod.renderFrame ?? self.renderFrame;
+  if (typeof fn !== 'function') {
+    throw new Error('Tier 2 Scene must export renderFrame(ctx, state)');
+  }
+  window.TOTAL = total;
+  const setupData = typeof mod.setup === 'function'
+    ? await mod.setup({ width: ${size.w}, height: ${size.h}, scale: 1, fps: ${fps}, duration: total, loadImage, openVideo })
+    : undefined;
+  await document.fonts?.ready;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('Tier 2 Scene canvas has no 2D context');
+  window.renderAt = async (t) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.save();
+    try {
+      const state = Object.freeze({
+        t,
+        frame: Math.round(t * ${fps}),
+        fps: ${fps},
+        duration: total,
+        progress: total > 0 ? Math.min(1, Math.max(0, t / total)) : 0,
+        width: ${size.w},
+        height: ${size.h},
+        scale: 1,
+        data: setupData,
+      });
+      await fn(ctx, state);
+    } finally {
+      ctx.restore();
+    }
+  };
+  const qp = new URLSearchParams(location.search);
+  if (qp.has('t')) {
+    await window.renderAt(Number(qp.get('t')) || 0);
+  }
+})().catch((err) => {
+  const msg = err && err.message ? err.message : String(err);
+  document.body.append(document.createTextNode('window.ready failed: ' + msg));
+  throw err;
+});
+void readyPromise.catch(() => {});
+window.ready = readyPromise;
+</script>
+</body>
+</html>`
+  writeFileSync(runnerPath, html)
+  return {
+    runnerPath,
+    cleanup: () => {
+      try {
+        rmSync(runnerDir, { recursive: true, force: true })
+      } catch {}
+    },
+  }
+}
+
+async function checkScene(browser, scenePath, out, index, isModule = false) {
+  let runner
+  const htmlPath = isModule ? (runner = createTier2ModuleRunner(scenePath)).runnerPath : scenePath
   const url = pathToFileURL(htmlPath).href
-  const loadsDomeVideo = hasDomeVideoScript(htmlPath)
+  const loadsDomeVideo = isModule || hasDomeVideoScript(htmlPath)
   const page = await browser.newPage()
   const errors = []
-  // DOME's /dome-video.js is not there outside DOME: the stand-in draws the video only when the Scene actually loads /dome-video.js.
+  // DOME's /dome-video.js is not there outside DOME: the stand-in draws the video only when the Scene actually loads /dome-video.js (or is a Tier 2 module).
   if (loadsDomeVideo) await page.addInitScript({ path: STAND_IN })
   page.on('pageerror', (e) => errors.push(e.message))
   page.on(
@@ -165,17 +320,45 @@ async function checkScene(browser, htmlPath, out, index) {
     await page.goto(url)
     // What DOME checks before the first Frame.
     const total = await page.evaluate(
-      async ({ w, h, limit }) => {
+      async ({ w, h, fps, limit }) => {
         const late = new Promise((_, reject) => setTimeout(() => reject(new Error(`window.ready never resolved (waited ${limit / 1000}s)`)), limit))
         await Promise.race([window.ready ?? document.fonts.ready, late])
         const c = document.getElementById('c')
+        if (typeof window.renderFrame === 'function' && typeof window.renderAt !== 'function' && c) {
+          c.width = w
+          c.height = h
+          const ctx = c.getContext('2d')
+          const fn = window.renderFrame
+          window.renderAt = async (rt) => {
+            ctx.setTransform(1, 0, 0, 1, 0, 0)
+            ctx.clearRect(0, 0, c.width, c.height)
+            ctx.save()
+            try {
+              const dur = window.TOTAL
+              const safeDur = typeof dur === 'number' && Number.isFinite(dur) && dur > 0 ? dur : 0
+              await fn(ctx, Object.freeze({
+                t: rt,
+                frame: Math.round(rt * fps),
+                fps,
+                duration: dur,
+                progress: safeDur > 0 ? Math.min(1, Math.max(0, rt / safeDur)) : 0,
+                width: w,
+                height: h,
+                scale: 1,
+                data: undefined,
+              }))
+            } finally {
+              ctx.restore()
+            }
+          }
+        }
         if (typeof window.renderAt !== 'function') throw new Error('no window.renderAt(t)')
         if (!c || c.width !== w || c.height !== h) throw new Error(`no <canvas id="c"> of ${w}x${h}`)
         const T = window.TOTAL
         if (typeof T !== 'number' || !(T >= 0) || T === Infinity) throw new Error('no window.TOTAL length in seconds')
         return T
       },
-      { ...size, limit: LIMIT },
+      { ...size, fps, limit: LIMIT },
     )
     const end = Math.max(0, (frameCount(total, fps) - 1) / fps)
     errors.push(...checkDurationRules(total, index))
@@ -190,8 +373,10 @@ async function checkScene(browser, htmlPath, out, index) {
   } catch (e) {
     // A window.ready that rejects or hangs, a contract check, a renderAt that throws or hangs.
     errors.push(e.message.split('\n')[0].replace(/^page\.evaluate: (Error: )?/, ''))
+  } finally {
+    await page.close()
+    runner?.cleanup()
   }
-  await page.close()
   return errors
 }
 
@@ -213,24 +398,32 @@ function findBrowser() {
 }
 
 // The still check with logging: a Scene fails on an uncaught error from its own files or a failed window.ready.
-function stillCheck(exe, htmlPath) {
-  const url = pathToFileURL(htmlPath).href
-  const loadsDomeVideo = hasDomeVideoScript(htmlPath)
-  const profile = mkdtempSync(join(tmpdir(), 'dome-check-'))
-  const args = ['--headless', '--disable-gpu', '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--enable-logging=stderr', '--virtual-time-budget=3000', '--dump-dom', `${url}?t=0`]
-  const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 2 * LIMIT, maxBuffer: 64 << 20 })
+function stillCheck(exe, scenePath, isModule = false) {
+  let runner
   try {
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
-  } catch {}
-  // A browser killed by the timeout or failing to run never drew the Scene: not a pass.
-  if (r.error || r.signal) return [`the browser did not finish the Scene (${r.error?.message ?? r.signal}): it may hang`]
-  // dump-dom on stdout, console lines on stderr: read both.
-  const log = `${r.stdout ?? ''}${r.stderr ?? ''}`
-  const uncaught = log.split(/\r?\n/).filter((l) => /CONSOLE.*"Uncaught/.test(l) && l.includes('source: file:')).map((l) => /"(.*)", source/.exec(l)?.[1] ?? l)
-  // The video stand-in needs Playwright's init script: only map domeVideo errors when the Scene actually loads /dome-video.js.
-  if (loadsDomeVideo && uncaught.some((e) => e.includes('domeVideo is not defined'))) return ['draws a video (domeVideo): install Playwright to check it']
-  const ready = /window\.ready failed[^<]*/.exec(log)
-  return ready ? [...uncaught, ready[0]] : uncaught
+    const htmlPath = isModule ? (runner = createTier2ModuleRunner(scenePath)).runnerPath : scenePath
+    const url = pathToFileURL(htmlPath).href
+    const loadsDomeVideo = isModule || hasDomeVideoScript(htmlPath)
+    const profile = mkdtempSync(join(tmpdir(), 'dome-check-'))
+    const args = ['--headless', '--disable-gpu', '--allow-file-access-from-files', `--user-data-dir=${profile}`, '--enable-logging=stderr', '--virtual-time-budget=3000', '--dump-dom', `${url}?t=0`]
+    const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 2 * LIMIT, maxBuffer: 64 << 20 })
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+    } catch {}
+    // A browser killed by the timeout or failing to run never drew the Scene: not a pass.
+    if (r.error || r.signal) return [`the browser did not finish the Scene (${r.error?.message ?? r.signal}): it may hang`]
+    // dump-dom on stdout, console lines on stderr: read both.
+    const log = `${r.stdout ?? ''}${r.stderr ?? ''}`
+    const uncaught = log.split(/\r?\n/).filter((l) => /CONSOLE.*"Uncaught/.test(l) && l.includes('source: file:')).map((l) => /"(.*)", source/.exec(l)?.[1] ?? l)
+    // The video stand-in needs Playwright's init script: only map domeVideo errors when the Scene actually loads /dome-video.js.
+    if (loadsDomeVideo && (uncaught.some((e) => e.includes('domeVideo is not defined')) || log.includes('draws a video (domeVideo): install Playwright'))) {
+      return ['draws a video (domeVideo): install Playwright to check it']
+    }
+    const ready = /window\.ready failed[^<]*/.exec(log)
+    return ready ? [...uncaught, ready[0]] : uncaught
+  } finally {
+    runner?.cleanup()
+  }
 }
 
 const needsBrowser = scenes.some((f) => typeof f === 'string' && !f.toLowerCase().endsWith('.json'))
@@ -257,7 +450,8 @@ if (needsBrowser) {
 let failed = 0
 for (const [i, file] of scenes.entries()) {
   const path = join(dir, String(file))
-  const isJson = typeof file === 'string' && file.toLowerCase().endsWith('.json')
+  const isJson = isTier1SceneFile(file)
+  const isModule = isTier2ModuleFile(file)
   // One Scene per page, a new page each time, so one Scene's globals never hide another's missing function.
   const errors = outside(file)
     ? [`${file} must be a file inside the Project folder`]
@@ -266,8 +460,8 @@ for (const [i, file] of scenes.entries()) {
       : isJson
         ? checkJsonScene(path, i)
         : browser
-          ? await checkScene(browser, path, join(out, `scene-${i + 1}`), i)
-          : stillCheck(exe, path)
+          ? await checkScene(browser, path, join(out, `scene-${i + 1}`), i, isModule)
+          : stillCheck(exe, path, isModule)
   if (errors.length) failed++
   console.log(`${errors.length ? 'FAIL' : 'PASS'} ${file}`)
   for (const e of errors) console.log(`  ${e}`)

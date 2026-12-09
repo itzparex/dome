@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { answerSave, launch } from './launch'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -43,15 +43,25 @@ const sceneHtml = (total: number, color: string) => `<canvas id="c"></canvas><sc
   window.TOTAL = ${total}
   window.renderAt = () => { g.fillStyle = '${color}'; g.fillRect(0, 0, c.width, c.height) }
 </script>`
-// A 3 s Scene at Design size w x h that holds Frame 30 (t = 1) until openGate(), only while an Export runs (its button
-// reads Cancel), so a viewer draw at t = 1 never hangs.
+// A 3 s Scene at Design size w x h that holds Frame 30 (t = 1) until openGate(), only during ?scale= Export or when
+// __holdExport is armed by the test, so a viewer draw at t = 1 never hangs without accessing parent.document.
 const heldScene = (w = 320, h = 240) => `<canvas id="c"></canvas><script>
   ${scaled(w, h)}
   window.TOTAL = 3
   let open; const gate = new Promise((r) => (open = r)); window.openGate = () => open()
-  const exporting = () => parent.document.getElementById('export-label').textContent === 'Cancel'
+  const exporting = () => location.search.includes('scale=') || Boolean(window.__holdExport)
   window.renderAt = async (t) => { if (t === 1 && exporting()) { window.held = true; await gate } }
 </script>`
+
+const frameOf = async (locator: Locator) => {
+  const handle = await locator.elementHandle().catch(() => null)
+  if (!handle) return null
+  try {
+    return await handle.contentFrame()
+  } finally {
+    await handle.dispose().catch(() => {})
+  }
+}
 
 const probe = (out: string) =>
   JSON.parse(
@@ -166,12 +176,20 @@ for (const [where, w, h, drawer] of [['Design size', 1080, 1920, 'scene'], ['ano
     writeFileSync(out, 'the user already had this file')
     const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
     const scene = page.locator(`iframe[data-${drawer}="s0.html"]`) // the page the Export draws from
+    if (drawer === 'scene') {
+      const f = (await frameOf(scene))!
+      await f.evaluate(() => ((window as unknown as { __holdExport?: boolean }).__holdExport = true))
+    }
     await page.locator('#export').click()
-    await expect.poll(() => scene.evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).held), { timeout: 15_000 }).toBe(true)
+    await expect
+      .poll(async () => (await frameOf(scene))?.evaluate(() => (window as unknown as { held?: boolean }).held).catch(() => null), {
+        timeout: 15_000,
+      })
+      .toBe(true)
     await expect(page.locator('#export-status')).toHaveText('Exporting 33%') // Frames 0-29 of 90
     expect(scratchLeft(dirname(out))).toHaveLength(1) // the scratch file Cancel must remove
     await page.locator('#export').click()
-    await scene.evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).openGate())
+    await (await frameOf(scene))!.evaluate(() => (window as unknown as { openGate: () => void }).openGate())
     await expect(page.locator('#export-status')).toHaveText('Export cancelled')
     await app.close()
     expect(readFileSync(out, 'utf8')).toBe('the user already had this file')
@@ -240,7 +258,11 @@ test('a save during Export applies after it, never mid-file', async () => {
   const middle = () => page.locator('iframe[data-export="s1.html"]') // the page the Export draws from
   await expect(page).toHaveTitle('Before - DOME')
   await page.locator('#export').click()
-  await expect.poll(() => middle().evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).held), { timeout: 15_000 }).toBe(true)
+  await expect
+    .poll(async () => (await frameOf(middle()))?.evaluate(() => (window as unknown as { held?: boolean }).held).catch(() => null), {
+      timeout: 15_000,
+    })
+    .toBe(true)
 
   writeFileSync(join(dir, 'project.json'), projectJson('After'))
   // The viewer has the save. Had it run now, reading project.json would already have retitled the window: that
@@ -250,7 +272,7 @@ test('a save during Export applies after it, never mid-file', async () => {
 
   writeFileSync(join(dir, 's1.html'), sceneHtml(1, '#ffff00'))
   writeFileSync(join(dir, 's2.html'), sceneHtml(2, '#ffff00'))
-  await middle().evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).openGate())
+  await (await frameOf(middle()))!.evaluate(() => (window as unknown as { openGate: () => void }).openGate())
   await expect(page.locator('#export-status')).toHaveText(/^Exported /, { timeout: 60_000 })
   expect(probe(out).streams[0].nb_read_frames).toBe(String(15 + 90 + 15))
   expect(near(pixelAt(out, 15 + 90), [0, 0, 255])).toBe(true) // the last Scene as it was, not the saved yellow
@@ -319,13 +341,15 @@ test('an Export still queued behind a Scene reload already refuses opening anoth
     sceneHtml(0.5, '#00ff00').replace('window.renderAt = () => {', 'let open; const gate = new Promise((r) => (open = r)); window.openGate = () => open()\n  window.renderAt = async () => { await gate;'),
   )
   const frame = page.locator('iframe[data-scene="s0.html"]')
-  await expect.poll(() => frame.evaluate((f: HTMLIFrameElement) => typeof (f.contentWindow as any).openGate).catch(() => null)).toBe('function')
+  await expect
+    .poll(async () => (await frameOf(frame))?.evaluate(() => typeof (window as unknown as { openGate?: unknown }).openGate).catch(() => null))
+    .toBe('function')
   await page.locator('#export').click()
   await page.locator('#projects > summary').click()
   await page.locator('#open-folder').click()
   await expect(page.locator('#export-status')).toHaveText('Cancel the Export before opening another Project')
   expect(await app.evaluate(() => (globalThis as any).opened)).toBe(0)
-  await frame.evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).openGate())
+  await (await frameOf(frame))!.evaluate(() => (window as unknown as { openGate: () => void }).openGate())
   await app.close()
 })
 
@@ -405,9 +429,13 @@ test('an Audio file deleted while Frames encode stops Export with its name and l
   const { app, page } = await launch({ project: dir, onLaunch: answerSave(out) })
   const scene = page.locator('iframe[data-export="s0.html"]') // the page the Export draws from
   await page.locator('#export').click()
-  await expect.poll(() => scene.evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).held), { timeout: 15_000 }).toBe(true)
+  await expect
+    .poll(async () => (await frameOf(scene))?.evaluate(() => (window as unknown as { held?: boolean }).held).catch(() => null), {
+      timeout: 15_000,
+    })
+    .toBe(true)
   rmSync(join(dir, 'tone.wav'))
-  await scene.evaluate((f: HTMLIFrameElement) => (f.contentWindow as any).openGate())
+  await (await frameOf(scene))!.evaluate(() => (window as unknown as { openGate: () => void }).openGate())
   await expect(page.locator('#export-status')).toHaveText(/Audio file tone\.wav is missing from the Project/, { timeout: 60_000 })
   await app.close()
   expect(readdirSync(dirname(out))).toEqual([])
@@ -436,8 +464,21 @@ test('a WebGL Scene whose async renderAt waits before drawing exports its Frames
 // A hidden or minimised window throttles timers and stops frames, which stalled Exports (#51). heldScene's held Frame
 // shows the window mid-Export; at 1080p the Scene opens again at ?scale= first, in the same window.
 const throttled = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getBackgroundThrottling())
-const held = (page: Page) => page.evaluate(() => [...document.querySelectorAll('iframe')].some((f) => (f.contentWindow as any)?.held)).catch(() => null)
-const openGates = (page: Page) => page.evaluate(() => [...document.querySelectorAll('iframe')].forEach((f) => (f.contentWindow as any)?.openGate?.()))
+const held = async (page: Page) => {
+  for (const f of page.frames()) {
+    if (f === page.mainFrame()) continue
+    try {
+      if (await f.evaluate(() => Boolean((window as unknown as { held?: boolean }).held))) return true
+    } catch {}
+  }
+  return false
+}
+const openGates = async (page: Page) => {
+  for (const f of page.frames()) {
+    if (f === page.mainFrame()) continue
+    await f.evaluate(() => (window as unknown as { openGate?: () => void }).openGate?.()).catch(() => {})
+  }
+}
 // A dispatched click: Playwright's real click waits for an animation frame, which a hidden window gives about once a second.
 const clickExport = (page: Page) => page.locator('#export').dispatchEvent('click')
 

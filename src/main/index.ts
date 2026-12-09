@@ -1,11 +1,21 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, protocol, shell } from 'electron'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { APP_URL, handle, isAppPage, on } from './app-sender'
 import { appCsp, sceneCsp, withCspHeader } from './csp'
 import { fileUnder } from './file-under'
+import {
+  SCENE_HOST,
+  SCENE_ORIGIN,
+  SCENE_SCHEME,
+  injectSceneBootstrap,
+  isBlockedSceneProjectPath,
+  renderSandboxBootstrapJs,
+  renderTier2RunnerHtml,
+} from './scene-sandbox'
 import { watchProject } from './watch-project'
 import { exporting, handleExport } from './export'
 import { handleHybridExport, type HybridExporter } from './hybrid/hybrid-export'
@@ -26,9 +36,10 @@ import { createWhisperInstaller } from './whisper/whisper-ipc'
 
 if (process.platform !== 'win32') process.env.PATH = withInstallDirs(process.env.PATH ?? '', homedir())
 
-// The app page and the Project's Scenes share one origin so the viewer can call renderAt() inside the Scene frame.
+// The app page lives on dome://app while untrusted Scenes run inside the cross-origin dome-scene://scene sandbox.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'dome', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: SCENE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
 // The open Project folder, or null. Every /project/ URL is served from it, so switching re-points the path guard too.
@@ -100,7 +111,7 @@ function serve(req: Request) {
   const { pathname, search } = new URL(req.url)
   const devUrl = process.env.ELECTRON_RENDERER_URL
   const inProject = pathname.startsWith('/project/')
-  const csp = inProject ? sceneCsp() : appCsp({ devUrl })
+  const csp = inProject ? sceneCsp() : appCsp({ devUrl, sceneOrigin: SCENE_ORIGIN })
   // Vite answers a stylesheet with CSS only when Accept says text/css, else with a JS module. Forwarding every header breaks the page load.
   if (!inProject && devUrl)
     return net
@@ -123,6 +134,121 @@ function serve(req: Request) {
     headers.set('cache-control', 'no-store')
     return withCspHeader(new Response(r.body, { status: r.status, statusText: r.statusText, headers }), csp)
   }, failed)
+}
+
+const SCENE_MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+}
+
+async function serveScene(req: Request): Promise<Response> {
+  const csp = sceneCsp()
+  const notFound = () => withCspHeader(new Response('Not found', { status: 404 }), csp)
+  const headSafe = (res: Response, headers: Headers) => {
+    if (req.method === 'HEAD') void res.body?.cancel()
+    return withCspHeader(
+      new Response(req.method === 'HEAD' ? null : res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      }),
+      csp,
+    )
+  }
+
+  const { host, pathname } = new URL(req.url)
+  if (host !== SCENE_HOST) return notFound()
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return withCspHeader(new Response('Method not allowed', { status: 405 }), csp)
+  }
+
+  if (pathname === '/__dome_tier2__/bootstrap.js') {
+    return withCspHeader(
+      new Response(req.method === 'HEAD' ? null : renderSandboxBootstrapJs(), {
+        status: 200,
+        headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' },
+      }),
+      csp,
+    )
+  }
+
+  if (pathname === '/__dome_tier2__/runner.html') {
+    return withCspHeader(
+      new Response(req.method === 'HEAD' ? null : renderTier2RunnerHtml(), {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+      }),
+      csp,
+    )
+  }
+
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  if (pathname === '/dome-video.js') {
+    if (devUrl) {
+      return net
+        .fetch(`${devUrl}/dome-video.js`, { method: req.method, headers: { accept: req.headers.get('accept') ?? '*/*' } })
+        .then((r) => {
+          const headers = new Headers(r.headers)
+          headers.set('cache-control', 'no-store')
+          headers.set('content-type', 'text/javascript; charset=utf-8')
+          return headSafe(r, headers)
+        })
+    }
+    const dvFile = fileUnder(rendererDir, '/dome-video.js')
+    if (!dvFile) return notFound()
+    return net.fetch(pathToFileURL(dvFile).href).then(
+      (r) => {
+        const headers = new Headers(r.headers)
+        headers.set('cache-control', 'no-store')
+        headers.set('content-type', 'text/javascript; charset=utf-8')
+        return headSafe(r, headers)
+      },
+      () => withCspHeader(new Response(existsSync(dvFile) ? 'Cannot read' : 'Not found', { status: existsSync(dvFile) ? 500 : 404 }), csp),
+    )
+  }
+
+  if (pathname.startsWith('/project/')) {
+    const rel = pathname.slice('/project'.length)
+    if (!projectDir || isBlockedSceneProjectPath(rel)) return notFound()
+    const file = fileUnder(projectDir, rel)
+    if (!file) return notFound()
+
+    if (/\.html?$/i.test(file)) {
+      try {
+        const html = await readFile(file, 'utf8')
+        return withCspHeader(
+          new Response(req.method === 'HEAD' ? null : injectSceneBootstrap(html), {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+          }),
+          csp,
+        )
+      } catch {
+        return withCspHeader(
+          new Response(existsSync(file) ? 'Cannot read' : 'Not found', { status: existsSync(file) ? 500 : 404 }),
+          csp,
+        )
+      }
+    }
+
+    const forcedMime = SCENE_MIME[extname(file).toLowerCase()]
+    return net.fetch(pathToFileURL(file).href).then(
+      (r) => {
+        const headers = new Headers(r.headers)
+        headers.set('cache-control', 'no-store')
+        if (forcedMime) headers.set('content-type', forcedMime)
+        return headSafe(r, headers)
+      },
+      () => withCspHeader(new Response(existsSync(file) ? 'Cannot read' : 'Not found', { status: existsSync(file) ? 500 : 404 }), csp),
+    )
+  }
+
+  return notFound()
 }
 
 // The Setup window's skill check (#89): the repo's copy against Claude Code's, both fixed here, never from the page.
@@ -174,6 +300,7 @@ async function copyAll(paths: string[]) {
 app.whenReady().then(() => {
   process.env.DOME_DATA_DIR ||= app.getPath('userData')
   protocol.handle('dome', serve)
+  protocol.handle(SCENE_SCHEME, serveScene)
   handleProjectFiles()
   // Text only, size capped: the page copies the prompts it builds. Scenes cannot reach the bridge (ADR 0003).
   handle('clipboard:write', (_e, text: unknown) => {
@@ -354,7 +481,14 @@ app.whenReady().then(() => {
     return checks()
   })
   win.on('closed', () => (discardHybrid(), stopWatch(), nativeTheme.off('updated', paintGround)))
-  handle('project:state', () => ({ current: projectDir, recent: readRecent(), session: sessionFile(), skill: join(SKILL_FROM, 'SKILL.md'), opened: opens }))
+  handle('project:state', () => ({
+    current: projectDir,
+    recent: readRecent(),
+    session: sessionFile(),
+    skill: join(SKILL_FROM, 'SKILL.md'),
+    opened: opens,
+    sceneOrigin: SCENE_ORIGIN,
+  }))
   // A drop on the window: one folder opens as a Project (unless an Export runs), files are copied into the open one. The
   // paths come from the preload, which takes them from a real OS drop only (ADR 0004).
   handle('project:drop', (_e, paths: unknown, mayOpen: unknown) => {

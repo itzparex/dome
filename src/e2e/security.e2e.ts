@@ -108,28 +108,42 @@ test('CSP blocks external Scene requests and untrusted UI events cannot trigger 
   evilScript.src = 'http://127.0.0.1:${canaryPort}/evil.js';
   document.body.appendChild(evilScript);
 
-  // Untrusted privileged UI click/change attempts against parent app DOM
-  parent.document.querySelector('#handoff-menu summary')?.click();
-  parent.document.querySelector('#handoff-menu [role="menuitem"]')?.click();
-  parent.document.querySelector('#notes-handoff summary')?.click();
-  parent.document.querySelector('#notes-handoff [role="menuitem"]')?.click();
-  parent.document.querySelector('#update-action')?.click();
-
-  const idle = parent.document.querySelector('#idle-minutes');
-  if (idle) {
-    idle.value = '99';
-    idle.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-  const agent = parent.document.querySelector('#handoff-agent');
-  if (agent) {
-    agent.value = 'codex';
-    agent.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-  const lightTheme = parent.document.querySelector('input[name="theme"][value="light"]');
-  if (lightTheme) {
-    lightTheme.click();
-    lightTheme.dispatchEvent(new Event('change', { bubbles: true }));
-  }
+  // Untrusted privileged UI click/change attempts against parent app DOM — blocked cross-origin
+  window.__parentErrors = [];
+  const tryParent = (fn) => {
+    try {
+      fn();
+      window.__parentErrors.push('unexpected-success');
+    } catch (e) {
+      window.__parentErrors.push(e && e.name ? e.name : String(e));
+    }
+  };
+  tryParent(() => parent.document.querySelector('#handoff-menu summary')?.click());
+  tryParent(() => parent.document.querySelector('#handoff-menu [role="menuitem"]')?.click());
+  tryParent(() => parent.document.querySelector('#notes-handoff summary')?.click());
+  tryParent(() => parent.document.querySelector('#notes-handoff [role="menuitem"]')?.click());
+  tryParent(() => parent.document.querySelector('#update-action')?.click());
+  tryParent(() => {
+    const idle = parent.document.querySelector('#idle-minutes');
+    if (idle) {
+      idle.value = '99';
+      idle.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  tryParent(() => {
+    const agent = parent.document.querySelector('#handoff-agent');
+    if (agent) {
+      agent.value = 'codex';
+      agent.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  tryParent(() => {
+    const lightTheme = parent.document.querySelector('input[name="theme"][value="light"]');
+    if (lightTheme) {
+      lightTheme.click();
+      lightTheme.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
 </script>
 </body>
 </html>`,
@@ -174,22 +188,29 @@ test('CSP blocks external Scene requests and untrusted UI events cannot trigger 
 
     const priorClipboard = await app.evaluate(({ clipboard }) => clipboard.readText())
     try {
-      const sceneFrame = page.locator('iframe[data-scene="attack.html"]')
+      const sceneLocator = page.locator('iframe[data-scene="attack.html"]')
+      const sceneHandle = await sceneLocator.elementHandle()
+      const sceneFrame = (await sceneHandle?.contentFrame())!
+      await sceneHandle?.dispose()
+      expect(sceneFrame).not.toBeNull()
 
       // All three CSP-blocked exfiltration channels raise securitypolicyviolation in the Scene
       await expect
         .poll(
           () =>
-            sceneFrame.evaluate((f: HTMLIFrameElement) =>
-              (
-                (f.contentWindow as unknown as { __cspViolations?: Array<{ directive: string }> })?.__cspViolations ?? []
-              ).map((v) => (v.directive === 'script-src-elem' ? 'script-src' : v.directive)),
+            sceneFrame.evaluate(() =>
+              ((window as unknown as { __cspViolations?: Array<{ directive: string }> }).__cspViolations ?? []).map((v) =>
+                v.directive === 'script-src-elem' ? 'script-src' : v.directive,
+              ),
             ),
           { timeout: 10_000 },
         )
         .toEqual(expect.arrayContaining(['connect-src', 'img-src', 'script-src']))
 
       expect(canaryHits).toEqual([])
+      const parentErrors = await sceneFrame.evaluate(() => (window as unknown as { __parentErrors?: string[] }).__parentErrors ?? [])
+      expect(parentErrors.length).toBe(8)
+      expect(parentErrors.every((e) => e === 'SecurityError')).toBe(true)
 
       // Trigger Scene error overlay so `.error .handoff` becomes visible, then attack it from inside the Scene iframe
       await page.locator('#scrub').evaluate((el: HTMLInputElement) => {
@@ -198,15 +219,18 @@ test('CSP blocks external Scene requests and untrusted UI events cannot trigger 
       })
       await expect(page.locator('.error .handoff')).toBeVisible()
 
-      await sceneFrame.evaluate((f: HTMLIFrameElement) => {
-        const w = f.contentWindow! as Window & typeof globalThis
-        const doc = w.parent.document
-        const errBtn = doc.querySelector('.error .handoff') as HTMLButtonElement | null
-        errBtn?.click()
-        errBtn?.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }))
-        ;(doc.querySelector('#handoff-menu [role="menuitem"]') as HTMLElement | null)?.click()
-        ;(doc.querySelector('#notes-handoff [role="menuitem"]') as HTMLElement | null)?.click()
-      })
+      expect(
+        await sceneFrame.evaluate(() => {
+          try {
+            const doc = window.parent.document
+            const errBtn = doc.querySelector('.error .handoff') as HTMLButtonElement | null
+            errBtn?.click()
+            return 'unexpected-success'
+          } catch (e) {
+            return e instanceof Error ? e.name : String(e)
+          }
+        }),
+      ).toBe('SecurityError')
 
       // Open Settings > Updates so `#update-action` is armed, then attempt untrusted click from inside the Scene iframe
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -215,26 +239,17 @@ test('CSP blocks external Scene requests and untrusted UI events cannot trigger 
       await panel.getByRole('navigation').getByRole('button', { name: 'Updates' }).click()
       await expect(panel.locator('#update-action')).toBeVisible({ timeout: 15_000 })
 
-      await sceneFrame.evaluate((f: HTMLIFrameElement) => {
-        const w = f.contentWindow! as Window & typeof globalThis
-        const doc = w.parent.document
-        const upd = doc.querySelector('#update-action') as HTMLButtonElement | null
-        upd?.click()
-        upd?.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }))
-        const idle = doc.querySelector('#idle-minutes') as HTMLInputElement | null
-        if (idle) {
-          idle.value = '99'
-          idle.dispatchEvent(new w.Event('change', { bubbles: true }))
-        }
-        const agent = doc.querySelector('#handoff-agent') as HTMLSelectElement | null
-        if (agent) {
-          agent.value = 'codex'
-          agent.dispatchEvent(new w.Event('change', { bubbles: true }))
-        }
-        const theme = doc.querySelector('input[name="theme"][value="light"]') as HTMLInputElement | null
-        theme?.click()
-        theme?.dispatchEvent(new w.Event('change', { bubbles: true }))
-      })
+      expect(
+        await sceneFrame.evaluate(() => {
+          try {
+            const doc = window.parent.document
+            ;(doc.querySelector('#update-action') as HTMLButtonElement | null)?.click()
+            return 'unexpected-success'
+          } catch (e) {
+            return e instanceof Error ? e.name : String(e)
+          }
+        }),
+      ).toBe('SecurityError')
       await page.keyboard.press('Escape')
       await expect(panel).toBeHidden()
 

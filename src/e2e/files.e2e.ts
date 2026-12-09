@@ -47,8 +47,14 @@ const audioOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'project.json
 const names = (page: Page) => page.locator('#file-list .name')
 const lane = (page: Page, i: number) => page.locator('#lanes .lane').nth(i)
 // Set on Scene a's page; gone once that page reloads.
-const markScene = (page: Page) => page.evaluate(() => ((document.querySelector('#stage iframe') as any).contentWindow.kept = true))
-const sceneKept = (page: Page) => page.evaluate(() => (document.querySelector('#stage iframe') as any).contentWindow.kept === true)
+const sceneFrameA = async (page: Page) => {
+  const handle = await page.locator('#stage iframe[data-scene="a.html"]').elementHandle()
+  const frame = (await handle?.contentFrame())!
+  await handle?.dispose()
+  return frame
+}
+const markScene = async (page: Page) => (await sceneFrameA(page)).evaluate(() => ((window as any).kept = true))
+const sceneKept = async (page: Page) => (await sceneFrameA(page)).evaluate(() => (window as any).kept === true)
 
 test('Files sits above the Scenes with the Project folder path; Note and Pencil show their label and key', async () => {
   const dir = project('a-Project-folder-with-a-name-far-too-long-for-the-left-column')

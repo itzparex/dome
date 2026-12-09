@@ -133,9 +133,12 @@ test('a throwing Scene shows Copy fix prompt on its SCENE ERROR, and the prompt 
     await expect(page.locator('.error')).toHaveCount(0)
 
     // One that opened fine and throws later, while drawing: the same button, its file and Scene time leading the error.
+    const aHandle = await page.locator('iframe[data-scene="a.html"]').elementHandle()
+    const aFrame = (await aHandle?.contentFrame())!
+    await aHandle?.dispose()
     const renderAt = (fails: boolean) =>
-      page.locator('iframe[data-scene="a.html"]').evaluate((f: HTMLIFrameElement, fails) => {
-        const w = f.contentWindow as unknown as { renderAt: () => void }
+      aFrame.evaluate((fails) => {
+        const w = window as unknown as { renderAt: () => void }
         w.renderAt = () => {
           if (fails) throw new Error('late boom')
         }

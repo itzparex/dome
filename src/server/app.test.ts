@@ -43,6 +43,7 @@ describe('localhost server', () => {
     const project = join(root, 'my-project')
     for (const d of [rendererDir, skillFrom, logoDir, dataDir, project]) mkdirSync(d, { recursive: true })
     writeFileSync(join(rendererDir, 'index.html'), '<!doctype html><html><head><title>DOME</title></head><body>hi</body></html>')
+    writeFileSync(join(rendererDir, 'dome-video.js'), 'window.domeVideo = () => {}')
     writeFileSync(join(skillFrom, 'SKILL.md'), '# DOME skill\n')
     writeFileSync(join(logoDir, 'dome-32.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     writeFileSync(join(project, 'project.json'), JSON.stringify({ name: 'Demo', size: { w: 1280, h: 720 }, fps: 30, scenes: ['a.html'] }))
@@ -82,7 +83,8 @@ describe('localhost server', () => {
     const nonceMatch = /<script nonce="([^"]+)">/.exec(html)
     expect(nonceMatch).not.toBeNull()
     const nonce1 = nonceMatch![1]
-    expect(csp1).toBe(appCsp({ scriptNonce: nonce1 }))
+    expect(srv.sceneOrigin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    expect(csp1).toBe(appCsp({ scriptNonce: nonce1, sceneOrigin: srv.sceneOrigin }))
     expect(html).toContain(`document.documentElement.dataset.platform = 'web'`)
     expect(html).toContain('window')
     expect(html).toContain('/favicon.png')
@@ -93,11 +95,11 @@ describe('localhost server', () => {
     const nonce2 = /<script nonce="([^"]+)">/.exec(html2)?.[1]
     expect(nonce2).toBeTruthy()
     expect(nonce2).not.toBe(nonce1)
-    expect(csp2).toBe(appCsp({ scriptNonce: nonce2! }))
+    expect(csp2).toBe(appCsp({ scriptNonce: nonce2!, sceneOrigin: srv.sceneOrigin }))
 
     const icon = await fetch(`${srv.url}/favicon.png`)
     expect(icon.status).toBe(200)
-    expect(icon.headers.get('content-security-policy')).toBe(appCsp())
+    expect(icon.headers.get('content-security-policy')).toBe(appCsp({ sceneOrigin: srv.sceneOrigin }))
 
     const unauth = await fetch(`${srv.url}/api/project/state`)
     expect(unauth.status).toBe(403)
@@ -406,5 +408,43 @@ describe('localhost server', () => {
 
     const html = await (await fetch(`${srv.url}/`)).text()
     expect(html).toContain('/api/project/manifest')
+  })
+
+  test('serves cross-origin sceneServer with bootstrap injection, runner.html, dome-video.js, and .dome blocking', async () => {
+    const { srv, project } = await boot()
+    const auth = { 'x-dome-token': srv.token }
+
+    await fetch(`${srv.url}/api/tools`, { headers: auth })
+    await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: auth })
+    mkdirSync(join(project, '.dome'), { recursive: true })
+    writeFileSync(join(project, '.dome', 'agent.json'), '{"secret":true}')
+
+    const state = await (await fetch(`${srv.url}/api/project/state`, { headers: auth })).json()
+    expect(state.sceneOrigin).toBe(srv.sceneOrigin)
+    expect(new URL(srv.sceneOrigin).origin).not.toBe(new URL(srv.url).origin)
+
+    const bootRes = await fetch(`${srv.sceneOrigin}/__dome_tier2__/bootstrap.js`)
+    expect(bootRes.status).toBe(200)
+    expect(bootRes.headers.get('content-security-policy')).toBe(sceneCsp())
+    expect(await bootRes.text()).toContain('__domeVideoBridge')
+
+    const runnerRes = await fetch(`${srv.sceneOrigin}/__dome_tier2__/runner.html`)
+    expect(runnerRes.status).toBe(200)
+    expect(runnerRes.headers.get('content-security-policy')).toBe(sceneCsp())
+    expect(await runnerRes.text()).toContain('/__dome_tier2__/bootstrap.js')
+
+    const dvRes = await fetch(`${srv.sceneOrigin}/dome-video.js`)
+    expect(dvRes.status).toBe(200)
+    expect(dvRes.headers.get('content-security-policy')).toBe(sceneCsp())
+
+    const htmlRes = await fetch(`${srv.sceneOrigin}/project/a.html`)
+    expect(htmlRes.status).toBe(200)
+    expect(htmlRes.headers.get('content-security-policy')).toBe(sceneCsp())
+    expect(await htmlRes.text()).toContain('<script src="/__dome_tier2__/bootstrap.js"></script>')
+
+    expect((await fetch(`${srv.sceneOrigin}/project/.dome/agent.json`)).status).toBe(404)
+    expect((await fetch(`${srv.sceneOrigin}/index.html`)).status).toBe(404)
+    expect((await fetch(`${srv.sceneOrigin}/api/project/state`)).status).toBe(404)
+    expect((await fetch(`${srv.sceneOrigin}/project/a.html`, { method: 'POST' })).status).toBe(405)
   })
 })
