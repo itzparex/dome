@@ -233,6 +233,72 @@ test('Hybrid #resolution lock, 1080p full export + 540p proxy cache, BT.709, RGB
   }
 })
 
+test('Hybrid export with --disable-gpu normalizes premultiplied VideoFrame alpha for 540p proxy overlay', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dome-hybrid-disable-gpu-'))
+
+  try {
+    makeSolidBlueFootage(join(dir, 'base.mp4'), 1)
+    writeFileSync(join(dir, 'overlay.html'), bandOverlayScene(1, 'rgba(255, 0, 0, 1)', 'rgba(0, 255, 0, 0.5)'))
+    writeFileSync(
+      join(dir, 'project.json'),
+      JSON.stringify({
+        name: 'HybridDisableGpu',
+        size: { w: 1080, h: 1920 },
+        fps: 30,
+        footage: 'base.mp4',
+        scenes: ['overlay.html'],
+        audio: [],
+      }),
+    )
+
+    let proxyPath = ''
+    const { app, page } = await launch({ project: dir, extraArgs: ['--disable-gpu'] })
+    try {
+      const picker = page.locator('#resolution')
+      await expect(picker.locator('option')).toHaveText(['1080p', '540p proxy'])
+      await picker.selectOption('540p proxy')
+      await page.locator('#export').click()
+      await expect(page.locator('#export-status')).toHaveText(/^Exported /, { timeout: 60_000 })
+      const statusText = (await page.locator('#export-status').textContent()) ?? ''
+      proxyPath = statusText.replace(/^Exported /, '').trim()
+      expect(existsSync(proxyPath)).toBe(true)
+    } finally {
+      await app.close()
+    }
+
+    const probe540 = probe(proxyPath)
+    expect(probe540.streams[0]).toMatchObject({
+      codec_name: 'h264',
+      width: 540,
+      height: 960,
+      nb_read_frames: '30',
+    })
+
+    for (const frame of [0, 15]) {
+      const [top540, mid540, bot540] = sampleFramePixels(proxyPath, frame, 540, 960, [
+        [270, 50],
+        [270, 300],
+        [270, 700],
+      ])
+      expect(top540[0], `proxy f${frame} top R`).toBeGreaterThan(210)
+      expect(top540[1], `proxy f${frame} top G`).toBeLessThan(45)
+      expect(top540[2], `proxy f${frame} top B`).toBeLessThan(45)
+
+      expect(mid540[0], `proxy f${frame} mid R`).toBeLessThan(45)
+      expect(mid540[1], `proxy f${frame} mid G`).toBeGreaterThanOrEqual(85)
+      expect(mid540[1], `proxy f${frame} mid G`).toBeLessThanOrEqual(180)
+      expect(mid540[2], `proxy f${frame} mid B`).toBeGreaterThanOrEqual(85)
+      expect(mid540[2], `proxy f${frame} mid B`).toBeLessThanOrEqual(180)
+
+      expect(bot540[0], `proxy f${frame} bot R`).toBeLessThan(45)
+      expect(bot540[1], `proxy f${frame} bot G`).toBeLessThan(45)
+      expect(bot540[2], `proxy f${frame} bot B`).toBeGreaterThan(200)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test.describe('Multi-Scene hybrid symmetric crossfade (A12 + A7) and mid-open cancel safety', () => {
   test('Subtest A: symmetric crossfade across two Scenes composites 105 frames and blends at midpoint', async () => {
     const dirA = mkdtempSync(join(tmpdir(), 'dome-hybrid-xfade-'))

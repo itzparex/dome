@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-        shard: [1, 2, 3]
+        shard: [1, 2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20 # a run takes 5 to 8; the 6 h default let a hung Mac e2e bill ~2 h (#141)
     steps:
@@ -29,10 +29,10 @@ jobs:
         run: choco install ffmpeg -y --no-progress
       - if: runner.os == 'macOS'
         run: brew install ffmpeg
-      - if: matrix.shard == 3
+      - if: matrix.shard == 2
         run: npm test
       - run: npm run build
-      - run: npx playwright test --shard=${{ matrix.shard }}/3
+      - run: npx playwright test --shard=${{ matrix.shard }}/2
       - if: failure() || cancelled() # a job past timeout-minutes ends cancelled, not failed
         uses: actions/upload-artifact@v4
         with:

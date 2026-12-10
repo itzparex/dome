@@ -34,6 +34,7 @@ export type CaptureOverlayOptions = {
   signal: AbortSignal
   onProgress: (done: number) => void
   createFrame?: VideoFrameFactory
+  premultipliedSource?: boolean
 }
 
 export type CaptureOverlayResult = {
@@ -106,6 +107,112 @@ function unpackFrame(
   return tightBuf
 }
 
+let unpremultiplyLut: Uint8Array | null = null
+let defaultPremultipliedProbe: Promise<boolean> | null = null
+
+function getUnpremultiplyLut(): Uint8Array {
+  if (unpremultiplyLut) return unpremultiplyLut
+  const lut = new Uint8Array(256 * 256)
+  for (let a = 1; a <= 254; a++) {
+    const row = a << 8
+    for (let v = 0; v < 256; v++) {
+      lut[row | v] = Math.min(255, Math.round((v * 255) / a))
+    }
+  }
+  unpremultiplyLut = lut
+  return lut
+}
+
+/**
+ * Normalizes premultiplied RGBA/BGRA pixels to straight alpha in place (alpha is byte offset +3 in both formats),
+ * leaving fully transparent (`a = 0`) and fully opaque (`a = 255`) pixels untouched.
+ */
+export function unpremultiplyAlphaInPlace(buf: Uint8Array): void {
+  const lut = getUnpremultiplyLut()
+  for (let p = 0; p + 3 < buf.byteLength; p += 4) {
+    const a = buf[p + 3]!
+    if (a > 0 && a < 255) {
+      const row = a << 8
+      buf[p] = lut[row | buf[p]!]!
+      buf[p + 1] = lut[row | buf[p + 1]!]!
+      buf[p + 2] = lut[row | buf[p + 2]!]!
+    }
+  }
+}
+
+function drawProbeSample(canvas: OffscreenCanvas | HTMLCanvasElement): CanvasImageSource | null {
+  const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null
+  if (!ctx) return null
+  ctx.clearRect(0, 0, 2, 2)
+  ctx.fillStyle = 'rgba(0, 255, 0, 0.5)'
+  ctx.fillRect(0, 0, 2, 2)
+  return canvas
+}
+
+function createDefaultProbeCanvas(): CanvasImageSource | null {
+  if (typeof OffscreenCanvas === 'function') {
+    const drawn = drawProbeSample(new OffscreenCanvas(2, 2))
+    if (drawn) return drawn
+  }
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const canvas = document.createElement('canvas')
+    canvas.width = 2
+    canvas.height = 2
+    return drawProbeSample(canvas)
+  }
+  return null
+}
+
+async function probePremultipliedAlpha(
+  createFrame: VideoFrameFactory,
+  makeProbeCanvas?: () => CanvasImageSource | null,
+): Promise<boolean> {
+  if (createFrame === defaultCreateFrame && typeof VideoFrame !== 'function') {
+    return false
+  }
+  const canvas = makeProbeCanvas ? makeProbeCanvas() : createDefaultProbeCanvas()
+  if (!canvas) return false
+  const frame = createFrame(canvas)
+  try {
+    const w = frame.codedWidth
+    const h = frame.codedHeight
+    assertPositiveDimensions(w, h)
+    const { allocBytes } = validateFrame(frame, w, h, w * h * 4)
+    const buf = new Uint8Array(allocBytes)
+    const layouts = await frame.copyTo(buf)
+    const off = layouts?.[0]?.offset ?? 0
+    if (!Number.isInteger(off) || off < 0 || off + 3 >= buf.byteLength) {
+      throw new Error(`Invalid VideoFrame probe plane offset ${off} for buffer of ${buf.byteLength} bytes`)
+    }
+    const g = buf[off + 1]!
+    const a = buf[off + 3]!
+    return a >= 96 && a <= 160 && g < 190
+  } finally {
+    frame.close()
+  }
+}
+
+/**
+ * Probes whether `new VideoFrame(canvas) + copyTo()` yields premultiplied RGB bytes (as seen on Windows software
+ * rendering / `--disable-gpu`). Memoizes the default probe once per renderer session.
+ */
+export function detectVideoFramePremultipliedAlpha(
+  createFrame: VideoFrameFactory = defaultCreateFrame,
+  makeProbeCanvas?: () => CanvasImageSource | null,
+): Promise<boolean> {
+  if (createFrame === defaultCreateFrame && makeProbeCanvas === undefined) {
+    if (!defaultPremultipliedProbe) {
+      const pending = probePremultipliedAlpha(defaultCreateFrame).catch((err) => {
+        if (defaultPremultipliedProbe === pending) defaultPremultipliedProbe = null
+        throw err
+      })
+      defaultPremultipliedProbe = pending
+    }
+    return defaultPremultipliedProbe
+  }
+  return probePremultipliedAlpha(createFrame, makeProbeCanvas)
+}
+
 /**
  * Wraps `canvas` in a VideoFrame and validates its pixel format, coded dimensions, and byte allocation before
  * opening the main-process rawvideo pipe (ADR 0009). Always closes the VideoFrame.
@@ -136,6 +243,7 @@ async function captureFrameFromCanvas(
   state: BufferState,
   tightBuf: Uint8Array,
   copyIntoTight: boolean,
+  unpremultiply: boolean,
 ): Promise<Uint8Array> {
   signal.throwIfAborted()
   const frame = createFrame(canvas)
@@ -152,6 +260,9 @@ async function captureFrameFromCanvas(
     const layouts = await frame.copyTo(state.rawBuf)
     signal.throwIfAborted()
     const chunk = unpackFrame(state.rawBuf, tightBuf, layouts, width, height, state.rowBytes, state.frameBytes)
+    if (unpremultiply) {
+      unpremultiplyAlphaInPlace(chunk)
+    }
     if (copyIntoTight && chunk !== tightBuf) {
       tightBuf.set(chunk)
       return tightBuf
@@ -240,19 +351,33 @@ export async function captureOverlay({
   signal,
   onProgress,
   createFrame = defaultCreateFrame,
+  premultipliedSource,
 }: CaptureOverlayOptions): Promise<CaptureOverlayResult> {
   assertPositiveDimensions(width, height)
   if (expectedPixFmt !== 'bgra' && expectedPixFmt !== 'rgba') {
     throw new Error(`Unsupported expected pixel format ${JSON.stringify(expectedPixFmt)}`)
   }
   const plan = validateTransitions(scenes, transitions, fps)
+  const shouldUnpremultiply =
+    premultipliedSource ?? (createFrame === defaultCreateFrame ? await detectVideoFramePremultipliedAlpha() : false)
   const rowBytes = width * 4
   const frameBytes = rowBytes * height
   const state: BufferState = { rawBuf: new Uint8Array(frameBytes), rowBytes, frameBytes }
   const tightA = new Uint8Array(frameBytes)
 
   const capture = (canvas: CanvasImageSource, tightBuf: Uint8Array, copyIntoTight: boolean) =>
-    captureFrameFromCanvas(canvas, width, height, expectedPixFmt, createFrame, signal, state, tightBuf, copyIntoTight)
+    captureFrameFromCanvas(
+      canvas,
+      width,
+      height,
+      expectedPixFmt,
+      createFrame,
+      signal,
+      state,
+      tightBuf,
+      copyIntoTight,
+      shouldUnpremultiply,
+    )
 
   let captureMs = 0
 

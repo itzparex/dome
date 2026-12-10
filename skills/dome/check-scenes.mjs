@@ -8,7 +8,7 @@
 import { execSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { homedir, tmpdir } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -581,12 +581,28 @@ let browser = null
 let exe = null
 let out = null
 if (needsBrowser) {
+  // Restore real user home/profile when launched from test harnesses (e.g. ready-env) so Chrome/Edge/Playwright find profiles.
+  try {
+    const realHome = userInfo().homedir
+    if (realHome) {
+      process.env.HOME = realHome
+      if (process.platform === 'win32') process.env.USERPROFILE = realHome
+    }
+  } catch {}
   if (pw) {
     const opts = { args: ['--allow-file-access-from-files'] }
-    const launch = (channel) => () => pw.chromium.launch({ ...opts, channel })
+    const launchErrors = []
+    const launch = (channel) => () =>
+      pw.chromium.launch({ ...opts, channel }).catch((err) => {
+        launchErrors.push(`${channel ?? 'chromium'}: ${err instanceof Error ? err.message : String(err)}`)
+        throw err
+      })
     // Chrome, then Edge, then Playwright's own Chromium (npx playwright install chromium).
     browser = await launch('chrome')().catch(launch('msedge')).catch(launch(undefined)).catch(() => null)
-    if (!browser) quit('Playwright found no browser to launch: install Google Chrome, or run npx playwright install chromium')
+    if (!browser) {
+      const detail = launchErrors.length ? `\n${launchErrors.join('\n')}` : ''
+      quit(`Playwright found no browser to launch: install Google Chrome, or run npx playwright install chromium${detail}`)
+    }
     out = outArg ? resolve(outArg) : mkdtempSync(join(tmpdir(), 'dome-stills-'))
   } else {
     console.log('Playwright is not installed, so this runs the still check fallback. It catches less: no console.error, Scene contract, renderAt or hanging window.ready checks.')
