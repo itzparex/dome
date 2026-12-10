@@ -3,7 +3,15 @@ import { lstat, mkdir, readFile, readdir, readlink, realpath, stat } from 'node:
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseProject, type Project } from '../../renderer/viewer/project'
 import { frameCount } from '../../renderer/viewer/project-time'
-import type { AssetsManifest, AudioMedia, ImageMedia, Role, VideoMedia } from '../doctor/doctor'
+import {
+  resolveProbedFrameRate,
+  type AssetsManifest,
+  type AudioMedia,
+  type ImageMedia,
+  type Role,
+  type VideoMedia,
+} from '../doctor/doctor'
+import { inspectFolderHealth, type MediaBlocker } from '../doctor/media-health'
 import { fileUnder, staysUnder } from '../file-under'
 import { ingestProject } from '../ingest'
 import { writeOwned } from '../owned-writes'
@@ -22,6 +30,8 @@ import {
   type PresetSignalsInput,
 } from '../presets/preset-selector'
 import { prepareProjectMedia, proxyCacheKey, type SpriteMetadata } from '../proxies/proxies'
+
+export type { MediaBlocker }
 
 export type {
   CaptionPresetChoice,
@@ -156,6 +166,7 @@ export type ReviewInspection = {
   }
   variants: PacingVariant[]
   warnings: string[]
+  blockers: MediaBlocker[]
   presetSelection: PresetSelectionSummary
   lockedSummary: LockedReviewSummary | null
 }
@@ -541,15 +552,6 @@ type ProbeStream = {
   side_data_list?: { side_data_type?: string }[]
 }
 
-const rational = (s?: string): number | null => {
-  if (!s) return null
-  const [a, b] = s.split('/')
-  const den = Number(b)
-  if (!Number.isFinite(den) || den === 0) return null
-  const v = Number(a) / den
-  return Number.isFinite(v) ? v : null
-}
-
 async function probeSingleMedia(root: string, file: string): Promise<VideoMedia | AudioMedia | ImageMedia> {
   const kind = kindOf(file)!
   const full = fileUnder(root, '/' + file.split('/').map(encodeURIComponent).join('/'))
@@ -590,9 +592,7 @@ async function probeSingleMedia(root: string, file: string): Promise<VideoMedia 
       loudnessRange: null,
     }
   }
-  const r = rational(stream.r_frame_rate)
-  const avg = rational(stream.avg_frame_rate)
-  const rate = r ?? avg
+  const { fps, frameRateMode } = resolveProbedFrameRate(stream.r_frame_rate, stream.avg_frame_rate)
   const side = stream.side_data_list ?? []
   return {
     file,
@@ -602,8 +602,8 @@ async function probeSingleMedia(root: string, file: string): Promise<VideoMedia 
     duration,
     width: typeof stream.width === 'number' ? stream.width : null,
     height: typeof stream.height === 'number' ? stream.height : null,
-    fps: rate === null ? null : round3(rate),
-    frameRateMode: r !== null && avg !== null && r === avg ? 'cfr' : 'vfr',
+    fps,
+    frameRateMode,
     codec: stream.codec_name ?? null,
     pixFmt: stream.pix_fmt ?? null,
     color: {
@@ -730,14 +730,18 @@ async function collectFrames(
   fps: 30 | 60,
   opts: { dataDir?: string } | undefined,
   warnings: string[],
-): Promise<ReviewInspection['frames']> {
+): Promise<{ frames: ReviewInspection['frames']; ingestManifest: AssetsManifest | null; ingestError: unknown }> {
   const root = await realpath(dir)
   let manifest: AssetsManifest | null = null
+  let ingestManifest: AssetsManifest | null = null
+  let ingestError: unknown
 
   if (project) {
     try {
       manifest = await ingestProject(dir, { whisper: opts?.dataDir ? { dataDir: opts.dataDir } : false })
+      ingestManifest = manifest
     } catch (e) {
+      ingestError = e
       warnings.push((e as Error).message)
     }
   }
@@ -849,7 +853,11 @@ async function collectFrames(
     })
   }
 
-  return { videos, images, audio, samples }
+  return {
+    frames: { videos, images, audio, samples },
+    ingestManifest,
+    ingestError,
+  }
 }
 
 function computeTargetTotalSec(frames: ReviewInspection['frames']): number {
@@ -1233,7 +1241,18 @@ export async function inspectReviewGate(
   const probeSize = projectLocked.size ?? sizeForAspect(probeAspect)
   const probeFps = projectLocked.fps ?? savedState.record?.knobs.fps ?? 30
 
-  const frames = await collectFrames(dir, projState.project, probeSize, probeFps, opts, warnings)
+  const { frames, ingestManifest, ingestError } = await collectFrames(
+    dir,
+    projState.project,
+    probeSize,
+    probeFps,
+    opts,
+    warnings,
+  )
+  const health = await inspectFolderHealth(dir, {
+    whisperDataDir: opts?.dataDir,
+    precomputed: projState.project ? { manifest: ingestManifest, ingestError } : undefined,
+  })
   const scriptLines = await readScriptFallbackLines(await realpath(dir), frames.audio)
 
   const baseAspect = projectLocked.aspect ?? savedState.record?.knobs.aspect ?? '9:16'
@@ -1287,6 +1306,7 @@ export async function inspectReviewGate(
     frames,
     variants,
     warnings,
+    blockers: health.blockers,
     presetSelection,
     lockedSummary: locked
       ? toLockedSummary({
@@ -1303,6 +1323,11 @@ export async function inspectReviewGate(
 export async function saveReviewGate(dir: string, rawReq: unknown): Promise<ReviewSavedRecord> {
   const req = parseReviewSaveRequest(rawReq)
   const { domeDir, reviewPath } = await assertDomeReviewPathSafe(dir)
+  const health = await inspectFolderHealth(dir)
+  if (health.blockers.length > 0) {
+    const first = health.blockers[0]
+    throw new Error(`${first.summary} ${first.action}`)
+  }
   const projState = await readProjectIfPresent(dir)
 
   if (projState.project) {
@@ -1316,7 +1341,7 @@ export async function saveReviewGate(dir: string, rawReq: unknown): Promise<Revi
 
   const size = projState.project ? { ...projState.project.size } : sizeForAspect(req.knobs.aspect)
   const warnings: string[] = []
-  const frames = await collectFrames(dir, projState.project, size, req.knobs.fps, undefined, warnings)
+  const { frames } = await collectFrames(dir, projState.project, size, req.knobs.fps, undefined, warnings)
   const scriptLines = await readScriptFallbackLines(await realpath(dir), frames.audio)
   const variants = buildVariants(frames, req.knobs, scriptLines)
   const variant = variants.find((v) => v.id === req.selectedVariant)

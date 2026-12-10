@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
-import type { AssetsManifest } from '../doctor/doctor'
+import { MAX_REALISTIC_VIDEO_FPS, type AssetsManifest } from '../doctor/doctor'
 import { fileUnder, staysUnder } from '../file-under'
 import { writeAtomic } from '../owned-writes'
 
@@ -43,7 +43,7 @@ export function proxyCacheKey(relativeFile: string, size: number, mtimeMs: numbe
 
 function defaultRunFfmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile('ffmpeg', args, { windowsHide: true, encoding: 'utf8', timeout: 60_000, maxBuffer: 32 * 1024 * 1024 }, (err, _stdout, stderr) => {
+    execFile('ffmpeg', args, { windowsHide: true, encoding: 'utf8', timeout: 180_000, maxBuffer: 32 * 1024 * 1024 }, (err, _stdout, stderr) => {
       if (!err) return resolve()
       reject(new Error(stderr?.trim() || err.message))
     })
@@ -160,7 +160,11 @@ export async function prepareProjectMedia(
     const k = PROXY_SHORT_SIDE / Math.min(w, h)
     const pw = evenScaled(w, k)
     const ph = evenScaled(h, k)
-    const fps = entry.fps && entry.fps > 0 ? Math.max(1, Math.round(entry.fps)) : manifest.project.fps
+    const maxProxyFps = Math.max(60, manifest.project.fps)
+    const fps =
+      entry.fps && Number.isFinite(entry.fps) && entry.fps > 0 && entry.fps <= MAX_REALISTIC_VIDEO_FPS
+        ? Math.max(1, Math.min(maxProxyFps, Math.round(entry.fps)))
+        : manifest.project.fps
 
     await runAtomicFfmpeg(proxyPath, entry.file, runFfmpeg, (proxyTmp) => [
       '-hide_banner',

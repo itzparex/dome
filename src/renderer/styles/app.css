@@ -198,7 +198,31 @@ header #export-status.done { color: var(--accent); } /* Export done: the one amb
 
 main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 290px; grid-template-rows: minmax(300px, 1fr) minmax(0, auto); gap: 16px; padding: 8px var(--gutter) var(--gutter); }
 /* A short window shrinks the Timeline, which then scrolls, and keeps 300 px for the viewer and its picture (#52). */
-#view { min-height: 0; display: grid; position: relative; }
+#view { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; position: relative; }
+#view:has(> #asset-blocker[hidden]) { grid-template-rows: minmax(0, 1fr); gap: 0; }
+#asset-blocker {
+  min-width: 0;
+  max-height: 148px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--warn);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+  color: var(--text);
+  font-size: 13px;
+  line-height: var(--lead-dense);
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--frame) transparent;
+}
+#asset-blocker .blocker-head { display: flex; align-items: center; gap: 8px; color: var(--warn); }
+#asset-blocker .blocker-head .eyebrow { color: var(--warn); }
+#asset-blocker .blocker-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#asset-blocker .blocker-item { display: grid; gap: 2px; }
+#asset-blocker .blocker-summary { font-weight: 600; color: var(--text); }
+#asset-blocker .blocker-action { font-size: 12px; line-height: var(--lead-dense); color: var(--muted); }
 /* The viewer window fills the middle column (sketch-2026-11-23, #66); fit() sizes the picture, centred inside it. */
 #view .stage { align-self: center; margin-block: auto; }
 
@@ -287,6 +311,8 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 .review-knob-row input[type='range'] { width: 170px; accent-color: var(--accent); cursor: pointer; }
 #review-preset-reason { margin: 2px 0 4px; padding: 6px 8px; border-left: 2px solid var(--accent); background: var(--panel); border-radius: 6px; color: var(--muted); font-size: 12px; line-height: var(--lead-dense); }
 #review-warnings { margin: 0; padding: 8px 12px; border: 1.5px solid var(--warn); border-radius: 10px; background: var(--panel-2); color: var(--warn); font-size: 12px; line-height: var(--lead-dense); }
+#review-warnings[data-blocking='true'] { display: grid; gap: 6px; border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--panel-2)); color: var(--text); }
+.review-blocker-item { display: block; }
 .review-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1.5px solid var(--frame); }
 #review-status { margin-right: auto; color: var(--accent); font-size: 12px; line-height: var(--lead-dense); }
 .review-foot button:not(.primary) { height: var(--control-h); padding: 0 var(--control-pad-x); border: 1.5px solid var(--frame); border-radius: 999px; background: none; color: var(--text); font: 600 var(--control-font)/var(--lead-label) var(--sans); cursor: pointer; }

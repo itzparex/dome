@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import vm from 'node:vm'
 import {
   MAX_TIER2_SCENES,
@@ -9,6 +12,7 @@ import {
   hasRenderFrameSource,
   injectSceneBootstrap,
   isBlockedSceneProjectPath,
+  isResolvedSceneFileBlocked,
   isTier1SceneFile,
   isTier2ModuleFile,
   renderSandboxBootstrapJs,
@@ -129,6 +133,55 @@ describe('injectSceneBootstrap', () => {
 
     const once = injectSceneBootstrap('<head><title>x</title></head>')
     expect(injectSceneBootstrap(once)).toBe(once)
+  })
+
+  it('ignores <head> and bootstrap script tags inside HTML comments', () => {
+    const tag = '<script src="/__dome_tier2__/bootstrap.js"></script>'
+    expect(injectSceneBootstrap('<!-- <head> --><!doctype html><html><head><title>S</title></head></html>')).toBe(
+      `<!-- <head> --><!doctype html><html><head>${tag}<title>S</title></head></html>`,
+    )
+    expect(
+      injectSceneBootstrap('<!-- <script src="/__dome_tier2__/bootstrap.js"></script> --><head><title>S</title></head>'),
+    ).toBe(`<!-- <script src="/__dome_tier2__/bootstrap.js"></script> --><head>${tag}<title>S</title></head>`)
+    expect(injectSceneBootstrap('<!doctype html><!-- <head> --><canvas id="c"></canvas>')).toBe(
+      `<!doctype html>${tag}<!-- <head> --><canvas id="c"></canvas>`,
+    )
+    expect(injectSceneBootstrap('<!-- <head> unclosed')).toBe(`${tag}<!-- <head> unclosed`)
+  })
+})
+
+describe('isResolvedSceneFileBlocked', () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true })
+  })
+
+  it('blocks symlinks targeting .dome/ or escaping the project folder while allowing normal assets and .dome-cache', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dome-scene-symlink-'))
+    const proj = join(root, 'proj')
+    const outside = join(root, 'outside')
+    dirs.push(root)
+    mkdirSync(join(proj, '.dome'), { recursive: true })
+    mkdirSync(join(proj, '.dome-cache', 'proxies'), { recursive: true })
+    mkdirSync(outside, { recursive: true })
+
+    writeFileSync(join(proj, '.dome', 'review.json'), '{"secret":true}')
+    writeFileSync(join(proj, '.dome-cache', 'proxies', 'clip.mp4'), 'ok')
+    writeFileSync(join(proj, 'scene.html'), '<html></html>')
+    writeFileSync(join(outside, 'secret.txt'), 'secret')
+
+    symlinkSync(join(proj, '.dome', 'review.json'), join(proj, 'leak.json'))
+    symlinkSync(join(proj, '.dome'), join(proj, 'dome-dir'), 'junction')
+    symlinkSync(join(outside, 'secret.txt'), join(proj, 'escape.txt'))
+
+    expect(await isResolvedSceneFileBlocked(proj, join(proj, 'leak.json'))).toBe(true)
+    expect(await isResolvedSceneFileBlocked(proj, join(proj, 'dome-dir', 'review.json'))).toBe(true)
+    expect(await isResolvedSceneFileBlocked(proj, join(proj, '.dome', 'review.json'))).toBe(true)
+    expect(await isResolvedSceneFileBlocked(proj, join(proj, 'escape.txt'))).toBe(true)
+    expect(await isResolvedSceneFileBlocked(proj, join(proj, 'missing.json'))).toBe(true)
+
+    expect(await isResolvedSceneFileBlocked(proj, join(proj, 'scene.html'))).toBe(false)
+    expect(await isResolvedSceneFileBlocked(proj, join(proj, '.dome-cache', 'proxies', 'clip.mp4'))).toBe(false)
   })
 })
 

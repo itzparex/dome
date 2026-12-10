@@ -55,15 +55,42 @@ export function isBlockedSceneProjectPath(pathnameAfterProject: string): boolean
   return segments.some((seg) => seg === '..' || seg.toLowerCase() === '.dome')
 }
 
+/**
+ * Resolves `projectDir` and `resolvedFile` through all symlinks/junctions and blocks any target that escapes
+ * `projectDir` or resolves inside `.dome` (case-insensitive), failing closed on unreadable/missing paths.
+ */
+export async function isResolvedSceneFileBlocked(projectDir: string, resolvedFile: string): Promise<boolean> {
+  const fsPromises = process.getBuiltinModule?.('node:fs/promises') as typeof import('node:fs/promises') | undefined
+  const nodePath = process.getBuiltinModule?.('node:path') as typeof import('node:path') | undefined
+  if (!fsPromises || !nodePath) return true
+  try {
+    const [realRoot, realFile] = await Promise.all([
+      fsPromises.realpath(projectDir),
+      fsPromises.realpath(resolvedFile),
+    ])
+    const rootPrefix = realRoot.endsWith(nodePath.sep) ? realRoot : realRoot + nodePath.sep
+    if (!realFile.startsWith(rootPrefix)) return true
+    const rel = nodePath.relative(realRoot, realFile)
+    const segments = rel.split(/[\\/]/).filter(Boolean)
+    return segments.length === 0 || segments.some((seg) => seg === '..' || seg.toLowerCase() === '.dome')
+  } catch {
+    return true
+  }
+}
+
+const maskHtmlComments = (html: string): string =>
+  html.replace(/<!--[\s\S]*?(?:-->|$)/g, (m) => ' '.repeat(m.length))
+
 /** Injects the cross-origin sandbox bootstrap script once at the earliest parse point of a Scene HTML page. */
 export function injectSceneBootstrap(html: string): string {
-  if (HAS_BOOTSTRAP_TAG.test(html)) return html
-  const headMatch = /<head(?:\s[^>]*)?>/i.exec(html)
+  const masked = maskHtmlComments(html)
+  if (HAS_BOOTSTRAP_TAG.test(masked)) return html
+  const headMatch = /<head(?:\s[^>]*)?>/i.exec(masked)
   if (headMatch) {
     const idx = headMatch.index + headMatch[0].length
     return html.slice(0, idx) + BOOTSTRAP_TAG + html.slice(idx)
   }
-  const doctypeMatch = /<!doctype[^>]*>/i.exec(html)
+  const doctypeMatch = /<!doctype[^>]*>/i.exec(masked)
   if (doctypeMatch) {
     const idx = doctypeMatch.index + doctypeMatch[0].length
     return html.slice(0, idx) + BOOTSTRAP_TAG + html.slice(idx)

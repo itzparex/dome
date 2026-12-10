@@ -244,6 +244,7 @@ for (const kind of ['js', 'html'] as const) {
     writeFileSync(join(dir, '.dome', 'agent.json'), JSON.stringify({ internalSecret: 'do-not-read' }))
     writeFileSync(join(outside, 'secret.txt'), 'OUTSIDE_SECRET')
     symlinkSync(join(outside, 'secret.txt'), join(dir, 'escape-secret.txt'))
+    symlinkSync(join(dir, '.dome', 'agent.json'), join(dir, 'leak-dome.json'))
 
     const attackBody = `
       const probe = async () => {
@@ -301,6 +302,7 @@ for (const kind of ['js', 'html'] as const) {
           pkgTraversal: await fetchStatus('/../../package.json'),
           etcTraversal: await fetchStatus('/project/../../etc/passwd'),
           domeMeta: await fetchStatus('/project/.dome/agent.json'),
+          leakDomeJson: await fetchStatus('/project/leak-dome.json'),
           escapingSymlink: await fetchStatus('/project/escape-secret.txt'),
           domeAppIndex: await fetchStatus('dome://app/index.html'),
           domeAppProject: await fetchStatus('dome://app/project/project.json'),
@@ -446,6 +448,7 @@ window.ready = window.__attackReady;
           pkgTraversal: 404,
           etcTraversal: 404,
           domeMeta: 404,
+          leakDomeJson: 404,
           escapingSymlink: 404,
           domeAppIndex: expect.stringMatching(/^blocked:/),
           domeAppProject: expect.stringMatching(/^blocked:/),

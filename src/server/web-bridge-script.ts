@@ -49,7 +49,8 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
           'content-type': 'application/octet-stream',
           'x-dome-filename': encodeURIComponent(file.name || 'file'),
         });
-        if (res && res.name) added.push(res.name);
+        if (res && res.blocker) refused.push(res.blocker);
+        else if (res && res.name) added.push(res.name);
       } catch (e) {
         const msg = e && e.message ? e.message : String(e);
         if (!file.type && file.size === 0) {
@@ -81,6 +82,7 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
 
   const fileListeners = new Set();
   const whisperListeners = new Set();
+  const healthListeners = new Set();
   let streamStarted = false;
   function startEventStream() {
     if (streamStarted) return;
@@ -112,6 +114,8 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
                   const ev = JSON.parse(line.slice(5).trim());
                   if (eventType === 'whisper') {
                     for (const cb of whisperListeners) cb(ev);
+                  } else if (eventType === 'health') {
+                    for (const cb of healthListeners) cb(ev);
                   } else if (typeof ev.file === 'string') {
                     for (const cb of fileListeners) cb(ev.file, ev.own === true);
                   }
@@ -163,6 +167,11 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
       setAudio: async (list) => (await api('POST', '/api/project/audio', { list })).changed === true,
       deleteScene: async (index, file) => (await api('POST', '/api/project/delete-scene', { index, file })).scenes,
       manifest: () => api('GET', '/api/project/manifest'),
+      health: () => api('GET', '/api/project/health'),
+      onHealthChange: (cb) => {
+        healthListeners.add(cb);
+        startEventStream();
+      },
     },
     files: {
       list: async () => (await api('GET', '/api/files/list')).files,

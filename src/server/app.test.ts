@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -426,6 +426,8 @@ describe('localhost server', () => {
     await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
     mkdirSync(join(project, '.dome'), { recursive: true })
     writeFileSync(join(project, '.dome', 'agent.json'), '{"secret":true}')
+    writeFileSync(join(project, '.dome', 'review.json'), '{"locked":true}')
+    symlinkSync(join(project, '.dome', 'review.json'), join(project, 'leak.json'))
 
     const state = await (await fetch(`${srv.url}/api/project/state`, { headers: auth })).json()
     expect(state.sceneOrigin).toBe(srv.sceneOrigin)
@@ -452,6 +454,8 @@ describe('localhost server', () => {
 
     expect((await fetch(`${srv.sceneOrigin}/project/a.html`)).status).toBe(200)
     expect((await fetch(`${srv.sceneOrigin}/project/.dome/agent.json`)).status).toBe(404)
+    expect((await fetch(`${srv.sceneOrigin}/project/leak.json`)).status).toBe(404)
+    expect((await fetch(`${srv.url}/project/.dome/review.json`)).status).toBe(200)
     expect((await fetch(`${srv.sceneOrigin}/index.html`)).status).toBe(404)
     expect((await fetch(`${srv.sceneOrigin}/api/project/state`)).status).toBe(404)
     expect((await fetch(`${srv.sceneOrigin}/project/a.html`, { method: 'POST' })).status).toBe(405)
@@ -532,6 +536,67 @@ describe('localhost server', () => {
     const html = await (await fetch(`${srv.url}/`)).text()
     expect(html).toContain('/api/review/inspect')
     expect(html).toContain('/api/review/save')
+
+    ctrl.abort()
+    await pump
+  })
+
+  test('exposes GET /api/project/health, SSE health events, and upload blocker guidance', async () => {
+    const { srv, project } = await boot()
+    const auth = { 'x-dome-token': srv.token }
+
+    expect((await fetch(`${srv.url}/api/project/health`)).status).toBe(403)
+    const beforeOpen = await fetch(`${srv.url}/api/project/health`, { headers: auth })
+    expect(beforeOpen.status).toBe(400)
+    expect((await beforeOpen.json()).error).toContain('No Project open')
+
+    await fetch(`${srv.url}/api/tools`, { headers: auth })
+    await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: auth })
+    await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
+
+    const healthy = await (await fetch(`${srv.url}/api/project/health`, { headers: auth })).json()
+    expect(healthy.ok).toBe(true)
+    expect(healthy.blockers).toEqual([])
+
+    const ctrl = new AbortController()
+    const sseRes = await fetch(`${srv.url}/api/events`, { headers: auth, signal: ctrl.signal })
+    const reader = sseRes.body!.getReader()
+    const dec = new TextDecoder()
+    let sseText = ''
+    const pump = (async () => {
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          sseText += dec.decode(value, { stream: true })
+        }
+      } catch {}
+    })()
+
+    // Upload a corrupt mp4 -> returns blocker guidance and emits SSE event: health
+    const badUp = await fetch(`${srv.url}/api/files/upload`, {
+      method: 'POST',
+      headers: { 'x-dome-token': srv.token, 'x-dome-filename': encodeURIComponent('bad-upload.mp4') },
+      body: Buffer.from('not-an-mp4'),
+    })
+    expect(badUp.status).toBe(200)
+    const upJson = await badUp.json()
+    expect(upJson.name).toBe('bad-upload.mp4')
+    expect(upJson.blocker).toContain('bad-upload.mp4 cannot be read')
+    await expect.poll(() => sseText.includes('event: health') && sseText.includes('bad-upload.mp4')).toBe(true)
+
+    const sick = await (await fetch(`${srv.url}/api/project/health`, { headers: auth })).json()
+    expect(sick.ok).toBe(false)
+    expect(sick.blockers.some((b: { file: string }) => b.file === 'bad-upload.mp4')).toBe(true)
+
+    // Removing the corrupt file refreshes health to ok: true
+    sseText = ''
+    rmSync(join(project, 'bad-upload.mp4'))
+    await expect.poll(() => sseText.includes('event: health') && sseText.includes('"ok":true'), { timeout: 5000 }).toBe(true)
+
+    const html = await (await fetch(`${srv.url}/`)).text()
+    expect(html).toContain('/api/project/health')
+    expect(html).toContain('onHealthChange')
 
     ctrl.abort()
     await pump

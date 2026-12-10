@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { appCsp, sceneCsp } from '../main/csp'
+import { inspectFolderHealth, type FolderHealthReport } from '../main/doctor/media-health'
 import { fileUnder } from '../main/file-under'
 import { handoffTask } from '../main/handoff'
 import { ingestProject } from '../main/ingest'
@@ -18,6 +19,7 @@ import { inspectReviewGate, saveReviewGate, type ReviewKnobs } from '../main/rev
 import {
   injectSceneBootstrap,
   isBlockedSceneProjectPath,
+  isResolvedSceneFileBlocked,
   renderSandboxBootstrapJs,
   renderTier2RunnerHtml,
 } from '../main/scene-sandbox'
@@ -246,8 +248,17 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
   let projectDir: string | null = null
   let opens = 0
   let stopWatch = () => {}
+  let healthSeq = 0
   let passed = false
   let onPass = () => {}
+  const shouldRefreshHealthForFile = (file: string): boolean => {
+    if (!file || file.startsWith('.dome/') || file.startsWith('.dome-cache/')) return false
+    if (file === 'notes.json' || file === 'assets.json') return false
+    return (
+      file === 'project.json' ||
+      /\.(?:mp4|mov|mkv|webm|m4v|mp3|wav|m4a|aac|flac|ogg|png|jpg|jpeg|webp|html?|mjs|js|json)$/i.test(file)
+    )
+  }
 
   const sseClients = new Set<ServerResponse>()
   const broadcastSse = (event: string | null, data: unknown) => {
@@ -259,6 +270,15 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     }
   }
   const broadcastFileSaved = (file: string, own: boolean) => broadcastSse(null, { file, own })
+  const emitHealth = async (dir: string): Promise<FolderHealthReport | undefined> => {
+    const target = resolve(dir)
+    const seq = ++healthSeq
+    if (projectDir !== target) return undefined
+    const report = await inspectFolderHealth(target, { whisperDataDir: dataDir, readOnly: true })
+    if (seq !== healthSeq || projectDir !== target) return report
+    broadcastSse('health', report)
+    return report
+  }
 
   const heartbeat = setInterval(() => {
     for (const res of sseClients) {
@@ -283,6 +303,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     const watched = resolve(dir)
     projectDir = watched
     opens++
+    healthSeq++
     writeSession(sessionFile(), watched).catch((e) => console.error('[dome] could not write the Session file:', e))
     stopWatch = watchProject(watched, (file) => {
       if (file === 'notes.json' && ownNotesWrite(watched)) return
@@ -291,6 +312,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
       if (file === '.dome/review.json' && ownWrite(join(watched, '.dome/review.json'))) return
       if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-(export|hybrid)-/.test(file) || isDomeCachePath(file)) return
       broadcastFileSaved(file, ownLanded(join(watched, file)))
+      if (shouldRefreshHealthForFile(file)) void emitHealth(watched)
     })
   }
 
@@ -298,7 +320,9 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     if (!passed) return { error: 'Install what the Setup window lists first' }
     if (!isFolder(dir)) return { error: `${dir} is not a folder DOME can open` }
     useProject(dir)
-    ingestProject(dir, { whisper: { dataDir } }).catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
+    ingestProject(dir, { whisper: { dataDir } })
+      .catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
+      .finally(() => void emitHealth(dir))
     try {
       writeFileSync(recentFile(), JSON.stringify(addRecent(savedRecent(), projectDir!)))
     } catch (e) {
@@ -319,9 +343,14 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
         (e) => refused.push((e as Error).message),
       )
     }
+    const health = added.length ? await emitHealth(dir) : undefined
+    const badAdded = health ? health.blockers.filter((b) => added.includes(b.file)) : []
+    const badFiles = new Set(badAdded.map((b) => b.file))
+    const goodAdded = added.filter((name) => !badFiles.has(name))
     return [
-      ...(added.length ? [`Added ${added.join(', ')}`] : []),
+      ...(goodAdded.length ? [`Added ${goodAdded.join(', ')}`] : []),
       ...(there.length ? [`Already in the Project: ${there.join(', ')}`] : []),
+      ...badAdded.map((b) => `${b.summary} ${b.action}`),
       ...refused,
     ].join('. ')
   }
@@ -347,9 +376,10 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
     runChecks: checks,
     onInstalled: () => {
       if (projectDir) {
-        void ingestProject(projectDir, { whisper: { dataDir } }).catch((e) =>
-          console.error('[dome] whisper post-install ingest failed:', e),
-        )
+        const current = projectDir
+        void ingestProject(current, { whisper: { dataDir } })
+          .catch((e) => console.error('[dome] whisper post-install ingest failed:', e))
+          .finally(() => void emitHealth(current))
       }
     },
   })
@@ -443,6 +473,14 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
         return sendJson(res, 200, await ensureProjectManifest(requireProjectDir()))
       }
 
+      if (method === 'GET' && path === '/api/project/health') {
+        return sendJson(
+          res,
+          200,
+          await inspectFolderHealth(requireProjectDir(), { whisperDataDir: dataDir, readOnly: true }),
+        )
+      }
+
       if (method === 'POST' && path === '/api/review/inspect') {
         const dir = requireProjectDir()
         const body = await readJson(req)
@@ -479,7 +517,13 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
         const rawName = typeof rawHeader === 'string' ? decodeURIComponent(rawHeader) : 'file'
         const data = await readBody(req, MAX_BINARY_BODY)
         const saved = await saveUploadedFile(dir, rawName, data)
-        return sendJson(res, 200, saved)
+        const health = await emitHealth(dir)
+        const blocker = health?.blockers.find((b) => b.file === saved.name)
+        return sendJson(
+          res,
+          200,
+          blocker ? { ...saved, blocker: `${blocker.summary} ${blocker.action}` } : saved,
+        )
       }
 
       if (method === 'POST' && path === '/api/clipboard') {
@@ -650,86 +694,94 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
   }
 
   const sceneServer = createServer((req, res) => {
-    const csp = sceneCsp()
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
-      res.end('Method not allowed')
-      return
-    }
-
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    const pathname = url.pathname
-    const headOnly = req.method === 'HEAD'
-
-    if (pathname === '/__dome_tier2__/bootstrap.js') {
-      const body = renderSandboxBootstrapJs()
-      res.writeHead(200, {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'no-store',
-        'content-security-policy': csp,
-        'content-length': Buffer.byteLength(body),
-      })
-      res.end(headOnly ? undefined : body)
-      return
-    }
-
-    if (pathname === '/__dome_tier2__/runner.html') {
-      const body = renderTier2RunnerHtml()
-      res.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'no-store',
-        'content-security-policy': csp,
-        'content-length': Buffer.byteLength(body),
-      })
-      res.end(headOnly ? undefined : body)
-      return
-    }
-
-    if (pathname === '/dome-video.js') {
-      const dvFile = fileUnder(opts.rendererDir, '/dome-video.js')
-      if (!dvFile) {
-        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
-        res.end('Not found')
+    void (async () => {
+      const csp = sceneCsp()
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+        res.end('Method not allowed')
         return
       }
-      serveStaticFile(req, res, dvFile, true, csp)
-      return
-    }
 
-    if (pathname.startsWith('/project/')) {
-      const rel = pathname.slice('/project'.length)
-      const file = projectDir && !isBlockedSceneProjectPath(rel) ? fileUnder(projectDir, rel) : null
-      if (!file) {
-        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
-        res.end('Not found')
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      const pathname = url.pathname
+      const headOnly = req.method === 'HEAD'
+
+      if (pathname === '/__dome_tier2__/bootstrap.js') {
+        const body = renderSandboxBootstrapJs()
+        res.writeHead(200, {
+          'content-type': 'text/javascript; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-security-policy': csp,
+          'content-length': Buffer.byteLength(body),
+        })
+        res.end(headOnly ? undefined : body)
         return
       }
-      if (/\.html?$/i.test(file)) {
-        try {
-          const info = statSync(file)
-          if (!info.isFile()) throw new Error('Not a file')
-          const raw = readFileSync(file, 'utf8')
-          const html = injectSceneBootstrap(raw)
-          res.writeHead(200, {
-            'content-type': 'text/html; charset=utf-8',
-            'cache-control': 'no-store',
-            'content-security-policy': csp,
-            'content-length': Buffer.byteLength(html),
-          })
-          res.end(headOnly ? undefined : html)
-        } catch {
-          const exists = existsSync(file)
-          res.writeHead(exists ? 500 : 404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
-          res.end(exists ? 'Cannot read' : 'Not found')
+
+      if (pathname === '/__dome_tier2__/runner.html') {
+        const body = renderTier2RunnerHtml()
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-security-policy': csp,
+          'content-length': Buffer.byteLength(body),
+        })
+        res.end(headOnly ? undefined : body)
+        return
+      }
+
+      if (pathname === '/dome-video.js') {
+        const dvFile = fileUnder(opts.rendererDir, '/dome-video.js')
+        if (!dvFile) {
+          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+          res.end('Not found')
+          return
         }
+        serveStaticFile(req, res, dvFile, true, csp)
         return
       }
-      serveStaticFile(req, res, file, true, csp)
-      return
-    }
 
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
-    res.end('Not found')
+      if (pathname.startsWith('/project/')) {
+        const rel = pathname.slice('/project'.length)
+        const dir = projectDir
+        const file = dir && !isBlockedSceneProjectPath(rel) ? fileUnder(dir, rel) : null
+        if (!dir || !file || (await isResolvedSceneFileBlocked(dir, file))) {
+          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+          res.end('Not found')
+          return
+        }
+        if (/\.html?$/i.test(file)) {
+          try {
+            const info = statSync(file)
+            if (!info.isFile()) throw new Error('Not a file')
+            const raw = readFileSync(file, 'utf8')
+            const html = injectSceneBootstrap(raw)
+            res.writeHead(200, {
+              'content-type': 'text/html; charset=utf-8',
+              'cache-control': 'no-store',
+              'content-security-policy': csp,
+              'content-length': Buffer.byteLength(html),
+            })
+            res.end(headOnly ? undefined : html)
+          } catch {
+            const exists = existsSync(file)
+            res.writeHead(exists ? 500 : 404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+            res.end(exists ? 'Cannot read' : 'Not found')
+          }
+          return
+        }
+        serveStaticFile(req, res, file, true, csp)
+        return
+      }
+
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': csp })
+      res.end('Not found')
+    })().catch(() => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8', 'content-security-policy': sceneCsp() })
+      }
+      if (!res.writableEnded) res.end('Internal error')
+    })
   })
 
   const server = createServer((req, res) => {

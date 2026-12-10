@@ -149,9 +149,13 @@ export async function mountSandboxedScene(opts: MountSandboxedSceneOptions): Pro
 
       if (msg.type === 'dome:video-open') {
         void (async () => {
-          const { reqId, videoId, pathname } = msg as { reqId: number; videoId: number; pathname: unknown }
+          const { reqId, videoId, pathname } = msg as { reqId: number; videoId: unknown; pathname: unknown }
+          let video: Video | undefined
           try {
             if (closed) throw new Error('Scene closed')
+            if (typeof videoId !== 'number' || !Number.isInteger(videoId) || videoId < 1) {
+              throw new Error('domeVideo: invalid video handle id')
+            }
             if (typeof pathname !== 'string' || !pathname.startsWith('/project/')) {
               throw new Error(`domeVideo: ${String(pathname)} is not a file in the Project folder`)
             }
@@ -159,7 +163,14 @@ export async function mountSandboxedScene(opts: MountSandboxedSceneOptions): Pro
               throw new Error(`domeVideo: ${pathname} is not a file in the Project folder`)
             }
             const resolvedUrl = new URL(pathname, hostOrigin).href
-            const video = openHostVideo(resolvedUrl)
+            const prev = videos.get(videoId)
+            if (prev) {
+              videos.delete(videoId)
+              try {
+                prev.close()
+              } catch {}
+            }
+            video = openHostVideo(resolvedUrl)
             videos.set(videoId, video)
             await video.ready
             if (closed || videos.get(videoId) !== video) {
@@ -176,7 +187,12 @@ export async function mountSandboxedScene(opts: MountSandboxedSceneOptions): Pro
               height: video.height,
             })
           } catch (e) {
-            videos.delete(videoId)
+            if (video && typeof videoId === 'number' && videos.get(videoId) === video) {
+              videos.delete(videoId)
+              try {
+                video.close()
+              } catch {}
+            }
             if (!closed) {
               port.postMessage({
                 type: 'dome:video-err',
@@ -282,7 +298,7 @@ export async function mountSandboxedScene(opts: MountSandboxedSceneOptions): Pro
       openRes.bitmap?.close?.()
       throw new Error('Scene closed')
     }
-    if (typeof openRes.total !== 'number' || !openRes.bitmap) {
+    if (typeof openRes.total !== 'number' || !Number.isFinite(openRes.total) || openRes.total < 0 || !openRes.bitmap) {
       openRes.bitmap?.close?.()
       throw new Error('Scene open returned invalid response')
     }

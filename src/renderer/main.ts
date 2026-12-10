@@ -22,7 +22,7 @@ import { mountTier1Scene } from './scene-schema/tier1-player'
 import { wireNotes } from './notes/notes-ui'
 import { AUDIO_FILE_TYPE, wireFiles } from './files/files-ui'
 import { fileKind } from './files/kind'
-import { dome, type HybridExportMode, type LockedReviewSummary } from './bridge'
+import { dome, type FolderHealthReport, type HybridExportMode, type LockedReviewSummary } from './bridge'
 import { $, errorText, lockConfirm, toast } from './dom'
 import { connectPrompt, fixPrompt, sceneFixPrompt } from './agent/connect-prompt'
 import { getHandoffAgent, handoffPrompt, onHandoffChange, targetLabel, wireHandoffMenu } from './agent/handoff-ui'
@@ -82,11 +82,45 @@ function fit(size: Size, frame: HTMLIFrameElement) {
   const border = 3 // .window frame, 1.5px each side
   // Title bar and transport bar: the window fills its cell (#66), so its own height says nothing about the stage's room.
   // Every other child of the window counts: an overlay added there must go inside the stage or #view instead.
-  const chrome = [...stage.parentElement!.children].reduce((h, el) => (el === stage ? h : h + (el as HTMLElement).offsetHeight), border)
-  const k = Math.max(0, Math.min((view.clientWidth - border) / size.w, (view.clientHeight - chrome) / size.h))
+  const host = stage.parentElement!
+  const chrome = [...host.children].reduce((h, el) => (el === stage ? h : h + (el as HTMLElement).offsetHeight), border)
+  const k = Math.max(0, Math.min((host.clientWidth - border) / size.w, (host.clientHeight - chrome) / size.h))
   stage.style.width = `${size.w * k}px`
   stage.style.height = `${size.h * k}px`
   frame.style.transform = `scale(${k})`
+}
+
+function renderAssetBlocker(report: FolderHealthReport | null) {
+  const el = $('asset-blocker')
+  const blockers = report?.blockers ?? []
+  if (!blockers.length) {
+    el.hidden = true
+    el.replaceChildren()
+    return
+  }
+  const head = document.createElement('div')
+  head.className = 'blocker-head'
+  head.append(
+    Object.assign(document.createElement('span'), {
+      className: 'eyebrow',
+      textContent: blockers.length === 1 ? 'File problem' : `${blockers.length} file problems`,
+    }),
+  )
+  const list = document.createElement('ul')
+  list.className = 'blocker-list'
+  for (const b of blockers) {
+    const item = document.createElement('li')
+    item.className = 'blocker-item'
+    item.dataset.file = b.file
+    item.dataset.code = b.code
+    item.append(
+      Object.assign(document.createElement('span'), { className: 'blocker-summary', textContent: b.summary }),
+      Object.assign(document.createElement('span'), { className: 'blocker-action', textContent: b.action }),
+    )
+    list.append(item)
+  }
+  el.replaceChildren(head, list)
+  el.hidden = false
 }
 
 
@@ -366,7 +400,7 @@ async function openProject(
   $('transport').hidden = false
   $('note-tools').hidden = false
   $('timeline').hidden = false
-  new ResizeObserver(() => slots.forEach((s) => fit(project.size, s.frame))).observe(view)
+  new ResizeObserver(() => slots.forEach((s) => fit(project.size, s.frame))).observe(stage.parentElement!)
   const audio = createAudio(new AudioContext()) // one per page: switching Projects reloads the page
   const tr = wireTransport(project.fps, render, audio)
   const tl = wireTimeline(project.fps, tr, { list: () => project.audio, edit: (list) => void saveAudio(list) })
@@ -1614,6 +1648,20 @@ state
         },
         copyPrompt: async () => copyPrompt(await buildConnect()),
       })
+      let lastBlockerSummaries: string[] = []
+      const applyHealth = (report: FolderHealthReport) => {
+        renderAssetBlocker(report)
+        const statusEl = $('files-status')
+        if (report.blockers.length > 0) {
+          lastBlockerSummaries = report.blockers.map((b) => b.summary)
+        } else if (lastBlockerSummaries.some((s) => statusEl.textContent?.includes(s))) {
+          statusEl.textContent = ''
+          lastBlockerSummaries = []
+        }
+        void reviewCtl?.refreshIfOpen()
+      }
+      dome.project.onHealthChange(applyHealth)
+      void dome.project.health().then(applyHealth, () => {})
       reviewOpenBtn.disabled = false
       openReview = () => void reviewCtl?.open()
       $('connect').addEventListener('click', () => void buildConnect().then(copyPrompt))

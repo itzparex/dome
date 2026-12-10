@@ -397,4 +397,120 @@ describe('mountSandboxedScene', () => {
     expect(mounted.total).toBe(2)
     mounted.close()
   })
+
+  it('rejects non-finite or negative openRes.total values and closes openRes.bitmap', async () => {
+    const dom = installDomMocks()
+    cleanups.push(dom.restore)
+
+    for (const badTotal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1]) {
+      const bmClose = vi.fn()
+      const mock = makeMockIframe((port) => {
+        port.onmessage = (ev) => {
+          if (ev.data.type === 'dome:open') {
+            port.postMessage({ type: 'dome:open-ok', reqId: ev.data.reqId, total: badTotal, bitmap: { close: bmClose } })
+          }
+        }
+      })
+      await expect(
+        mountSandboxedScene({
+          frame: mock.frame,
+          file: 'bad-total.html',
+          sceneOrigin: 'dome-scene://scene',
+          size: { w: 320, h: 240 },
+          fps: 30,
+          t: 0,
+          scale: 1,
+        }),
+      ).rejects.toThrow('Scene open returned invalid response')
+      expect(bmClose).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('validates videoId >= 1 and closes overwritten Video handle on duplicate videoId before storing/awaiting new handle', async () => {
+    const dom = installDomMocks()
+    cleanups.push(dom.restore)
+
+    const events: string[] = []
+    const firstClose = vi.fn(() => events.push('first.close'))
+    const secondClose = vi.fn(() => events.push('second.close'))
+    let resolveSecondReady!: () => void
+    const secondReady = new Promise<void>((r) => {
+      resolveSecondReady = () => {
+        events.push('second.ready')
+        r()
+      }
+    })
+
+    let openCall = 0
+    const openHostVideo = vi.fn(() => {
+      openCall++
+      if (openCall === 1) {
+        return {
+          ready: Promise.resolve().then(() => {
+            events.push('first.ready')
+          }),
+          duration: 2,
+          width: 320,
+          height: 240,
+          frameAt: vi.fn(),
+          close: firstClose,
+        }
+      }
+      events.push('second.open')
+      return {
+        ready: secondReady,
+        duration: 3,
+        width: 640,
+        height: 480,
+        frameAt: vi.fn(),
+        close: secondClose,
+      }
+    })
+
+    let closeCallsBeforeSecondReady = -1
+    const replies: any[] = []
+    const mock = makeMockIframe((port) => {
+      port.onmessage = (ev) => {
+        const msg = ev.data
+        if (msg.type === 'dome:open') {
+          port.postMessage({ type: 'dome:video-open', reqId: 10, videoId: 0, pathname: '/project/clip.mp4' })
+          port.postMessage({ type: 'dome:video-open', reqId: 11, videoId: 1.5, pathname: '/project/clip.mp4' })
+          port.postMessage({ type: 'dome:video-open', reqId: 12, videoId: 1, pathname: '/project/clip.mp4' })
+        } else {
+          replies.push(msg)
+          if (msg.type === 'dome:video-open-ok' && msg.reqId === 12) {
+            // Send duplicate videoId: 1 — firstVideo.close() must fire BEFORE awaiting secondReady
+            port.postMessage({ type: 'dome:video-open', reqId: 13, videoId: 1, pathname: '/project/clip2.mp4' })
+            setTimeout(() => {
+              closeCallsBeforeSecondReady = firstClose.mock.calls.length
+              resolveSecondReady()
+            }, 0)
+          } else if (msg.type === 'dome:video-open-ok' && msg.reqId === 13) {
+            port.postMessage({ type: 'dome:open-ok', reqId: 1, total: 3, bitmap: { close: vi.fn() } })
+          }
+        }
+      }
+    })
+
+    const mounted = await mountSandboxedScene({
+      frame: mock.frame,
+      file: 'fx.js',
+      sceneOrigin: 'dome-scene://scene',
+      size: { w: 320, h: 240 },
+      fps: 30,
+      t: 0,
+      scale: 1,
+      openHostVideo,
+    })
+
+    expect(closeCallsBeforeSecondReady).toBe(1)
+    expect(firstClose).toHaveBeenCalledTimes(1)
+    expect(events.indexOf('first.close')).toBeGreaterThan(-1)
+    expect(events.indexOf('first.close')).toBeLessThan(events.indexOf('second.ready'))
+    expect(replies).toContainEqual(expect.objectContaining({ type: 'dome:video-err', reqId: 10 }))
+    expect(replies).toContainEqual(expect.objectContaining({ type: 'dome:video-err', reqId: 11 }))
+    expect(replies).toContainEqual({ type: 'dome:video-open-ok', reqId: 13, duration: 3, width: 640, height: 480 })
+    mounted.close()
+    expect(secondClose).toHaveBeenCalledTimes(1)
+  })
 })
