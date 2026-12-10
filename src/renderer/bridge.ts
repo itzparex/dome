@@ -58,6 +58,8 @@ export type Bridge = {
      *  of a Project this is (a reload keeps it). */
     state(): Promise<{ current: string | null; recent: string[]; session: string; skill: string; opened: number; sceneOrigin?: string }>
     choose(): Promise<string | undefined>
+    /** Materializes the bundled Sample Project into userData and opens it. Resolves to an error message or undefined. */
+    openSample(): Promise<string | undefined>
     /** A drop on the window: one folder opens as a Project, files are copied into the open one. Resolves to a message. */
     drop(files: File[], mayOpen: boolean): Promise<string | undefined>
     openRecent(dir: string): Promise<string | undefined>

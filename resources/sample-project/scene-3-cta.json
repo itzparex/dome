@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "id": "scene-3-cta",
+  "duration": 4.0,
+  "size": { "w": 1920, "h": 1080 },
+  "primitives": [
+    {
+      "id": "bg",
+      "kind": "rect",
+      "from": 0,
+      "to": 4.0,
+      "props": { "x": 0, "y": 0, "w": 1920, "h": 1080, "fill": "#0f172a" }
+    },
+    {
+      "id": "demo-punch-in",
+      "kind": "image",
+      "from": 0,
+      "to": 3.0,
+      "motion": { "preset": "punch-in", "zoom": 1.25, "focusX": 0.38, "focusY": 0.45 },
+      "props": { "src": "screen-demo.mp4", "x": 120, "y": 110, "w": 1020, "h": 574, "trimStart": 0.5 }
+    },
+    {
+      "id": "cta-card",
+      "kind": "image",
+      "from": 3.0,
+      "to": 4.0,
+      "motion": { "preset": "pop" },
+      "props": { "src": "dashboard-card.png", "x": 120, "y": 110, "w": 1020, "h": 574 }
+    },
+    {
+      "id": "cta-callout",
+      "kind": "callout",
+      "from": 0,
+      "to": 4.0,
+      "motion": { "preset": "slide-snap", "direction": "up" },
+      "props": {
+        "badge": "SHIP READY",
+        "title": "DOME Export Verified",
+        "subtitle": "Locked preset selection across every Scene",
+        "x": 1190,
+        "y": 160,
+        "w": 610,
+        "h": 280,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#1e293b"
+      }
+    },
+    {
+      "id": "vo-captions-3",
+      "kind": "caption",
+      "from": 0,
+      "to": 4.0,
+      "props": {
+        "preset": "highlight",
+        "x": 160,
+        "y": 820,
+        "w": 1600,
+        "size": 52,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#020617",
+        "align": "center",
+        "words": [
+          { "word": "ask", "start": 0.19, "end": 0.55, "emphasis": true },
+          { "word": "what", "start": 0.55, "end": 0.95 },
+          { "word": "you", "start": 0.95, "end": 1.35 },
+          { "word": "can", "start": 1.35, "end": 1.65 },
+          { "word": "do", "start": 1.65, "end": 2.00 },
+          { "word": "for", "start": 2.00, "end": 2.35 },
+          { "word": "your", "start": 2.35, "end": 2.75 },
+          { "word": "country.", "start": 2.75, "end": 3.85, "emphasis": true }
+        ]
+      }
+    }
+  ]
+}

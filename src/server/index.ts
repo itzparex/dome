@@ -33,6 +33,7 @@ async function main() {
     {
       rendererDir,
       skillFrom: join(rootDir, 'skills/dome'),
+      sampleFrom: join(rootDir, 'resources/sample-project'),
       logoDir: join(rootDir, 'resources/logo'),
       version: pkg.version ?? '0.0.0',
       initialProject: project,

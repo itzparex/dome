@@ -15,6 +15,7 @@ All voiceover files committed under `examples/` contain real, verified Public Do
 
 - **SHA-256:** `eb718d223fc9927063390d6d25b06edd6162657670e910baab28b07a43069a0c`
 - **Format / Duration:** `pcm_s16le`, `16000 Hz`, mono, `10.50 s`
+- **Bundled Sample Copy:** `resources/sample-project/vo-promo.wav` is an exact byte-identical copy (`eb718d223fc9927063390d6d25b06edd6162657670e910baab28b07a43069a0c`) of `examples/screen-share-promo/vo-promo.wav`.
 - **Exact ffmpeg command:**
   ```sh
   ffmpeg -v error -y -i jfk.wav -ss 0.00 -t 10.50 -ar 16000 -ac 1 -c:a pcm_s16le examples/screen-share-promo/vo-promo.wav

@@ -601,4 +601,64 @@ describe('localhost server', () => {
     ctrl.abort()
     await pump
   })
+
+  test('exposes POST /api/project/open-sample and web bridge openSample() with reset and template isolation', async () => {
+    const template = mkdtempSync(join(tmpdir(), 'dome-web-sample-src-'))
+    cleanups.push(() => rmSync(template, { recursive: true, force: true }))
+    writeFileSync(
+      join(template, 'project.json'),
+      JSON.stringify({ name: 'DOME Sample Promo', size: { w: 1920, h: 1080 }, fps: 30, scenes: ['s1.html'] }),
+    )
+    writeFileSync(join(template, 's1.html'), '<!doctype html><html><body><canvas id="c" width="1920" height="1080"></canvas></body></html>')
+    writeFileSync(join(template, 'brief.md'), 'Sample brief\n')
+
+    const failSrv = await boot({
+      sampleFrom: template,
+      checkTools: async () => ({ ...PASSING_CHECKS, ffmpeg: false }),
+    })
+    const beforeSetup = await (
+      await fetch(`${failSrv.srv.url}/api/project/open-sample`, {
+        method: 'POST',
+        headers: { 'x-dome-token': failSrv.srv.token },
+      })
+    ).json()
+    expect(beforeSetup.error).toContain('Install what the Setup window lists first')
+
+    const { srv, dataDir } = await boot({ sampleFrom: template })
+    const auth = { 'x-dome-token': srv.token }
+
+    expect((await fetch(`${srv.url}/api/project/open-sample`, { method: 'POST' })).status).toBe(403)
+
+    await fetch(`${srv.url}/api/tools`, { headers: auth })
+
+    const opened = await (await fetch(`${srv.url}/api/project/open-sample`, { method: 'POST', headers: auth })).json()
+    expect(opened).toEqual({ reloaded: true })
+
+    const sampleDir = join(dataDir, 'DOME Sample')
+    const state = await (await fetch(`${srv.url}/api/project/state`, { headers: auth })).json()
+    expect(state.current).toBe(sampleDir)
+    expect(state.recent[0]).toBe(sampleDir)
+
+    const projRes = await fetch(`${srv.url}/project/project.json`)
+    expect(projRes.status).toBe(200)
+    expect((await projRes.json()).name).toBe('DOME Sample Promo')
+    await expect.poll(() => existsSync(join(sampleDir, 'assets.json')), { timeout: 5000 }).toBe(true)
+
+    // Source template stayed clean of generated artifacts.
+    expect(existsSync(join(template, 'assets.json'))).toBe(false)
+    expect(existsSync(join(template, '.dome'))).toBe(false)
+    expect(existsSync(join(template, 'notes.json'))).toBe(false)
+
+    // Re-opening resets user edits inside <dataDir>/DOME Sample.
+    writeFileSync(join(sampleDir, 'brief.md'), 'USER EDIT\n')
+    writeFileSync(join(sampleDir, 'notes.json'), '{"version":1,"next":1,"notes":[]}')
+    const reopened = await (await fetch(`${srv.url}/api/project/open-sample`, { method: 'POST', headers: auth })).json()
+    expect(reopened).toEqual({ reloaded: true })
+    expect(readFileSync(join(sampleDir, 'brief.md'), 'utf8')).toBe('Sample brief\n')
+    expect(existsSync(join(sampleDir, 'notes.json'))).toBe(false)
+
+    const html = await (await fetch(`${srv.url}/`)).text()
+    expect(html).toContain('/api/project/open-sample')
+    expect(html.match(/\bopenSample:/g)).toHaveLength(1)
+  })
 })
