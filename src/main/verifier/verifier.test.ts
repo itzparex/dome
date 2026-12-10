@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { verifyProject } from './verifier'
@@ -488,6 +488,45 @@ export function renderFrame(ctx, state) {
     expect(failReport.issues).toContainEqual(
       expect.objectContaining({ code: 'scene_check_failed', target: 'broken.js', message: expect.stringContaining('tier2 render crash') }),
     )
+  }, 60_000)
+
+  it('passes a valid .html Scene even when HOME and USERPROFILE are temporarily overridden to a temp directory', async () => {
+    const dir = tempDir('dome-verify-temp-home-')
+    cpSync(HELLO_HTML, join(dir, 'hello.html'))
+    writeProject(dir, { scenes: ['hello.html'] })
+
+    const probeEnvChecker = join(dir, 'probe-env.mjs')
+    const recordedEnvFile = join(dir, 'env.json')
+    writeFileSync(
+      probeEnvChecker,
+      `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(recordedEnvFile)}, JSON.stringify({ home: process.env.HOME, userProfile: process.env.USERPROFILE })); console.log('PASS hello.html\\nAll 1 Scenes pass'); process.exit(0)\n`,
+    )
+
+    const fakeHome = tempDir('dome-verify-fake-home-')
+    const prevHome = process.env.HOME
+    const prevUserProfile = process.env.USERPROFILE
+    try {
+      process.env.HOME = fakeHome
+      process.env.USERPROFILE = fakeHome
+
+      const probeReport = await verifyProject(dir, { checkerPath: probeEnvChecker })
+      expect(probeReport.ok).toBe(true)
+      const childEnv = JSON.parse(readFileSync(recordedEnvFile, 'utf8')) as { home?: string; userProfile?: string }
+      const realHome = userInfo().homedir
+      expect(childEnv.home).toBe(realHome)
+      if (process.platform === 'win32') {
+        expect(childEnv.userProfile).toBe(realHome)
+      }
+
+      const realReport = await verifyProject(dir)
+      expect(realReport.ok).toBe(true)
+      expect(realReport.issues).toEqual([])
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME
+      else process.env.HOME = prevHome
+      if (prevUserProfile === undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE = prevUserProfile
+    }
   }, 60_000)
 })
 

@@ -9,6 +9,8 @@ export interface LaunchOptions {
   project?: string
   /** --user-data-dir. Left out: a temp one, removed when the app closes. Pass one to keep it across launches. */
   userData?: string
+  /** Extra Chromium/Electron CLI flags appended after --user-data-dir. */
+  extraArgs?: string[]
   /** Extra env over process.env, which carries scripts/ready-env.mjs (fake home, dummy Agent, DOME_HIDDEN). */
   env?: Record<string, string>
   /** Wait until Export is enabled, that is every Scene has opened. Off for a launch with no Scenes to open. */
@@ -59,11 +61,11 @@ async function trace(app: ElectronApplication) {
 
 // The one place e2e launches the app (#97). The Setup checks run before any Project opens (#89), so the ready wait is
 // 15 s: 5 s flaked under load (#78, #94).
-export async function launch({ project = '', userData, env = {}, waitForExport = true, onLaunch }: LaunchOptions = {}) {
+export async function launch({ project = '', userData, extraArgs = [], env = {}, waitForExport = true, onLaunch }: LaunchOptions = {}) {
   const dir = userData ?? mkdtempSync(join(tmpdir(), 'dome-user-'))
   // Electron's helper processes can hold the profile a moment past close on Windows: then it is left for the OS.
   const drop = () => void (userData || rm(dir, { recursive: true, force: true, maxRetries: 10 }).catch(() => {}))
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${dir}`], env: { ...process.env, DOME_PROJECT: project, ...env } }).catch((e) => {
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${dir}`, ...extraArgs], env: { ...process.env, DOME_PROJECT: project, ...env } }).catch((e) => {
     drop()
     throw e
   })

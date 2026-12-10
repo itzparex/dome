@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Transition } from '../viewer/project'
-import { captureOverlay, probeCanvasPixelFormat, type VideoFrameLike } from './capture-overlay'
+import {
+  captureOverlay,
+  detectVideoFramePremultipliedAlpha,
+  probeCanvasPixelFormat,
+  unpremultiplyAlphaInPlace,
+  type VideoFrameLike,
+} from './capture-overlay'
 
 type FakeFrameOpts = {
   format?: string | null
@@ -822,5 +828,260 @@ describe('captureOverlay', () => {
     expect(realRes.captureMs).toBeGreaterThan(0)
     expect(wallMs).toBeGreaterThan(80)
     expect(realRes.captureMs).toBeLessThan(wallMs - 60)
+  })
+
+  it.each(['bgra', 'rgba'] as const)(
+    'unpremultiplies premultiplied frames when premultipliedSource: true in single-scene (%s, unpadded and stride-padded)',
+    async (expectedPixFmt) => {
+      const rawFormat = expectedPixFmt === 'bgra' ? 'BGRA' : 'RGBA'
+      // Pixel 0: premultiplied 50% green [0, 128, 0, 128] -> straight [0, 255, 0, 128]
+      // Pixel 1: premultiplied 50% channel 0 [128, 0, 0, 128] -> straight [255, 0, 0, 128]
+      // Pixel 2: opaque [10, 20, 30, 255] -> untouched
+      // Pixel 3: transparent [7, 8, 9, 0] -> untouched
+      const sourcePixels = [0, 128, 0, 128, 128, 0, 0, 128, 10, 20, 30, 255, 7, 8, 9, 0]
+      const expectedStraight = [0, 255, 0, 128, 255, 0, 0, 128, 10, 20, 30, 255, 7, 8, 9, 0]
+
+      for (const stride of [16, 32]) {
+        const written: Uint8Array[] = []
+        await captureOverlay({
+          scenes: [{ total: 1 / 30, canvas: dummyCanvas, renderAt: async () => {} }],
+          fps: 30,
+          width: 4,
+          height: 1,
+          expectedPixFmt,
+          premultipliedSource: true,
+          sink: { writeFrame: async (c) => void written.push(c.slice()) },
+          signal: new AbortController().signal,
+          onProgress: () => {},
+          createFrame: () =>
+            makeFakeFrame({
+              format: rawFormat,
+              codedWidth: 4,
+              codedHeight: 1,
+              allocBytes: stride,
+              copyTo: async (dest) => {
+                dest.fill(0xaa)
+                dest.set(sourcePixels, 0)
+                return [{ offset: 0, stride }]
+              },
+            }),
+        })
+        expect(written).toHaveLength(1)
+        expect(Array.from(written[0]!)).toEqual(expectedStraight)
+      }
+
+      // premultipliedSource: false preserves pixels untouched
+      const untouched: Uint8Array[] = []
+      await captureOverlay({
+        scenes: [{ total: 1 / 30, canvas: dummyCanvas, renderAt: async () => {} }],
+        fps: 30,
+        width: 4,
+        height: 1,
+        expectedPixFmt,
+        premultipliedSource: false,
+        sink: { writeFrame: async (c) => void untouched.push(c.slice()) },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        createFrame: () =>
+          makeFakeFrame({
+            format: rawFormat,
+            codedWidth: 4,
+            codedHeight: 1,
+            copyTo: async (dest) => {
+              dest.set(sourcePixels, 0)
+              return [{ offset: 0, stride: 16 }]
+            },
+          }),
+      })
+      expect(Array.from(untouched[0]!)).toEqual(sourcePixels)
+    },
+  )
+
+  it.each(['bgra', 'rgba'] as const)(
+    'unpremultiplies both scenes before blendPremultiplied during crossfade when premultipliedSource: true (%s)',
+    async (expectedPixFmt) => {
+      const rawFormat = expectedPixFmt === 'bgra' ? 'BGRA' : 'RGBA'
+      const c0 = { tag: 's0' } as unknown as CanvasImageSource
+      const c1 = { tag: 's1' } as unknown as CanvasImageSource
+      const written: Uint8Array[] = []
+
+      await captureOverlay({
+        scenes: [
+          { total: 2, canvas: c0, renderAt: async () => {} },
+          { total: 2, canvas: c1, renderAt: async () => {} },
+        ],
+        fps: 30,
+        width: 1,
+        height: 1,
+        expectedPixFmt,
+        premultipliedSource: true,
+        transitions: [{ kind: 'crossfade', duration: 0.5 }],
+        sink: { writeFrame: async (c) => void written.push(c.slice()) },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        createFrame: (canvas) =>
+          makeFakeFrame({
+            format: rawFormat,
+            codedWidth: 1,
+            codedHeight: 1,
+            copyTo: async (dest) => {
+              if (canvas === c0) {
+                // premultiplied 50% green -> straight [0, 255, 0, 128]
+                dest.set([0, 128, 0, 128], 0)
+              } else {
+                // premultiplied 50% blue -> straight [0, 0, 255, 128] (RGBA) or [255, 0, 0, 128] (BGRA)
+                dest.set(expectedPixFmt === 'rgba' ? [0, 0, 128, 128] : [128, 0, 0, 128], 0)
+              }
+              return [{ offset: 0, stride: 4 }]
+            },
+          }),
+      })
+
+      expect(written).toHaveLength(105)
+      // Solo scene 0 frame
+      expect(Array.from(written[10]!)).toEqual([0, 255, 0, 128])
+      // Exact crossfade midpoint (k = 7 of 15 -> w = 0.5): straight blend of 50% green + 50% blue = [0, 128, 128, 128] / [128, 128, 0, 128]
+      expect(Array.from(written[52]!)).toEqual(expectedPixFmt === 'rgba' ? [0, 128, 128, 128] : [128, 128, 0, 128])
+      // Solo scene 1 frame
+      expect(Array.from(written[95]!)).toEqual(expectedPixFmt === 'rgba' ? [0, 0, 255, 128] : [255, 0, 0, 128])
+    },
+  )
+})
+
+describe('unpremultiplyAlphaInPlace', () => {
+  it('leaves a=0 and a=255 pixels untouched and unpremultiplies semi-transparent RGBA and BGRA pixels', () => {
+    const buf = new Uint8Array([
+      // Pixel 0 (a=0): untouched
+      42, 99, 17, 0,
+      // Pixel 1 (a=255): untouched
+      12, 34, 56, 255,
+      // Pixel 2 (premultiplied 50% green): [0, 128, 0, 128] -> [0, 255, 0, 128]
+      0, 128, 0, 128,
+      // Pixel 3 (RGBA red / BGRA blue 50%): [64, 32, 16, 128] -> [128, 64, 32, 128]
+      64, 32, 16, 128,
+      // Pixel 4 (saturated RGB > a): [200, 150, 129, 128] -> clamped to [255, 255, 255, 128]
+      200, 150, 129, 128,
+      // Pixel 5 (BGRA 50% red): [0, 0, 128, 128] -> [0, 0, 255, 128]
+      0, 0, 128, 128,
+    ])
+    unpremultiplyAlphaInPlace(buf)
+    expect(Array.from(buf)).toEqual([
+      42, 99, 17, 0,
+      12, 34, 56, 255,
+      0, 255, 0, 128,
+      128, 64, 32, 128,
+      255, 255, 255, 128,
+      0, 0, 255, 128,
+    ])
+  })
+})
+
+describe('detectVideoFramePremultipliedAlpha', () => {
+  it('returns true for premultiplied [0, 128, 0, 128] and false for straight [0, 255, 0, 128] while closing frames', async () => {
+    for (const format of ['BGRA', 'RGBA'] as const) {
+      const premulFrame = makeFakeFrame({
+        format,
+        codedWidth: 2,
+        codedHeight: 2,
+        copyTo: async (dest) => {
+          dest.set([0, 128, 0, 128], 0)
+          return [{ offset: 0, stride: 8 }]
+        },
+      })
+      await expect(detectVideoFramePremultipliedAlpha(() => premulFrame, () => dummyCanvas)).resolves.toBe(true)
+      expect(premulFrame.close).toHaveBeenCalledTimes(1)
+
+      const straightFrame = makeFakeFrame({
+        format,
+        codedWidth: 2,
+        codedHeight: 2,
+        copyTo: async (dest) => {
+          dest.set([0, 255, 0, 128], 0)
+          return [{ offset: 0, stride: 8 }]
+        },
+      })
+      await expect(detectVideoFramePremultipliedAlpha(() => straightFrame, () => dummyCanvas)).resolves.toBe(false)
+      expect(straightFrame.close).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('respects plane layout offset and always closes frame on error', async () => {
+    const offsetFrame = makeFakeFrame({
+      format: 'BGRA',
+      codedWidth: 2,
+      codedHeight: 2,
+      allocBytes: 32,
+      copyTo: async (dest) => {
+        // Poison byte 0..15 with straight alpha so failing to honor offset: 16 would return false.
+        dest.set([0, 255, 0, 128], 0)
+        dest.set([0, 128, 0, 128], 16)
+        return [{ offset: 16, stride: 8 }]
+      },
+    })
+    await expect(detectVideoFramePremultipliedAlpha(() => offsetFrame, () => dummyCanvas)).resolves.toBe(true)
+    expect(offsetFrame.close).toHaveBeenCalledTimes(1)
+
+    const failFrame = makeFakeFrame({
+      format: 'RGBA',
+      codedWidth: 2,
+      codedHeight: 2,
+      copyTo: async () => {
+        throw new Error('copyTo failed')
+      },
+    })
+    await expect(detectVideoFramePremultipliedAlpha(() => failFrame, () => dummyCanvas)).rejects.toThrow('copyTo failed')
+    expect(failFrame.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns false when no probe canvas exists (Node default) and memoizes default probe calls', async () => {
+    const createSpy = vi.fn(() => makeFakeFrame())
+    await expect(detectVideoFramePremultipliedAlpha(createSpy, () => null)).resolves.toBe(false)
+    expect(createSpy).not.toHaveBeenCalled()
+    await expect(detectVideoFramePremultipliedAlpha()).resolves.toBe(false)
+
+    // Verify default probe runs only once per module session when OffscreenCanvas + VideoFrame are present.
+    vi.resetModules()
+    const closeSpy = vi.fn()
+    let frameConstructs = 0
+    class FakeOffscreenCanvas {
+      constructor(public width: number, public height: number) {}
+      getContext() {
+        return {
+          fillStyle: '',
+          clearRect: () => {},
+          fillRect: () => {},
+        }
+      }
+    }
+    class FakeVideoFrame {
+      format = 'RGBA'
+      codedWidth = 2
+      codedHeight = 2
+      constructor() {
+        frameConstructs += 1
+      }
+      allocationSize() {
+        return 16
+      }
+      async copyTo(dest: Uint8Array) {
+        dest.set([0, 128, 0, 128], 0)
+        return [{ offset: 0, stride: 8 }]
+      }
+      close() {
+        closeSpy()
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas)
+    vi.stubGlobal('VideoFrame', FakeVideoFrame)
+    try {
+      const freshMod = await import('./capture-overlay')
+      await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
+      await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
+      expect(frameConstructs).toBe(1)
+      expect(closeSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
   })
 })

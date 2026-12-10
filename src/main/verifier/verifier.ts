@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { validateScene, type Scene } from '../../renderer/scene-schema/scene-schema'
@@ -276,6 +276,16 @@ type CheckerRunResult = {
 function runCheckerSubprocess(checkerPath: string, projectDir: string, stillsDir: string): Promise<CheckerRunResult> {
   return new Promise((resolvePromise) => {
     const env: NodeJS.ProcessEnv = { ...process.env }
+    // E2E ready-env sets HOME/USERPROFILE to a temp folder, which causes Chrome/Edge in check-scenes.mjs to fail on Windows.
+    try {
+      const realHome = userInfo().homedir
+      if (realHome) {
+        env.HOME = realHome
+        if (process.platform === 'win32') {
+          env.USERPROFILE = realHome
+        }
+      }
+    } catch {}
     if (process.versions.electron) {
       env.ELECTRON_RUN_AS_NODE = '1'
     } else {
