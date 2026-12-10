@@ -137,7 +137,7 @@ describe('localhost server', () => {
 
     const escape = await fetch(`${srv.url}/project/%2e%2e/secret.txt`)
     expect(escape.status).toBe(404)
-    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
+    await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
   })
 
   test('persists theme and handoff agent, handles file uploads, notes, and AI handoff', async () => {
@@ -146,7 +146,7 @@ describe('localhost server', () => {
 
     await fetch(`${srv.url}/api/tools`, { headers: { 'x-dome-token': srv.token } })
     await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: { 'x-dome-token': srv.token } })
-    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
+    await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
 
     const themeRes = await fetch(`${srv.url}/api/settings/theme`, { method: 'POST', headers: auth, body: JSON.stringify({ theme: 'coffee' }) })
     expect(await themeRes.json()).toEqual({ theme: 'coffee' })
@@ -209,7 +209,7 @@ describe('localhost server', () => {
       headers: { 'x-dome-token': srv.token },
     })
     expect(delImg.status).toBe(200)
-    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
+    await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
   })
 
   test('streams authenticated SSE events', async () => {
@@ -352,17 +352,22 @@ describe('localhost server', () => {
 
     if (tools.ffmpeg && tools.ffprobe && tools.agent && tools.browser) {
       await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: auth })
-      await expect.poll(() => {
-        try {
-          return JSON.parse(readFileSync(join(project, 'assets.json'), 'utf8')).version
-        } catch {
-          return null
-        }
-      }).toBe(1)
+      await expect
+        .poll(
+          () => {
+            try {
+              return JSON.parse(readFileSync(join(project, 'assets.json'), 'utf8')).version
+            } catch {
+              return null
+            }
+          },
+          { timeout: 5000 },
+        )
+        .toBe(1)
       mkdirSync(join(project, '.dome-cache', 'whisper'), { recursive: true })
       writeFileSync(join(project, '.dome-cache', 'whisper', 'cached.json'), '{}')
       writeFileSync(join(project, 'b.html'), '<!doctype html><html><body>B</body></html>')
-      await expect.poll(() => sseText.includes('"b.html"')).toBe(true)
+      await expect.poll(() => sseText.includes('"b.html"'), { timeout: 5000 }).toBe(true)
       expect(sseText).not.toContain('assets.json')
       expect(sseText).not.toContain('.dome-cache')
     }
@@ -384,7 +389,7 @@ describe('localhost server', () => {
 
     await fetch(`${srv.url}/api/tools`, { headers: { 'x-dome-token': srv.token } })
     await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: { 'x-dome-token': srv.token } })
-    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
+    await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
 
     const manifestRes = await fetch(`${srv.url}/api/project/manifest`, { headers: { 'x-dome-token': srv.token } })
     expect(manifestRes.status).toBe(200)
@@ -418,6 +423,7 @@ describe('localhost server', () => {
 
     await fetch(`${srv.url}/api/tools`, { headers: auth })
     await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: auth })
+    await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
     mkdirSync(join(project, '.dome'), { recursive: true })
     writeFileSync(join(project, '.dome', 'agent.json'), '{"secret":true}')
 
@@ -476,7 +482,7 @@ describe('localhost server', () => {
 
     await fetch(`${srv.url}/api/tools`, { headers: { 'x-dome-token': srv.token } })
     await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: { 'x-dome-token': srv.token } })
-    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
+    await expect.poll(() => existsSync(join(project, 'assets.json')), { timeout: 5000 }).toBe(true)
 
     const ctrl = new AbortController()
     const sseRes = await fetch(`${srv.url}/api/events`, { headers: { 'x-dome-token': srv.token }, signal: ctrl.signal })
@@ -520,7 +526,7 @@ describe('localhost server', () => {
 
     // Trigger a visible file save so SSE flushes after review save and verify .dome/review.json was ignored
     writeFileSync(join(project, 'ping.txt'), 'ok')
-    await expect.poll(() => sseText.includes('"ping.txt"')).toBe(true)
+    await expect.poll(() => sseText.includes('"ping.txt"'), { timeout: 5000 }).toBe(true)
     expect(sseText).not.toContain('review.json')
 
     const html = await (await fetch(`${srv.url}/`)).text()

@@ -6,9 +6,6 @@ import { join } from 'node:path'
 import { launch } from './launch'
 import { wav } from './wav'
 
-const customProofDir = process.env.DOME_PROOF_DIR?.trim()
-const proofDir = customProofDir || mkdtempSync(join(tmpdir(), 'dome-a9-proof-'))
-
 const makeMedia = (args: string[], out: string) =>
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], {
     stdio: 'pipe',
@@ -90,6 +87,8 @@ test('SET_UP state without project.json opens Review Gate from #setup-review, ge
 
 test('Review Gate previews actual frames, switches 3 pacing variants, updates canvas live on structured knobs, locks .dome/review.json, and restores across relaunch', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dome-review-e2e-'))
+  const customProofDir = process.env.DOME_PROOF_DIR?.trim()
+  const proofDir = customProofDir || mkdtempSync(join(tmpdir(), 'dome-a9-proof-'))
   const dir = join(root, 'proj')
   const userData = join(root, 'user')
   mkdirSync(dir, { recursive: true })
