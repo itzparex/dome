@@ -444,9 +444,12 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
         if (!passed) return sendJson(res, 200, { error: 'Install what the Setup window lists first' })
         if (webExport.exporting()) return sendJson(res, 200, { error: 'Cancel the Export before opening another Project' })
         const target = sampleProjectPath(dataDir)
-        if (projectDir === target) stopWatch()
         try {
-          const dir = materializeSampleProject(sampleFrom, dataDir)
+          const dir = materializeSampleProject(sampleFrom, dataDir, {
+            onBeforeSwap: () => {
+              if (projectDir === target) stopWatch()
+            },
+          })
           return sendJson(res, 200, openProject(dir))
         } catch (e) {
           return sendJson(res, 200, { error: (e as Error).message })

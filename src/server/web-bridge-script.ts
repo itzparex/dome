@@ -171,14 +171,6 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
         }
         return res && res.error ? res.error : undefined;
       },
-      openSample: async () => {
-        const res = await api('POST', '/api/project/open-sample');
-        if (res && res.reloaded) {
-          location.reload();
-          return undefined;
-        }
-        return res && res.error ? res.error : undefined;
-      },
       removeRecent: async (dir) => (await api('POST', '/api/project/remove-recent', { dir })).recent,
       setAudio: async (list) => (await api('POST', '/api/project/audio', { list })).changed === true,
       deleteScene: async (index, file) => (await api('POST', '/api/project/delete-scene', { index, file })).scenes,

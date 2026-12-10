@@ -4,6 +4,11 @@ import { fileUnder } from './file-under'
 
 export const SAMPLE_FOLDER_NAME = 'DOME Sample'
 
+export type MaterializeSampleOptions = {
+  onBeforeSwap?: () => void
+  rename?: typeof renameSync
+}
+
 let stageSeq = 0
 
 export const sampleProjectPath = (dataDir: string): string => join(resolve(dataDir), SAMPLE_FOLDER_NAME)
@@ -23,9 +28,14 @@ function assertNoSymlinks(dir: string): void {
 
 /**
  * Copies the bundled read-only Sample Project template into `<dataDir>/DOME Sample` via a clean sibling
- * staging folder, resetting any prior edits or generated artifacts while leaving `sampleFrom` untouched.
+ * staging folder, using a reversible backup swap after staging succeeds so prior state survives failures
+ * and `sampleFrom` stays untouched.
  */
-export function materializeSampleProject(sampleFrom: string, dataDir: string): string {
+export function materializeSampleProject(
+  sampleFrom: string,
+  dataDir: string,
+  opts?: MaterializeSampleOptions,
+): string {
   const fromDir = resolve(sampleFrom)
   const rootDir = resolve(dataDir)
 
@@ -56,7 +66,11 @@ export function materializeSampleProject(sampleFrom: string, dataDir: string): s
     throw new Error('The Sample Project destination escapes the DOME data folder')
   }
 
-  const stageDir = join(rootDir, `.dome-sample-stage-${process.pid}-${++stageSeq}`)
+  const seq = ++stageSeq
+  const stageDir = join(rootDir, `.dome-sample-stage-${process.pid}-${seq}`)
+  const backupDir = join(rootDir, `.dome-sample-backup-${process.pid}-${seq}`)
+  const doRename = opts?.rename ?? renameSync
+  let movedDest = false
   try {
     cpSync(fromDir, stageDir, {
       recursive: true,
@@ -72,10 +86,26 @@ export function materializeSampleProject(sampleFrom: string, dataDir: string): s
         return true
       },
     })
-    rmSync(destDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
-    renameSync(stageDir, destDir)
+    opts?.onBeforeSwap?.()
+    if (lstatSync(destDir, { throwIfNoEntry: false })) {
+      doRename(destDir, backupDir)
+      movedDest = true
+    }
+    doRename(stageDir, destDir)
+    if (movedDest) {
+      rmSync(backupDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    }
     return destDir
   } catch (err) {
+    if (
+      movedDest &&
+      !lstatSync(destDir, { throwIfNoEntry: false }) &&
+      lstatSync(backupDir, { throwIfNoEntry: false })
+    ) {
+      try {
+        renameSync(backupDir, destDir)
+      } catch {}
+    }
     rmSync(stageDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
     throw err
   }

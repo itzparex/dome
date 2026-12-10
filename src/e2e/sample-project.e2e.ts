@@ -92,6 +92,13 @@ test('W-ONB-01: one-click bundled sample loads, reviews, locks, exports 330F 108
     await expect(page.locator('#welcome-open-folder')).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('#welcome-open-sample')).toBeVisible()
     await expect(page.locator('#asset-blocker')).toBeHidden()
+    const [errBox, warnBox] = await Promise.all([
+      page.locator('#stage .error').boundingBox(),
+      page.locator('#stage .error .model-warning').boundingBox(),
+    ])
+    expect(errBox).not.toBeNull()
+    expect(warnBox).not.toBeNull()
+    expect(Math.abs((warnBox!.x + warnBox!.width / 2) - (errBox!.x + errBox!.width / 2))).toBeLessThanOrEqual(2)
     if (proofDir) {
       const shot = join(proofDir, 'w-onb-01-welcome.png')
       await page.screenshot({ path: shot })
@@ -133,7 +140,7 @@ test('W-ONB-01: one-click bundled sample loads, reviews, locks, exports 330F 108
     await page.locator('#review-open').click()
     await expect(page.locator('#review-panel')).toBeVisible()
     await expect(page.locator('#review-lock')).toBeEnabled({ timeout: 15_000 })
-    await expect(page.locator('#review-warnings')).not.toHaveAttribute('data-blocking', 'true')
+    await expect(page.locator('#review-warnings')).toBeHidden()
     await expect(page.locator('#review-frames .review-frame-btn')).toHaveCount(5)
     await expect.poll(() => allReviewThumbsPainted(page), { timeout: 15_000 }).toBe(true)
     await page
@@ -144,6 +151,7 @@ test('W-ONB-01: one-click bundled sample loads, reviews, locks, exports 330F 108
     await expect(page.locator('#review-motion-preset')).toHaveValue('auto')
     await expect(page.locator('#review-framing-preset')).toHaveValue('auto')
     await expect(page.locator('#review-preset-reason')).not.toBeEmpty()
+    await expect(page.locator('#review-preset-reason')).toContainText(/brand colors/i)
 
     if (proofDir) {
       const shot = join(proofDir, 'w-onb-01-sample-review.png')
@@ -155,6 +163,8 @@ test('W-ONB-01: one-click bundled sample loads, reviews, locks, exports 330F 108
     await expect(page.locator('#review-lock-badge')).toBeVisible()
     await expect(page.locator('#review-open')).toHaveClass(/locked/)
     await expect.poll(() => existsSync(join(materializedDir, '.dome', 'review.json'))).toBe(true)
+    const savedReview = JSON.parse(readFileSync(join(materializedDir, '.dome', 'review.json'), 'utf8'))
+    expect(savedReview.presetSelection?.signalsUsed).toContain('brand colors')
     await page.locator('#review-close').click()
     await expect(page.locator('#review-panel')).toBeHidden()
 

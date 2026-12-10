@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -83,6 +83,63 @@ describe('sample-project provisioning', () => {
     expect(existsSync(join(dest, '.dome', 'review.json'))).toBe(false)
     expect(existsSync(join(dest, 'notes.json'))).toBe(false)
     expect(existsSync(join(dest, 'extra-user-file.txt'))).toBe(false)
+    expect(readdirSync(dataDir)).toEqual([SAMPLE_FOLDER_NAME])
+  })
+
+  it('defers onBeforeSwap until after validation and staging succeed, and rolls back existing destination if swap fails', () => {
+    const root = makeTemp('dome-sample-swap-')
+    const dataDir = join(root, 'userData')
+    const missingFrom = join(root, 'missing')
+    let beforeSwapCalls = 0
+
+    expect(() =>
+      materializeSampleProject(missingFrom, dataDir, {
+        onBeforeSwap: () => {
+          beforeSwapCalls++
+        },
+      }),
+    ).toThrow('The built-in Sample Project is missing from this DOME install')
+    expect(beforeSwapCalls).toBe(0)
+
+    const symlinkSource = join(root, 'symlink-template')
+    const outside = join(root, 'outside.txt')
+    writeFileSync(outside, 'secret')
+    cpSync(REAL_SAMPLE, symlinkSource, { recursive: true })
+    symlinkSync(outside, join(symlinkSource, 'bad-link.txt'))
+    expect(() =>
+      materializeSampleProject(symlinkSource, dataDir, {
+        onBeforeSwap: () => {
+          beforeSwapCalls++
+        },
+      }),
+    ).toThrow(/symbolic link/i)
+    expect(beforeSwapCalls).toBe(0)
+
+    // Materialize initial project, add user edit, then fail swap on stageDir -> destDir.
+    const dest = materializeSampleProject(REAL_SAMPLE, dataDir, {
+      onBeforeSwap: () => {
+        beforeSwapCalls++
+      },
+    })
+    expect(beforeSwapCalls).toBe(1)
+    writeFileSync(join(dest, 'brief.md'), 'KEEP ON ROLLBACK\n')
+
+    expect(() =>
+      materializeSampleProject(REAL_SAMPLE, dataDir, {
+        onBeforeSwap: () => {
+          beforeSwapCalls++
+        },
+        rename: (from, to) => {
+          if (String(from).includes('.dome-sample-stage-')) {
+            throw new Error('simulated swap failure')
+          }
+          renameSync(from, to)
+        },
+      }),
+    ).toThrow('simulated swap failure')
+    expect(beforeSwapCalls).toBe(2)
+    expect(readFileSync(join(dest, 'brief.md'), 'utf8')).toBe('KEEP ON ROLLBACK\n')
+    expect(readdirSync(dataDir)).toEqual([SAMPLE_FOLDER_NAME])
   })
 
   it('throws clear plain-English error when sampleFrom or project.json is missing', () => {

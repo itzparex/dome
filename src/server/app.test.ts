@@ -659,6 +659,6 @@ describe('localhost server', () => {
 
     const html = await (await fetch(`${srv.url}/`)).text()
     expect(html).toContain('/api/project/open-sample')
-    expect(html).toContain('openSample')
+    expect(html.match(/\bopenSample:/g)).toHaveLength(1)
   })
 })

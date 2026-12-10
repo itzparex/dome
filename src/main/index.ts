@@ -691,9 +691,12 @@ app.whenReady().then(() => {
     if (!passed) return 'Install what the Setup window lists first'
     if (exporting() || isHybridExporting()) return 'Cancel the Export before opening another Project'
     const target = sampleProjectPath(app.getPath('userData'))
-    if (projectDir === target) stopWatch()
     try {
-      const dir = materializeSampleProject(SAMPLE_FROM, app.getPath('userData'))
+      const dir = materializeSampleProject(SAMPLE_FROM, app.getPath('userData'), {
+        onBeforeSwap: () => {
+          if (projectDir === target) stopWatch()
+        },
+      })
       return openProject(win, dir)
     } catch (e) {
       return (e as Error).message
