@@ -7,8 +7,6 @@ import type { HybridExportTimings } from '../main/hybrid/hybrid-export'
 import { answerSave, launch } from './launch'
 
 const MAX_BUFFER = 64 * 1024 * 1024
-const PROOF_OUT =
-  '/Users/itzparex/.gemini/antigravity-cli/brain/d7d9624c-d7a6-438f-bead-ae9e12bd2fe7/scratch/wave8-proof/c3-c5-metrics.json'
 
 const fixturesDir = join(__dirname, 'fixtures')
 const speech1Fixture = join(fixturesDir, 'vo-c4-speech-1.wav')
@@ -341,9 +339,11 @@ export function renderFrame(ctx, state) {
     expect(loggedTimings.length).toBeGreaterThanOrEqual(3)
     expect(loggedTimings.slice(-3)).toEqual([timingsRun1, timingsRun2, timingsProxy])
 
-    mkdirSync(dirname(PROOF_OUT), { recursive: true })
+    const customProofDir = process.env.DOME_PROOF_DIR?.trim()
+    const proofOut = customProofDir ? join(customProofDir, 'c3-c5-metrics.json') : join(outDir, 'c3-c5-metrics.json')
+    mkdirSync(dirname(proofOut), { recursive: true })
     writeFileSync(
-      PROOF_OUT,
+      proofOut,
       JSON.stringify(
         {
           recordedAt: new Date().toISOString(),

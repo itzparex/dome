@@ -68,8 +68,9 @@ export async function isResolvedSceneFileBlocked(projectDir: string, resolvedFil
       fsPromises.realpath(projectDir),
       fsPromises.realpath(resolvedFile),
     ])
+    const toCompareKey = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p)
     const rootPrefix = realRoot.endsWith(nodePath.sep) ? realRoot : realRoot + nodePath.sep
-    if (!realFile.startsWith(rootPrefix)) return true
+    if (!toCompareKey(realFile).startsWith(toCompareKey(rootPrefix))) return true
     const rel = nodePath.relative(realRoot, realFile)
     const segments = rel.split(/[\\/]/).filter(Boolean)
     return segments.length === 0 || segments.some((seg) => seg === '..' || seg.toLowerCase() === '.dome')

@@ -1,12 +1,74 @@
-import { realpathSync } from 'node:fs'
-import { resolve, sep } from 'node:path'
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 
-/** True when a path on disk, followed through every symlink or junction, is still inside root. Missing: nothing to reach. */
+const MAX_SYMLINK_HOPS = 40
+
+/** Normalizes a path string for containment comparisons (separators and case-insensitive on Windows). */
+export const pathCompareKey = (p: string): string =>
+  process.platform === 'win32' ? p.replaceAll('/', '\\').toLowerCase() : p
+
+/** Resolves symlinks, junctions, and Windows 8.3 short names (e.g. RUNNER~1) via native realpath when available. */
+export const canonicalPath = (p: string): string => (realpathSync.native ?? realpathSync)(p)
+
+function isMissingFsError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
+function isStrictSubpath(parentReal: string, childReal: string): boolean {
+  const cmpParent = pathCompareKey(parentReal)
+  const cmpChild = pathCompareKey(childReal)
+  if (cmpChild === cmpParent) return false
+  const prefix = parentReal.endsWith(sep) ? parentReal : parentReal + sep
+  return cmpChild.startsWith(pathCompareKey(prefix))
+}
+
+function canonicalWithTail(p: string): string {
+  let cur = resolve(p)
+  const tail: string[] = []
+  const visitedLinks = new Set<string>()
+  let hops = 0
+
+  while (true) {
+    try {
+      const resolved = canonicalPath(cur)
+      return tail.length > 0 ? join(resolved, ...tail) : resolved
+    } catch (err) {
+      if (!isMissingFsError(err)) throw err
+
+      let isSymlink = false
+      try {
+        isSymlink = lstatSync(cur).isSymbolicLink()
+      } catch {
+        isSymlink = false
+      }
+
+      if (isSymlink) {
+        const key = pathCompareKey(cur)
+        if (visitedLinks.has(key) || ++hops > MAX_SYMLINK_HOPS) {
+          throw new Error(`Too many levels of symbolic links: ${p}`)
+        }
+        visitedLinks.add(key)
+        const linkTarget = readlinkSync(cur)
+        const parentReal = canonicalPath(dirname(cur))
+        cur = resolve(parentReal, linkTarget)
+        continue
+      }
+
+      const parent = dirname(cur)
+      if (parent === cur) throw err
+      tail.unshift(basename(cur))
+      cur = parent
+    }
+  }
+}
+
+/** True when a path, followed through symlinks/junctions (including dangling links and missing tails), is strictly inside root. */
 export function staysUnder(root: string, file: string): boolean {
   try {
-    return realpathSync(file).startsWith(realpathSync(root) + sep)
+    return isStrictSubpath(canonicalWithTail(root), canonicalWithTail(file))
   } catch {
-    return true
+    return false
   }
 }
 
@@ -19,6 +81,7 @@ export function fileUnder(root: string, urlPath: string): string | null {
     return null // malformed %-escape
   }
   if (path.includes('\\')) return null // a separator on Windows only; refuse it everywhere so all platforms agree
-  const file = resolve(root, '.' + path)
-  return file.startsWith(root + sep) && staysUnder(root, file) ? file : null
+  const baseRoot = resolve(root)
+  const file = resolve(baseRoot, '.' + path)
+  return isStrictSubpath(baseRoot, file) && staysUnder(baseRoot, file) ? file : null
 }

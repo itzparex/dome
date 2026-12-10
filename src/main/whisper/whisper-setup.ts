@@ -1,11 +1,11 @@
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, constants, createReadStream, createWriteStream, statSync } from 'node:fs'
-import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { staysUnder } from '../file-under'
+import { crc32, inflateRawSync } from 'node:zlib'
+import { pathCompareKey, staysUnder } from '../file-under'
 import { findOnPath, withInstallDirs } from '../setup-checks'
 
 export const DEFAULT_WHISPER_MODEL = {
@@ -506,12 +506,30 @@ export async function downloadWhisperModel(
 
 const ZIP_EOCD_SIG = 0x06054b50
 const ZIP_CD_SIG = 0x02014b50
+const ZIP_LFH_SIG = 0x04034b50
 const ZIP_MIN_EOCD = 22
 const ZIP_MAX_COMMENT = 0xffff
 const ZIP_CD_HEADER_SIZE = 46
+const ZIP_LFH_HEADER_SIZE = 30
+const MAX_ZIP_ENTRY_BYTES = 256 * 1024 * 1024
+const MAX_ZIP_TOTAL_BYTES = 512 * 1024 * 1024
 
-/** Validates ZIP End-of-Central-Directory & Central Directory entries before any external extractor runs. */
-export async function validateZipEntries(zipPath: string, destDir: string): Promise<void> {
+type ValidatedZipEntry = {
+  rawName: string
+  normalizedRel: string
+  isDirectory: boolean
+  flags: number
+  method: number
+  expectedCrc32: number
+  compressedSize: number
+  uncompressedSize: number
+  localHeaderOffset: number
+}
+
+async function parseAndValidateZip(
+  zipPath: string,
+  destDir: string,
+): Promise<{ buf: Buffer; cdOffset: number; destRoot: string; destPrefix: string; entries: ValidatedZipEntry[] }> {
   const buf = await readFile(zipPath)
   if (buf.length < ZIP_MIN_EOCD) {
     throw new Error('Invalid ZIP archive: file too small')
@@ -542,12 +560,18 @@ export async function validateZipEntries(zipPath: string, destDir: string): Prom
   if (diskNum !== 0 || cdStartDisk !== 0 || entriesOnDisk !== totalEntries) {
     throw new Error('Invalid ZIP archive: multi-disk archives are not supported')
   }
+  if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    throw new Error('Invalid ZIP archive: ZIP64 archives are not supported')
+  }
   const cdEnd = cdOffset + cdSize
   if (cdOffset > eocdOffset || cdEnd > eocdOffset) {
     throw new Error('Invalid ZIP archive: central directory out of bounds')
   }
 
   const destRoot = resolve(destDir)
+  const destPrefix = destRoot.endsWith(sep) ? destRoot : destRoot + sep
+  const entries: ValidatedZipEntry[] = []
+  const seenFileKeys = new Set<string>()
   let offset = cdOffset
   for (let idx = 0; idx < totalEntries; idx++) {
     if (offset + ZIP_CD_HEADER_SIZE > cdEnd) {
@@ -557,10 +581,16 @@ export async function validateZipEntries(zipPath: string, destDir: string): Prom
       throw new Error('Invalid ZIP archive: invalid central directory entry signature')
     }
 
+    const flags = buf.readUInt16LE(offset + 8)
+    const method = buf.readUInt16LE(offset + 10)
+    const expectedCrc32 = buf.readUInt32LE(offset + 16)
+    const compressedSize = buf.readUInt32LE(offset + 20)
+    const uncompressedSize = buf.readUInt32LE(offset + 24)
     const nameLen = buf.readUInt16LE(offset + 28)
     const extraLen = buf.readUInt16LE(offset + 30)
     const commentLen = buf.readUInt16LE(offset + 32)
     const externalAttrs = buf.readUInt32LE(offset + 38)
+    const localHeaderOffset = buf.readUInt32LE(offset + 42)
     const entryEnd = offset + ZIP_CD_HEADER_SIZE + nameLen + extraLen + commentLen
     if (entryEnd > cdEnd) {
       throw new Error('Invalid ZIP archive: truncated central directory entry')
@@ -580,13 +610,36 @@ export async function validateZipEntries(zipPath: string, destDir: string): Prom
       throw new Error(`Unsafe ZIP entry traversal refused: ${rawName}`)
     }
 
+    const isDirectory = rawName.endsWith('/') || rawName.endsWith('\\')
     const normalizedRel = rawName.replaceAll('\\', '/').replace(/\/+$/, '')
+    if (!isDirectory && (!normalizedRel || normalizedRel === '.')) {
+      throw new Error(`Unsafe ZIP entry invalid file path: ${rawName}`)
+    }
     if (normalizedRel && normalizedRel !== '.') {
       const resolvedTarget = resolve(destRoot, normalizedRel)
-      if (!resolvedTarget.startsWith(destRoot + sep)) {
+      if (!pathCompareKey(resolvedTarget).startsWith(pathCompareKey(destPrefix))) {
         throw new Error(`Unsafe ZIP entry escapes destination directory: ${rawName}`)
       }
+      if (!isDirectory) {
+        const seenKey = pathCompareKey(resolvedTarget)
+        if (seenFileKeys.has(seenKey)) {
+          throw new Error(`Unsafe ZIP archive contains duplicate file entry: ${rawName}`)
+        }
+        seenFileKeys.add(seenKey)
+      }
     }
+
+    entries.push({
+      rawName,
+      normalizedRel,
+      isDirectory,
+      flags,
+      method,
+      expectedCrc32,
+      compressedSize,
+      uncompressedSize,
+      localHeaderOffset,
+    })
 
     offset = entryEnd
   }
@@ -594,32 +647,118 @@ export async function validateZipEntries(zipPath: string, destDir: string): Prom
   if (offset !== cdEnd) {
     throw new Error('Invalid ZIP archive: central directory size mismatch')
   }
+
+  return { buf, cdOffset, destRoot, destPrefix, entries }
 }
 
-export async function defaultExtractZip(zipPath: string, destDir: string): Promise<void> {
-  await validateZipEntries(zipPath, destDir)
-  if (process.platform === 'win32') {
-    const psZip = zipPath.replaceAll("'", "''")
-    const psDest = destDir.replaceAll("'", "''")
-    await new Promise<void>((resolve, reject) => {
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath '${psZip}' -DestinationPath '${psDest}' -Force`],
-        { windowsHide: true, encoding: 'utf8', timeout: 60_000 },
-        (err, _out, stderr) => {
-          if (!err) return resolve()
-          reject(new Error(stderr?.trim() || err.message))
-        },
-      )
-    })
-    return
+/** Validates ZIP End-of-Central-Directory & Central Directory entries before any extraction runs. */
+export async function validateZipEntries(zipPath: string, destDir: string): Promise<void> {
+  await parseAndValidateZip(zipPath, destDir)
+}
+
+function decodeZipEntryPayload(buf: Buffer, cdOffset: number, entry: ValidatedZipEntry): Buffer | null {
+  if (entry.localHeaderOffset < 0 || entry.localHeaderOffset + ZIP_LFH_HEADER_SIZE > cdOffset) {
+    throw new Error(`Invalid ZIP archive: local file header out of bounds for ${entry.rawName}`)
   }
-  await new Promise<void>((resolve, reject) => {
-    execFile('unzip', ['-oq', zipPath, '-d', destDir], { encoding: 'utf8', timeout: 60_000 }, (err, _out, stderr) => {
-      if (!err) return resolve()
-      reject(new Error(stderr?.trim() || err.message))
-    })
-  })
+  if (buf.readUInt32LE(entry.localHeaderOffset) !== ZIP_LFH_SIG) {
+    throw new Error(`Invalid ZIP archive: invalid local file header signature for ${entry.rawName}`)
+  }
+
+  const lfhFlags = buf.readUInt16LE(entry.localHeaderOffset + 6)
+  const lfhMethod = buf.readUInt16LE(entry.localHeaderOffset + 8)
+  const lfhNameLen = buf.readUInt16LE(entry.localHeaderOffset + 26)
+  const lfhExtraLen = buf.readUInt16LE(entry.localHeaderOffset + 28)
+
+  const flags = lfhFlags | entry.flags
+  if ((flags & 0x0001) !== 0) {
+    throw new Error(`Unsupported encrypted ZIP entry refused: ${entry.rawName}`)
+  }
+  if ((flags & 0x0008) !== 0) {
+    throw new Error(`Unsupported ZIP data descriptor (bit 3) refused: ${entry.rawName}`)
+  }
+  if (lfhMethod !== entry.method) {
+    throw new Error(`Invalid ZIP archive: compression method mismatch for ${entry.rawName}`)
+  }
+  if (entry.method !== 0 && entry.method !== 8) {
+    throw new Error(`Unsupported ZIP compression method ${entry.method} for ${entry.rawName}`)
+  }
+
+  const dataOffset = entry.localHeaderOffset + ZIP_LFH_HEADER_SIZE + lfhNameLen + lfhExtraLen
+  if (dataOffset > cdOffset || dataOffset + entry.compressedSize > cdOffset) {
+    throw new Error(`Invalid ZIP archive: compressed data out of bounds for ${entry.rawName}`)
+  }
+  if (entry.uncompressedSize > MAX_ZIP_ENTRY_BYTES) {
+    throw new Error(`Unsafe ZIP entry exceeds ${MAX_ZIP_ENTRY_BYTES} byte limit: ${entry.rawName}`)
+  }
+
+  if (entry.isDirectory) return null
+
+  const compressed = buf.subarray(dataOffset, dataOffset + entry.compressedSize)
+  let output: Buffer
+  if (entry.method === 0) {
+    if (entry.compressedSize !== entry.uncompressedSize) {
+      throw new Error(`Invalid ZIP archive: stored entry size mismatch for ${entry.rawName}`)
+    }
+    output = compressed
+  } else {
+    try {
+      output = inflateRawSync(compressed, { maxOutputLength: MAX_ZIP_ENTRY_BYTES })
+    } catch (err) {
+      throw new Error(`Invalid ZIP archive: failed to inflate ${entry.rawName}: ${(err as Error).message}`)
+    }
+  }
+
+  if (output.length !== entry.uncompressedSize) {
+    throw new Error(
+      `Invalid ZIP archive: uncompressed size mismatch for ${entry.rawName} (expected ${entry.uncompressedSize}, got ${output.length})`,
+    )
+  }
+  const actualCrc32 = crc32(output) >>> 0
+  if (actualCrc32 !== entry.expectedCrc32) {
+    throw new Error(`Invalid ZIP archive: CRC-32 mismatch for ${entry.rawName}`)
+  }
+  return output
+}
+
+/** Pure-Node fail-closed ZIP extractor supporting Stored (0) and Deflate (8) entries with CRC-32 verification. */
+export async function defaultExtractZip(zipPath: string, destDir: string): Promise<void> {
+  const { buf, cdOffset, destRoot, destPrefix, entries } = await parseAndValidateZip(zipPath, destDir)
+
+  let totalDeclaredBytes = 0
+  const decodedEntries: Array<{ entry: ValidatedZipEntry; output: Buffer | null }> = []
+  for (const entry of entries) {
+    totalDeclaredBytes += entry.uncompressedSize
+    if (totalDeclaredBytes > MAX_ZIP_TOTAL_BYTES) {
+      throw new Error(`Unsafe ZIP archive exceeds ${MAX_ZIP_TOTAL_BYTES} total byte limit`)
+    }
+    decodedEntries.push({ entry, output: decodeZipEntryPayload(buf, cdOffset, entry) })
+  }
+
+  let totalWrittenBytes = 0
+  for (const { entry, output } of decodedEntries) {
+    if (entry.isDirectory) {
+      if (!entry.normalizedRel || entry.normalizedRel === '.') continue
+      const targetDir = resolve(destRoot, entry.normalizedRel)
+      if (!pathCompareKey(targetDir).startsWith(pathCompareKey(destPrefix))) {
+        throw new Error(`Unsafe ZIP entry escapes destination directory: ${entry.rawName}`)
+      }
+      await mkdir(targetDir, { recursive: true })
+      continue
+    }
+    if (!entry.normalizedRel || entry.normalizedRel === '.') {
+      throw new Error(`Unsafe ZIP entry invalid file path: ${entry.rawName}`)
+    }
+    const resolvedTarget = resolve(destRoot, entry.normalizedRel)
+    if (!pathCompareKey(resolvedTarget).startsWith(pathCompareKey(destPrefix))) {
+      throw new Error(`Unsafe ZIP entry escapes destination directory: ${entry.rawName}`)
+    }
+    totalWrittenBytes += output!.length
+    if (totalWrittenBytes > MAX_ZIP_TOTAL_BYTES) {
+      throw new Error(`Unsafe ZIP archive exceeds ${MAX_ZIP_TOTAL_BYTES} total byte limit`)
+    }
+    await mkdir(dirname(resolvedTarget), { recursive: true })
+    await writeFile(resolvedTarget, output!)
+  }
 }
 
 async function assertSafeExtractedTree(rootDir: string, currentDir = rootDir): Promise<void> {

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { lstat, readdir, readFile, readlink, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { parseProject, type Project } from '../../renderer/viewer/project'
-import { staysUnder } from '../file-under'
+import { pathCompareKey, staysUnder } from '../file-under'
 import { ingestProject } from '../ingest'
 import type { AssetsManifest } from './doctor'
 
@@ -47,7 +47,9 @@ const kindOf = (file: string): Kind | null => {
 
 const isInsideRoot = (root: string, target: string, allowEqual = false): boolean => {
   const prefix = root.endsWith(sep) ? root : root + sep
-  return (allowEqual && target === root) || target.startsWith(prefix)
+  const cmpTarget = pathCompareKey(target)
+  const cmpRoot = pathCompareKey(root)
+  return cmpTarget === cmpRoot ? allowEqual : cmpTarget.startsWith(pathCompareKey(prefix))
 }
 
 export const corruptMediaBlocker = (file: string): MediaBlocker => ({
@@ -175,7 +177,8 @@ async function checkRefContainmentAndCollect(
   const lst = await lstat(refPath).catch(() => null)
   if (lst?.isSymbolicLink()) {
     const linkTarget = await readlink(refPath).catch(() => null)
-    if (linkTarget !== null && !isInsideRoot(root, resolve(dirname(refPath), linkTarget))) {
+    const realParent = await realpath(dirname(refPath)).catch(() => resolve(dirname(refPath)))
+    if (linkTarget !== null && !isInsideRoot(root, resolve(realParent, linkTarget))) {
       addBlocker(blockers, escapingSymlinkBlocker(name))
       return
     }
@@ -217,7 +220,8 @@ async function collectProjectRefs(
     const lst = await lstat(scenePath).catch(() => null)
     if (lst?.isSymbolicLink()) {
       const linkTarget = await readlink(scenePath).catch(() => null)
-      if (linkTarget !== null && !isInsideRoot(root, resolve(dirname(scenePath), linkTarget))) {
+      const realParent = await realpath(dirname(scenePath)).catch(() => resolve(dirname(scenePath)))
+      if (linkTarget !== null && !isInsideRoot(root, resolve(realParent, linkTarget))) {
         addBlocker(blockers, escapingSymlinkBlocker(sceneName))
         continue
       }
@@ -264,7 +268,7 @@ async function scanFolderMedia(
   blockers: Map<string, MediaBlocker>,
 ): Promise<string[]> {
   const mediaFiles: string[] = []
-  const seen = new Set<string>([root])
+  const seen = new Set<string>([pathCompareKey(root)])
 
   const walk = async (dir: string, prefix: string): Promise<void> => {
     let entries
@@ -282,7 +286,8 @@ async function scanFolderMedia(
         const real = await realpath(full).catch(() => null)
         if (!st || !real) {
           const target = await readlink(full).catch(() => null)
-          if (target !== null && !isInsideRoot(root, resolve(dir, target))) {
+          const realDir = await realpath(dir).catch(() => resolve(dir))
+          if (target !== null && !isInsideRoot(root, resolve(realDir, target))) {
             if (kindOf(rel) !== null || referencedFiles.has(rel)) {
               addBlocker(blockers, escapingSymlinkBlocker(rel))
             }
@@ -293,7 +298,7 @@ async function scanFolderMedia(
           }
           continue
         }
-        if (st.isDirectory() && real === root) continue
+        if (st.isDirectory() && pathCompareKey(real) === pathCompareKey(root)) continue
         if (!isInsideRoot(root, real)) {
           if (st.isDirectory() || (st.isFile() && kindOf(rel) !== null) || referencedFiles.has(rel)) {
             addBlocker(blockers, escapingSymlinkBlocker(rel))
@@ -301,8 +306,9 @@ async function scanFolderMedia(
           continue
         }
         if (st.isDirectory()) {
-          if (!seen.has(real)) {
-            seen.add(real)
+          const realKey = pathCompareKey(real)
+          if (!seen.has(realKey)) {
+            seen.add(realKey)
             await walk(full, rel)
           }
         } else if (st.isFile() && kindOf(rel) !== null) {
@@ -315,8 +321,9 @@ async function scanFolderMedia(
           addBlocker(blockers, escapingSymlinkBlocker(rel))
           continue
         }
-        if (!seen.has(real)) {
-          seen.add(real)
+        const realKey = pathCompareKey(real)
+        if (!seen.has(realKey)) {
+          seen.add(realKey)
           await walk(full, rel)
         }
       } else if (d.isFile() && kindOf(rel) !== null) {

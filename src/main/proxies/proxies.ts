@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { MAX_REALISTIC_VIDEO_FPS, type AssetsManifest } from '../doctor/doctor'
-import { fileUnder, staysUnder } from '../file-under'
+import { fileUnder, pathCompareKey, staysUnder } from '../file-under'
 import { writeAtomic } from '../owned-writes'
 
 const PROXY_SHORT_SIDE = 540
@@ -105,6 +105,7 @@ export async function prepareProjectMedia(
 ): Promise<PreparedVideoMedia[]> {
   const runFfmpeg = opts?.runFfmpeg ?? defaultRunFfmpeg
   const root = await realpath(dir)
+  const rootPrefix = root.endsWith(sep) ? root : root + sep
   const proxiesDir = join(dir, '.dome-cache', 'proxies')
   const spritesDir = join(dir, '.dome-cache', 'sprites')
   const assertCacheSafe = async () => {
@@ -113,7 +114,7 @@ export async function prepareProjectMedia(
       const lst = await lstat(target).catch(() => null)
       if (!lst) continue
       const real = await realpath(target).catch(() => null)
-      if (!real || !real.startsWith(root + sep) || !staysUnder(root, target)) {
+      if (!real || !pathCompareKey(real).startsWith(pathCompareKey(rootPrefix)) || !staysUnder(root, target)) {
         throw new Error(`Proxy/sprite cache path ${rel} must stay inside the Project folder`)
       }
     }

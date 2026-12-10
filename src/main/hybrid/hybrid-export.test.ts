@@ -2,7 +2,7 @@ import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_pr
 import { EventEmitter } from 'node:events'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ownLanded } from '../owned-writes'
@@ -223,7 +223,7 @@ describe.skipIf(skipFfmpeg)('hybrid-export real FFmpeg end-to-end pipeline', () 
       expect(exporter.exporting()).toBe(true)
 
       if (mode === 'proxy') {
-        expect(began!.target.startsWith(join(resolve(projDir), '.dome-cache') + '/')).toBe(true)
+        expect(began!.target.startsWith(join(resolve(projDir), '.dome-cache') + sep)).toBe(true)
       } else {
         expect(began!.target).toBe(resolve(explicitTarget))
       }

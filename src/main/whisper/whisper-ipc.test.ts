@@ -49,6 +49,7 @@ function buildStoredZip(entries: Array<{ name: string; data: Uint8Array }>): Buf
     lfh.writeUInt16LE(20, 4) // version needed
     lfh.writeUInt16LE(0x0800, 6) // UTF-8
     lfh.writeUInt16LE(0, 8) // method 0: stored
+    lfh.writeUInt16LE(0x5421, 12) // DOS date
     lfh.writeUInt32LE(crc, 14)
     lfh.writeUInt32LE(dataBuf.length, 18)
     lfh.writeUInt32LE(dataBuf.length, 22)
@@ -61,6 +62,7 @@ function buildStoredZip(entries: Array<{ name: string; data: Uint8Array }>): Buf
     cdh.writeUInt16LE(20, 6)
     cdh.writeUInt16LE(0x0800, 8)
     cdh.writeUInt16LE(0, 10)
+    cdh.writeUInt16LE(0x5421, 14) // DOS date
     cdh.writeUInt32LE(crc, 16)
     cdh.writeUInt32LE(dataBuf.length, 20)
     cdh.writeUInt32LE(dataBuf.length, 24)

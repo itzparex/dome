@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, extname, join, resolve, sep } from 'node:path'
-import { staysUnder } from '../file-under'
+import { pathCompareKey, staysUnder } from '../file-under'
 import { writeOwned } from '../owned-writes'
 import type { Project } from '../../renderer/viewer/project'
 
@@ -244,7 +244,13 @@ type Kind = 'video' | 'audio' | 'image'
  */
 async function walkMedia(root: string, refs: Set<string>): Promise<string[]> {
   const found: string[] = []
-  const seen = new Set<string>([root])
+  const cmpRoot = pathCompareKey(root)
+  const rootPrefix = pathCompareKey(root.endsWith(sep) ? root : root + sep)
+  const isUnderRoot = (candidate: string, allowEqual = false) => {
+    const k = pathCompareKey(candidate)
+    return k === cmpRoot ? allowEqual : k.startsWith(rootPrefix)
+  }
+  const seen = new Set<string>([pathCompareKey(root)])
   const visit = async (dir: string, prefix: string) => {
     let entries
     try {
@@ -262,8 +268,8 @@ async function walkMedia(root: string, refs: Set<string>): Promise<string[]> {
         if (!st) continue // a broken link is not media
         const real = await realpath(full).catch(() => null)
         if (!real) continue
-        if (st.isDirectory() && real === root) continue
-        if (!real.startsWith(root + sep)) {
+        if (st.isDirectory() && pathCompareKey(real) === pathCompareKey(root)) continue
+        if (!isUnderRoot(real)) {
           if (st.isDirectory() || (st.isFile() && kindOf(path) !== null)) {
             throw new Error(`Media ${path} must stay inside the Project folder`)
           }
@@ -284,11 +290,12 @@ async function walkMedia(root: string, refs: Set<string>): Promise<string[]> {
   const visitDir = async (full: string, path: string) => {
     const real = await realpath(full).catch(() => null)
     if (!real) return
-    if (real !== root && !real.startsWith(root + sep)) {
+    if (!isUnderRoot(real, true)) {
       throw new Error(`Media ${path} must stay inside the Project folder`)
     }
-    if (seen.has(real)) return // followed once: a loop, or a second link to the same folder, stops here
-    seen.add(real)
+    const realKey = pathCompareKey(real)
+    if (seen.has(realKey)) return // followed once: a loop, or a second link to the same folder, stops here
+    seen.add(realKey)
     await visit(full, path)
   }
   await visit(root, '')
