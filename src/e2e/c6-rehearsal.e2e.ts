@@ -266,6 +266,8 @@ test('Project mode rehearsal: missing asset + corrupt-clip.mp4 block UI & Review
       await expect(page.locator('#export')).toBeEnabled()
       await page.locator('#export').click()
       await expect(page.locator('#export-status')).toHaveText(/^Exported /, { timeout: 60_000 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+      await expect(page.locator('#export')).toBeInViewport()
       expect(existsSync(outMp4)).toBe(true)
 
       const info = ffprobe(outMp4)
