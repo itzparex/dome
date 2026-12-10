@@ -48,7 +48,8 @@ const kindOf = (file: string): Kind | null => {
 const isInsideRoot = (root: string, target: string, allowEqual = false): boolean => {
   const prefix = root.endsWith(sep) ? root : root + sep
   const cmpTarget = pathCompareKey(target)
-  return (allowEqual && cmpTarget === pathCompareKey(root)) || cmpTarget.startsWith(pathCompareKey(prefix))
+  const cmpRoot = pathCompareKey(root)
+  return cmpTarget === cmpRoot ? allowEqual : cmpTarget.startsWith(pathCompareKey(prefix))
 }
 
 export const corruptMediaBlocker = (file: string): MediaBlocker => ({

@@ -26,6 +26,8 @@ it('refuses paths that leave the root, the root itself, and malformed escapes', 
   expect(fileUnder(root, '/%2e%2e%5csecret.txt')).toBeNull()
   expect(fileUnder(root, '/')).toBeNull()
   expect(fileUnder(root, '/%E0')).toBeNull()
+  expect(fileUnder('/', '/')).toBeNull()
+  expect(staysUnder('/', '/')).toBe(false)
 })
 
 it('refuses backslashes on every platform', () => {
@@ -64,7 +66,17 @@ it('staysUnder canonicalizes aliased/short root paths, rejects root itself and e
   expect(staysUnder(aliasRoot, aliasRoot)).toBe(false)
   expect(staysUnder(canonRoot, canonRoot)).toBe(false)
   expect(staysUnder(aliasRoot, join(aliasRoot, 'escape', 'secret.mp4'))).toBe(false)
+  expect(staysUnder(aliasRoot, join(aliasRoot, 'escape', 'missing.mp4'))).toBe(false)
+  expect(staysUnder(aliasRoot, join(outside, 'missing.mp4'))).toBe(false)
+  expect(staysUnder('/nonexistent-root-12345', '/etc/passwd')).toBe(false)
   expect(staysUnder(canonRoot, join(aliasRoot, 'missing.mp4'))).toBe(true)
+
+  // Dangling symlink inside realRoot pointing outside must fail closed on both staysUnder and fileUnder
+  symlinkSync(join(outside, 'never-created.mp4'), join(realRoot, 'dangling-out.mp4'))
+  expect(staysUnder(aliasRoot, join(aliasRoot, 'dangling-out.mp4'))).toBe(false)
+  expect(staysUnder(realRoot, join(realRoot, 'dangling-out.mp4'))).toBe(false)
+  expect(fileUnder(aliasRoot, '/dangling-out.mp4')).toBeNull()
+  expect(fileUnder(realRoot, '/dangling-out.mp4')).toBeNull()
 })
 
 it('pathCompareKey and containment helpers handle case-insensitive prefixes on win32 and exact case on POSIX', () => {
@@ -72,7 +84,9 @@ it('pathCompareKey and containment helpers handle case-insensitive prefixes on w
   try {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
     expect(pathCompareKey('C:\\Users\\RunnerAdmin\\Proj')).toBe('c:\\users\\runneradmin\\proj')
+    expect(pathCompareKey('C:/Users/Proj')).toBe(pathCompareKey('C:\\Users\\Proj'))
     expect(fileUnder(resolve('/Projects/Hello'), '/assets/a.png')).toBe(join(resolve('/Projects/Hello'), 'assets', 'a.png'))
+    expect(fileUnder(resolve('/Projects/Hello'), '/')).toBeNull()
 
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
     expect(pathCompareKey('/Users/Alice/Proj')).toBe('/Users/Alice/Proj')

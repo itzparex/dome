@@ -791,6 +791,38 @@ describe('sha256File and verified streaming download', () => {
         ]),
         pattern: /size mismatch/i,
       },
+      {
+        label: 'valid file followed by empty-name non-directory entry leaves zero files',
+        buf: buildZipArchive([
+          { name: 'Release/good.txt', data: sample, method: 0 },
+          { name: '', data: Buffer.from('bad'), method: 0 },
+        ]),
+        pattern: /invalid file path|Unsafe ZIP/i,
+      },
+      {
+        label: 'valid file followed by dot non-directory entry leaves zero files',
+        buf: buildZipArchive([
+          { name: 'Release/good.txt', data: sample, method: 0 },
+          { name: '.', data: Buffer.from('bad'), method: 0 },
+        ]),
+        pattern: /invalid file path|Unsafe ZIP/i,
+      },
+      {
+        label: 'duplicate normalized file entries rejected before writing',
+        buf: buildZipArchive([
+          { name: 'Release/whisper-cli.exe', data: sample, method: 0 },
+          { name: 'Release\\whisper-cli.exe', data: Buffer.from('overwrite'), method: 0 },
+        ]),
+        pattern: /duplicate/i,
+      },
+      {
+        label: 'duplicate dot-relative file entries rejected before writing',
+        buf: buildZipArchive([
+          { name: 'Release/whisper-cli.exe', data: sample, method: 0 },
+          { name: './Release/whisper-cli.exe', data: Buffer.from('overwrite'), method: 0 },
+        ]),
+        pattern: /duplicate/i,
+      },
     ]
 
     for (let i = 0; i < badCases.length; i++) {

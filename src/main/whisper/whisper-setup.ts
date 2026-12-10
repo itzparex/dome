@@ -571,6 +571,7 @@ async function parseAndValidateZip(
   const destRoot = resolve(destDir)
   const destPrefix = destRoot.endsWith(sep) ? destRoot : destRoot + sep
   const entries: ValidatedZipEntry[] = []
+  const seenFileKeys = new Set<string>()
   let offset = cdOffset
   for (let idx = 0; idx < totalEntries; idx++) {
     if (offset + ZIP_CD_HEADER_SIZE > cdEnd) {
@@ -609,18 +610,29 @@ async function parseAndValidateZip(
       throw new Error(`Unsafe ZIP entry traversal refused: ${rawName}`)
     }
 
+    const isDirectory = rawName.endsWith('/') || rawName.endsWith('\\')
     const normalizedRel = rawName.replaceAll('\\', '/').replace(/\/+$/, '')
+    if (!isDirectory && (!normalizedRel || normalizedRel === '.')) {
+      throw new Error(`Unsafe ZIP entry invalid file path: ${rawName}`)
+    }
     if (normalizedRel && normalizedRel !== '.') {
       const resolvedTarget = resolve(destRoot, normalizedRel)
       if (!pathCompareKey(resolvedTarget).startsWith(pathCompareKey(destPrefix))) {
         throw new Error(`Unsafe ZIP entry escapes destination directory: ${rawName}`)
+      }
+      if (!isDirectory) {
+        const seenKey = pathCompareKey(resolvedTarget)
+        if (seenFileKeys.has(seenKey)) {
+          throw new Error(`Unsafe ZIP archive contains duplicate file entry: ${rawName}`)
+        }
+        seenFileKeys.add(seenKey)
       }
     }
 
     entries.push({
       rawName,
       normalizedRel,
-      isDirectory: rawName.endsWith('/') || rawName.endsWith('\\'),
+      isDirectory,
       flags,
       method,
       expectedCrc32,

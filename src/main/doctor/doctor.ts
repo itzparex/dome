@@ -244,10 +244,11 @@ type Kind = 'video' | 'audio' | 'image'
  */
 async function walkMedia(root: string, refs: Set<string>): Promise<string[]> {
   const found: string[] = []
-  const rootPrefix = root.endsWith(sep) ? root : root + sep
+  const cmpRoot = pathCompareKey(root)
+  const rootPrefix = pathCompareKey(root.endsWith(sep) ? root : root + sep)
   const isUnderRoot = (candidate: string, allowEqual = false) => {
     const k = pathCompareKey(candidate)
-    return (allowEqual && k === pathCompareKey(root)) || k.startsWith(pathCompareKey(rootPrefix))
+    return k === cmpRoot ? allowEqual : k.startsWith(rootPrefix)
   }
   const seen = new Set<string>([pathCompareKey(root)])
   const visit = async (dir: string, prefix: string) => {
