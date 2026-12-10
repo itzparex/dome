@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "id": "aroll-hook",
+  "duration": 3,
+  "size": { "w": 1080, "h": 1920 },
+  "primitives": [
+    {
+      "id": "top-tag",
+      "kind": "group",
+      "from": 0,
+      "to": 3,
+      "props": {
+        "children": [
+          { "id": "tag-bg", "kind": "rect", "props": { "x": 90, "y": 270, "w": 300, "h": 64, "fill": "rgba(21, 18, 15, 0.88)" } },
+          { "id": "tag-dot", "kind": "rect", "props": { "x": 112, "y": 292, "w": 18, "h": 18, "fill": "#f0a726" } },
+          { "id": "tag-txt", "kind": "text", "props": { "text": "A-ROLL · HOST", "x": 146, "y": 284, "size": 30, "color": "#f4efe6" } }
+        ]
+      }
+    },
+    {
+      "id": "cap-1",
+      "kind": "group",
+      "from": 0,
+      "to": 1.5,
+      "props": {
+        "children": [
+          { "id": "cap-1-bg", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 800, "h": 160, "fill": "rgba(21, 18, 15, 0.88)" } },
+          { "id": "cap-1-bar", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 12, "h": 160, "fill": "#f0a726" } },
+          { "id": "cap-1-txt", "kind": "text", "props": { "text": "Record one honest take.", "x": 128, "y": 1252, "size": 48, "color": "#f4efe6" } }
+        ]
+      }
+    },
+    {
+      "id": "cap-2",
+      "kind": "group",
+      "from": 1.5,
+      "to": 3,
+      "props": {
+        "children": [
+          { "id": "cap-2-bg", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 800, "h": 160, "fill": "rgba(21, 18, 15, 0.88)" } },
+          { "id": "cap-2-bar", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 12, "h": 160, "fill": "#f0a726" } },
+          { "id": "cap-2-txt", "kind": "text", "props": { "text": "Cut to B-roll proof.", "x": 128, "y": 1252, "size": 48, "color": "#f0a726" } }
+        ]
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PROXY_SHORT_SIDE } from '../renderer/export/resolution'
 import { validateScene } from '../renderer/scene-schema/scene-schema'
+import { PROJECT_STYLES } from '../renderer/viewer/project'
 
 const SKILL_PATH = resolve('skills/dome/SKILL.md')
 const FIX_NOTES_PATH = resolve('skills/dome/fix-notes.md')
@@ -255,6 +256,33 @@ describe('fix-notes.md — deterministic Tier 1 & Tier 2 note-fixing alignment',
     expect(fixNotes).toContain('notes/note-<n>.png')
     expect(fixNotes).toContain('check-scenes.mjs')
     expect(fixNotes).toContain('mark-done.mjs')
+  })
+})
+
+describe('SKILL.md — v0.1 Source-Gated Video Styles (A10)', () => {
+  it('documents all 3 optional project.json style slugs and exact assets.json source-gating rules', () => {
+    expect(skill).toContain('## v0.1 Source-Gated Video Styles (A10)')
+    for (const slug of PROJECT_STYLES) {
+      expect(skill).toContain(`\`${slug}\``)
+    }
+    expect(skill).toContain('style_source_gate')
+    expect(skill).toMatch(/screen-share-promo[\s\S]*>=\s*1[\s\S]*video/i)
+    expect(skill).toMatch(/kinetic-typography[\s\S]*audio[\s\S]*forbids[\s\S]*footage/i)
+    expect(skill).toMatch(/aroll-broll-captions[\s\S]*voiceover[\s\S]*>=\s*2[\s\S]*distinct[\s\S]*captions/i)
+  })
+
+  it('documents Tier 1 default + Tier 2 <= 2 code-split, safe zone, soloSceneLength, Whisper words, and honest v0.1 scope', () => {
+    const section = skill.slice(skill.indexOf('## v0.1 Source-Gated Video Styles (A10)'))
+    expect(section).toMatch(/Tier 1\s+`\.json`/)
+    expect(section).toMatch(/Tier 2[\s\S]*<=\s*2/)
+    expect(section).toContain('9:16')
+    expect(section).toContain('soloSceneLength')
+    expect(section).toContain('.dome-cache/whisper/<sha256>.json')
+    expect(section).toContain('words')
+    expect(section).toMatch(/3D CGI/i)
+    expect(section).toMatch(/anime/i)
+    expect(section).toMatch(/watercolor/i)
+    expect(section).toMatch(/photoreal surrealism/i)
   })
 })
 

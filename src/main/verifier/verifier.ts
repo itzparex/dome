@@ -8,13 +8,14 @@ import { validateScene, type Scene } from '../../renderer/scene-schema/scene-sch
 import { parseProject, type Project } from '../../renderer/viewer/project'
 import { frameCount } from '../../renderer/viewer/project-time'
 import { inspectProject, type AssetsManifest } from '../doctor/doctor'
-import { staysUnder } from '../file-under'
 import { findTier2LimitViolation } from '../scene-sandbox'
+import { readTier2Sources, validateStyleSources } from '../styles/style-gates'
 
 export type VerificationCode =
   | 'multi_resolution_plan'
   | 'project_invalid'
   | 'tier2_limit_exceeded'
+  | 'style_source_gate'
   | 'manifest_error'
   | 'missing_asset'
   | 'unwired_voiceover'
@@ -401,20 +402,10 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
   }
 
   let tier2Violation: ReturnType<typeof findTier2LimitViolation> = null
+  let tier2Sources = new Map<string, string>()
   if (isPlainObject(rawJson) && Array.isArray(rawJson.scenes) && rawJson.scenes.every((s): s is string => typeof s === 'string' && s.length > 0)) {
-    const outside = (f: string) => f.startsWith('/') || f.includes('\\') || f.split('/').includes('..')
-    const htmlSources = new Map<string, string>()
-    for (const scene of rawJson.scenes) {
-      if (outside(scene) || !/\.html?$/i.test(scene)) continue
-      const full = join(dir, scene)
-      if (!staysUnder(dir, full)) continue
-      try {
-        htmlSources.set(scene, await readFile(full, 'utf8'))
-      } catch {
-        // Missing/unreadable scene files are reported by manifest/checker below
-      }
-    }
-    tier2Violation = findTier2LimitViolation(rawJson.scenes, htmlSources)
+    tier2Sources = await readTier2Sources(dir, rawJson.scenes)
+    tier2Violation = findTier2LimitViolation(rawJson.scenes, tier2Sources)
     if (tier2Violation) {
       issues.push({
         code: 'tier2_limit_exceeded',
@@ -507,6 +498,25 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
   }
 
   // 4. Tier 1 .json Scene layer
+  const tier1Scenes = new Map<string, unknown>()
+  const tier1ParseErrors = new Map<string, string>()
+  for (const sceneFile of project.scenes) {
+    if (!sceneFile.toLowerCase().endsWith('.json')) continue
+    try {
+      tier1Scenes.set(sceneFile, JSON.parse(await readFile(join(dir, sceneFile), 'utf8')))
+    } catch (err) {
+      tier1ParseErrors.set(sceneFile, (err as Error).message)
+    }
+  }
+
+  for (const iss of validateStyleSources({ project, manifest, tier1Scenes, tier2Sources })) {
+    issues.push({
+      code: 'style_source_gate',
+      target: iss.target,
+      message: iss.message,
+    })
+  }
+
   const hasJsonScenes = project.scenes.some((s) => s.toLowerCase().endsWith('.json'))
   if (hasJsonScenes) {
     const rules = await loadSceneFramesRule()
@@ -522,17 +532,15 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
       for (const [i, sceneFile] of project.scenes.entries()) {
         if (!sceneFile.toLowerCase().endsWith('.json')) continue
 
-        let rawScene: unknown
-        try {
-          rawScene = JSON.parse(await readFile(join(dir, sceneFile), 'utf8'))
-        } catch (err) {
+        if (tier1ParseErrors.has(sceneFile)) {
           issues.push({
             code: 'tier1_invalid_json',
             target: sceneFile,
-            message: `Scene "${sceneFile}" is not valid JSON: ${(err as Error).message}`,
+            message: `Scene "${sceneFile}" is not valid JSON: ${tier1ParseErrors.get(sceneFile)}`,
           })
           continue
         }
+        const rawScene = tier1Scenes.get(sceneFile)
 
         const validated = validateScene(rawScene, { size: project.size, manifest })
         if (!validated.ok) {
@@ -629,6 +637,7 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
           const parsedFails = parseCheckerFailures(combined)
           for (const fail of parsedFails) {
             if (fail.target.toLowerCase().endsWith('.json')) continue
+            if (fail.target === 'project.json' && /\[style_source_gate\]/.test(fail.message)) continue
             if (fail.target.startsWith('audio ')) {
               const audioFile = fail.target.slice(6)
               if (issues.some((iss) => iss.code === 'missing_asset' && iss.target === audioFile)) continue

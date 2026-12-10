@@ -3,6 +3,7 @@
 // not the seam module's injected-adapter tests: this proves the call site itself fails closed. Red-first: the
 // deliberately broken Scene must refuse the wired path, and a missing manifest must never fall back to { media: [] }.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -169,4 +170,119 @@ describe('ensureProjectManifest — fresh on-demand manifest producer', () => {
     projectJson(['missing.json'])
     await expect(ensureProjectManifest(dir)).rejects.toThrow(/missing\.json/)
   })
+})
+
+describe('validateProjectExport — A10 source-gated styles fail closed', () => {
+  const ffmpeg = (args: string[], out: string) =>
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], {
+      stdio: 'pipe',
+      timeout: 30_000,
+    })
+
+  it('enforces screen-share-promo video gate across Tier 1/Tier 2 Scenes', async () => {
+    write('hook.json', JSON.stringify(validScene()))
+    write('project.json', JSON.stringify({ size: DESIGN, fps: 30, style: 'screen-share-promo', scenes: ['hook.json'], audio: [] }))
+    await expect(validateProjectExport(dir)).rejects.toThrow(/Cannot export:[\s\S]*\[style_source_gate\]:[\s\S]*video/i)
+
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x224466:s=160x90:r=30:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'demo.mp4'))
+    write(
+      'walk.mjs',
+      `export const duration = 3
+export async function setup(init) { const v = init.openVideo('demo.mp4'); await v.ready; return { v } }
+export async function renderFrame(ctx, s) { ctx.drawImage(await s.data.v.frameAt(s.t), 0, 0, s.width, s.height) }`,
+    )
+    write('project.json', JSON.stringify({ size: DESIGN, fps: 30, style: 'screen-share-promo', scenes: ['hook.json', 'walk.mjs'], audio: [] }))
+    await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 1 })
+  }, 60_000)
+
+  it('enforces kinetic-typography audio/text requirement and forbids video footage', async () => {
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=3', '-c:a', 'pcm_s16le'], join(dir, 'music.wav'))
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x12100e:s=160x90:r=30:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'clip.mp4'))
+    write('beat.json', JSON.stringify(validScene()))
+
+    // Missing audio
+    write('project.json', JSON.stringify({ size: DESIGN, fps: 30, style: 'kinetic-typography', scenes: ['beat.json'], audio: [] }))
+    await expect(validateProjectExport(dir)).rejects.toThrow(/Cannot export:[\s\S]*\[style_source_gate\]:[\s\S]*audio/i)
+
+    // Disallowed footage
+    write(
+      'project.json',
+      JSON.stringify({
+        size: DESIGN,
+        fps: 30,
+        style: 'kinetic-typography',
+        footage: 'clip.mp4',
+        scenes: ['beat.json'],
+        audio: [{ file: 'music.wav', start: 0, volume: 1 }],
+      }),
+    )
+    await expect(validateProjectExport(dir)).rejects.toThrow(/Cannot export:[\s\S]*\[style_source_gate\]:[\s\S]*footage/i)
+
+    // Valid audio + typography without video
+    write(
+      'project.json',
+      JSON.stringify({
+        size: DESIGN,
+        fps: 30,
+        style: 'kinetic-typography',
+        scenes: ['beat.json'],
+        audio: [{ file: 'music.wav', start: 0, volume: 1 }],
+      }),
+    )
+    await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 1 })
+  }, 60_000)
+
+  it('enforces aroll-broll-captions voiceover + A-roll + distinct B-roll + captions gates', async () => {
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=3', '-c:a', 'pcm_s16le'], join(dir, 'vo-host.wav'))
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x112233:s=160x90:r=30:d=3.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'aroll.mp4'))
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xf0a726:s=160x90:r=30:d=3.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'broll.mp4'))
+
+    write(
+      'aroll.json',
+      JSON.stringify(
+        validScene({
+          duration: 3,
+          primitives: [{ id: 'cap-a', kind: 'text', from: 0, to: 3, props: { text: 'Hello', x: 100, y: 1200, size: 52, color: '#ffffff' } }],
+        }),
+      ),
+    )
+    write(
+      'project.json',
+      JSON.stringify({
+        size: DESIGN,
+        fps: 30,
+        style: 'aroll-broll-captions',
+        footage: 'aroll.mp4',
+        scenes: ['aroll.json'],
+        audio: [{ file: 'vo-host.wav', start: 0, volume: 1 }],
+      }),
+    )
+    await expect(validateProjectExport(dir)).rejects.toThrow(/Cannot export:[\s\S]*\[style_source_gate\]:[\s\S]*(?:b-roll|distinct)/i)
+
+    write(
+      'broll.json',
+      JSON.stringify(
+        validScene({
+          id: 'broll',
+          duration: 3,
+          primitives: [
+            { id: 'vid', kind: 'image', from: 0, to: 3, props: { src: 'broll.mp4', x: 0, y: 0, w: DESIGN.w, h: DESIGN.h } },
+            { id: 'cap', kind: 'text', from: 0, to: 3, props: { text: 'Cutaway', x: 90, y: 1200, size: 52, color: '#fff' } },
+          ],
+        }),
+      ),
+    )
+    write(
+      'project.json',
+      JSON.stringify({
+        size: DESIGN,
+        fps: 30,
+        style: 'aroll-broll-captions',
+        footage: 'aroll.mp4',
+        scenes: ['aroll.json', 'broll.json'],
+        audio: [{ file: 'vo-host.wav', start: 0, volume: 1 }],
+      }),
+    )
+    await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 2 })
+  }, 60_000)
 })

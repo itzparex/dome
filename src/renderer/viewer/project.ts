@@ -1,5 +1,8 @@
 import { findTier2LimitViolation } from '../../main/scene-sandbox'
 
+export const PROJECT_STYLES = ['screen-share-promo', 'kinetic-typography', 'aroll-broll-captions'] as const
+export type ProjectStyle = (typeof PROJECT_STYLES)[number]
+
 export type Size = { w: number; h: number }
 /** An Audio file: `file` inside the Project folder, played from `start` (Project time) at `volume` 0..1. */
 export type Audio = { file: string; start: number; volume: number }
@@ -13,6 +16,7 @@ export type Project = {
   audio: Audio[]
   transitions?: Transition[]
   footage?: string
+  style?: ProjectStyle
 }
 
 /** Why the last Scene of a Project stays: main's refusal and the Scene list's tooltip (#17). */
@@ -28,7 +32,7 @@ const isNumber = (n: unknown): n is number => typeof n === 'number' && Number.is
 
 /** Validates a parsed project.json. Throws with a message fit to show the user. */
 export function parseProject(json: any): Project {
-  const { name, size, fps = 30, scenes, audio = [], transitions, footage } = json ?? {}
+  const { name, size, fps = 30, scenes, audio = [], transitions, footage, style } = json ?? {}
   if (name !== undefined && (typeof name !== 'string' || !name.trim())) throw new Error('project.json: "name" must be non-empty text')
   if (!even(size?.w) || !even(size?.h)) throw new Error('project.json: size {w, h} must be positive even numbers')
   if (fps !== 30 && fps !== 60) throw new Error(`project.json: fps must be 30 or 60, got ${fps}`)
@@ -41,6 +45,9 @@ export function parseProject(json: any): Project {
     if (typeof footage !== 'string' || footage.trim().length === 0) throw new Error('project.json: "footage" must name a video file')
     if (outside(footage)) throw new Error(`project.json: footage "${footage}" must be a file inside the Project folder`)
   }
+  if (style !== undefined && (typeof style !== 'string' || !(PROJECT_STYLES as readonly string[]).includes(style))) {
+    throw new Error(`project.json: "style" must be one of ${PROJECT_STYLES.join(', ')}, got ${JSON.stringify(style)}`)
+  }
   if (!Array.isArray(audio)) throw new Error('project.json: "audio" must be a list of {file, start, volume}')
   const parsedTransitions = parseTransitions(transitions, scenes.length)
   return {
@@ -51,6 +58,7 @@ export function parseProject(json: any): Project {
     audio: audio.map(parseAudio),
     ...(parsedTransitions === undefined ? {} : { transitions: parsedTransitions }),
     ...(footage === undefined ? {} : { footage }),
+    ...(style === undefined ? {} : { style: style as ProjectStyle }),
   }
 }
 

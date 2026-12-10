@@ -6,10 +6,10 @@
 // folder), plus one at each --at Scene time. Without it, it prints how to install it and runs the still check
 // fallback, which catches less.
 import { execSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -73,6 +73,134 @@ if (tier2Scenes.length > MAX_TIER2_SCENES) {
   )
   console.log('1 failed')
   process.exit(1)
+}
+
+const PROJECT_STYLES = ['screen-share-promo', 'kinetic-typography', 'aroll-broll-captions']
+if (project.style !== undefined) {
+  if (typeof project.style !== 'string' || !PROJECT_STYLES.includes(project.style)) {
+    console.log(
+      `FAIL project.json\n  project.json: "style" must be one of ${PROJECT_STYLES.join(', ')}, got ${JSON.stringify(project.style)}`,
+    )
+    console.log('1 failed')
+    process.exit(1)
+  }
+}
+
+function validateStyleGatesOnDisk() {
+  if (project.style === undefined) return []
+  const VIDEO_EXT = new Set(['.mp4', '.mov', '.mkv', '.webm', '.m4v'])
+  const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg'])
+  const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp'])
+  const VO_WORDS = new Set(['vo', 'voiceover'])
+  const realDir = realpathSync(dir)
+  const normalizeRef = (f) => f.trim().replace(/^\.\//, '')
+  const resolveInsideFile = (raw) => {
+    if (typeof raw !== 'string') return null
+    const ref = normalizeRef(raw)
+    if (!ref || outside(ref)) return null
+    const full = join(dir, ref)
+    try {
+      const real = realpathSync(full)
+      if (!real.startsWith(realDir + sep)) return null
+      const st = statSync(real)
+      if (!st.isFile() || st.size <= 0) return null
+      return { ref, ext: extname(ref).toLowerCase() }
+    } catch {
+      return null
+    }
+  }
+
+  const wiredVideos = new Set()
+  const wiredImages = new Set()
+  const wiredAudio = new Set()
+  const wiredVoiceovers = new Set()
+  let hasCaptions = false
+
+  for (const a of Array.isArray(project.audio) ? project.audio : []) {
+    const res = resolveInsideFile(a?.file)
+    if (!res || !AUDIO_EXT.has(res.ext)) continue
+    wiredAudio.add(res.ref)
+    const words = basename(res.ref, res.ext).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    if (words.some((w) => VO_WORDS.has(w))) wiredVoiceovers.add(res.ref)
+  }
+
+  const recordVisual = (raw) => {
+    const res = resolveInsideFile(raw)
+    if (!res) return
+    if (VIDEO_EXT.has(res.ext)) wiredVideos.add(res.ref)
+    else if (IMAGE_EXT.has(res.ext)) wiredImages.add(res.ref)
+  }
+
+  if (typeof project.footage === 'string' && project.footage.trim().length > 0) {
+    const res = resolveInsideFile(project.footage)
+    if (res && VIDEO_EXT.has(res.ext)) wiredVideos.add(res.ref)
+  }
+
+  const walkPrimitives = (list) => {
+    for (const p of list) {
+      if (!p || typeof p !== 'object' || Array.isArray(p)) continue
+      if (p.kind === 'image' && typeof p.props?.src === 'string') {
+        recordVisual(p.props.src)
+      } else if (p.kind === 'text' && typeof p.props?.text === 'string' && p.props.text.trim().length > 0) {
+        hasCaptions = true
+      } else if (p.kind === 'group' && Array.isArray(p.props?.children)) {
+        walkPrimitives(p.props.children)
+      }
+    }
+  }
+
+  for (const file of scenes) {
+    const sceneRes = resolveInsideFile(file)
+    if (!sceneRes) continue
+    if (isTier1SceneFile(file)) {
+      try {
+        const parsed = JSON.parse(readFileSync(join(dir, sceneRes.ref), 'utf8'))
+        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.primitives)) {
+          walkPrimitives(parsed.primitives)
+        }
+      } catch {}
+    } else {
+      try {
+        const src = readFileSync(join(dir, sceneRes.ref), 'utf8')
+        for (const m of src.matchAll(/\bdomeVideo\(\s*(['"])(.+?)\1/g)) recordVisual(m[2])
+        for (const m of src.matchAll(/\bopenVideo\(\s*(['"])(.+?)\1/g)) recordVisual(m[2])
+        for (const m of src.matchAll(/\bloadImage\(\s*(['"])(.+?)\1/g)) recordVisual(m[2])
+        if (/\.(?:fillText|strokeText)\s*\(/.test(src)) hasCaptions = true
+      } catch {}
+    }
+  }
+
+  const distinctVisuals = new Set([...wiredVideos, ...wiredImages])
+  const errors = []
+  if (project.style === 'screen-share-promo') {
+    if (wiredVideos.size === 0) {
+      errors.push('style "screen-share-promo" requires at least 1 wired video recording/clip via openVideo, domeVideo, Tier 1 image.src, or project.footage')
+    }
+  } else if (project.style === 'kinetic-typography') {
+    if (wiredAudio.size === 0) {
+      errors.push('style "kinetic-typography" requires at least 1 wired audio track in project.audio')
+    }
+    if (!hasCaptions) {
+      errors.push('style "kinetic-typography" requires typography/caption text in Scenes (Tier 1 text primitive or Tier 2 fillText/strokeText)')
+    }
+    if (project.footage !== undefined || wiredVideos.size > 0) {
+      errors.push('style "kinetic-typography" forbids video footage — remove project.footage and any video scene references')
+    }
+  } else if (project.style === 'aroll-broll-captions') {
+    if (wiredVoiceovers.size === 0) {
+      errors.push('style "aroll-broll-captions" requires at least 1 wired voiceover audio track (filename containing whole word "vo" or "voiceover") in project.audio')
+    }
+    if (wiredVideos.size === 0) {
+      errors.push('style "aroll-broll-captions" requires at least 1 wired A-roll video asset')
+    }
+    if (distinctVisuals.size < 2) {
+      errors.push(`style "aroll-broll-captions" requires at least 2 distinct wired visual assets (A-roll video + at least 1 B-roll video or image cutaway), found ${distinctVisuals.size}`)
+    }
+    if (!hasCaptions) {
+      errors.push('style "aroll-broll-captions" requires captions/text in Scenes (Tier 1 text primitive or Tier 2 fillText/strokeText)')
+    }
+  }
+  return errors
 }
 
 const hasDomeVideoScript = (htmlPath) => {
@@ -472,6 +600,12 @@ for (const a of Array.isArray(project.audio) ? project.audio : []) {
   const file = a?.file
   const problem = outside(file) ? 'must be a file inside the Project folder' : !existsSync(join(dir, file)) ? 'is missing' : null
   if (problem) failed++, console.log(`FAIL audio ${file}\n  ${file} ${problem}`)
+}
+const styleErrors = validateStyleGatesOnDisk()
+if (styleErrors.length) {
+  failed++
+  console.log('FAIL project.json')
+  for (const e of styleErrors) console.log(`  [style_source_gate] ${e}`)
 }
 if (browser) console.log(`Stills (start, middle, end of each Scene): ${out}`)
 console.log(failed ? `${failed} failed` : `All ${scenes.length} Scenes pass`)

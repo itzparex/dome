@@ -1,0 +1,18 @@
+{
+  "name": "DOME Screen Share Promo",
+  "style": "screen-share-promo",
+  "size": { "w": 1920, "h": 1080 },
+  "fps": 30,
+  "scenes": [
+    "scene-1-hook.json",
+    "scene-2-walkthrough.mjs",
+    "scene-3-cta.json"
+  ],
+  "transitions": [
+    { "kind": "crossfade", "duration": 0.4 },
+    { "kind": "crossfade", "duration": 0.4 }
+  ],
+  "audio": [
+    { "file": "vo-promo.wav", "start": 0, "volume": 1 }
+  ]
+}

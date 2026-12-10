@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "kinetic-close",
+  "duration": 2.5,
+  "size": { "w": 1080, "h": 1920 },
+  "primitives": [
+    {
+      "id": "close-1",
+      "kind": "group",
+      "from": 0,
+      "to": 1.2,
+      "props": {
+        "children": [
+          { "id": "c1-bg", "kind": "rect", "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#1c1814" } },
+          { "id": "c1-t1", "kind": "text", "props": { "text": "FRAME", "x": 110, "y": 540, "size": 124, "color": "#f4efe6" } },
+          { "id": "c1-t2", "kind": "text", "props": { "text": "ACCURATE.", "x": 110, "y": 700, "size": 112, "color": "#f0a726" } }
+        ]
+      }
+    },
+    {
+      "id": "close-2",
+      "kind": "group",
+      "from": 1.2,
+      "to": 2.5,
+      "props": {
+        "children": [
+          { "id": "c2-bg", "kind": "rect", "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#12100e" } },
+          { "id": "c2-pill", "kind": "rect", "props": { "x": 110, "y": 600, "w": 710, "h": 210, "fill": "#f0a726" } },
+          { "id": "c2-word", "kind": "text", "props": { "text": "EXPORT MP4", "x": 152, "y": 656, "size": 94, "color": "#12100e" } },
+          { "id": "c2-sub", "kind": "text", "props": { "text": "DOME · SAFE ZONE 9:16", "x": 110, "y": 870, "size": 36, "color": "#d4ccc0" } }
+        ]
+      }
+    }
+  ]
+}

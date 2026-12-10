@@ -1,0 +1,14 @@
+{
+  "name": "DOME Kinetic Beat",
+  "style": "kinetic-typography",
+  "size": { "w": 1080, "h": 1920 },
+  "fps": 30,
+  "scenes": [
+    "scene-1-beat.json",
+    "scene-2-kinetic.mjs",
+    "scene-3-close.json"
+  ],
+  "audio": [
+    { "file": "music-kinetic.wav", "start": 0, "volume": 1 }
+  ]
+}

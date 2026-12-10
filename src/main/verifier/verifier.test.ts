@@ -490,3 +490,119 @@ export function renderFrame(ctx, state) {
     )
   }, 60_000)
 })
+
+describe('verifyProject — A10 source-gated styles', () => {
+  it('flags style_source_gate on screen-share-promo without video and passes when video is wired in Tier 2 .mjs', async () => {
+    const dir = tempDir('dome-verify-style-promo-')
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=3', '-c:a', 'pcm_s16le'], join(dir, 'vo-promo.wav'))
+    writeFileSync(join(dir, 'hook.json'), JSON.stringify(jsonScene()))
+    writeProject(dir, {
+      style: 'screen-share-promo',
+      scenes: ['hook.json'],
+      audio: [{ file: 'vo-promo.wav', start: 0, volume: 1 }],
+    })
+    const failReport = await verifyProject(dir)
+    expect(failReport.ok).toBe(false)
+    expect(failReport.issues).toContainEqual(
+      expect.objectContaining({ code: 'style_source_gate', target: 'project.json', message: expect.stringMatching(/video/i) }),
+    )
+
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x2266aa:s=160x90:r=30:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'demo.mp4'))
+    writeFileSync(
+      join(dir, 'walk.mjs'),
+      `export const duration = 3
+export async function setup(init) { const v = init.openVideo('demo.mp4'); await v.ready; return { v } }
+export async function renderFrame(ctx, s) { ctx.drawImage(await s.data.v.frameAt(s.t), 0, 0, s.width, s.height) }`,
+    )
+    writeProject(dir, {
+      style: 'screen-share-promo',
+      scenes: ['hook.json', 'walk.mjs'],
+      audio: [{ file: 'vo-promo.wav', start: 0, volume: 1 }],
+    })
+    const passReport = await verifyProject(dir)
+    expect(passReport.ok).toBe(true)
+    expect(passReport.issues).toEqual([])
+  }, 60_000)
+
+  it('flags style_source_gate on kinetic-typography when video is present or audio/text is missing, without duplicating scene_check_failed', async () => {
+    const dir = tempDir('dome-verify-style-kinetic-')
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=3', '-c:a', 'pcm_s16le'], join(dir, 'music.wav'))
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x44aa88:s=160x90:r=30:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'clip.mp4'))
+    writeFileSync(
+      join(dir, 'kinetic.mjs'),
+      `export const duration = 3
+export function renderFrame(ctx, s) {
+  ctx.fillStyle = '#12100e'; ctx.fillRect(0, 0, s.width, s.height)
+  ctx.fillStyle = '#f0a726'; ctx.font = '700 84px sans-serif'; ctx.fillText('KINETIC', 120, 500)
+}`,
+    )
+    writeProject(dir, {
+      style: 'kinetic-typography',
+      footage: 'clip.mp4',
+      scenes: ['kinetic.mjs'],
+      audio: [{ file: 'music.wav', start: 0, volume: 1 }],
+    })
+    const failReport = await verifyProject(dir)
+    expect(failReport.ok).toBe(false)
+    expect(failReport.issues.filter((i) => i.code === 'style_source_gate')).toHaveLength(1)
+    expect(failReport.issues.some((i) => i.code === 'scene_check_failed' && i.target === 'project.json')).toBe(false)
+
+    writeProject(dir, {
+      style: 'kinetic-typography',
+      scenes: ['kinetic.mjs'],
+      audio: [{ file: 'music.wav', start: 0, volume: 1 }],
+    })
+    const passReport = await verifyProject(dir)
+    expect(passReport.ok).toBe(true)
+    expect(passReport.issues).toEqual([])
+  }, 60_000)
+
+  it('flags style_source_gate on aroll-broll-captions missing B-roll or voiceover and passes when complete', async () => {
+    const dir = tempDir('dome-verify-style-aroll-')
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=3', '-c:a', 'pcm_s16le'], join(dir, 'vo-host.wav'))
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x114488:s=160x90:r=30:d=3.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'aroll.mp4'))
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xf0a726:s=160x90:r=30:d=3.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], join(dir, 'broll.mp4'))
+
+    writeFileSync(
+      join(dir, 's1.json'),
+      JSON.stringify(
+        jsonScene({
+          primitives: [{ id: 'cap', kind: 'text', from: 0, to: 3, props: { text: 'Host speaking', x: 90, y: 1200, size: 54, color: '#f4efe6' } }],
+        }),
+      ),
+    )
+    writeProject(dir, {
+      style: 'aroll-broll-captions',
+      footage: 'aroll.mp4',
+      scenes: ['s1.json'],
+      audio: [{ file: 'vo-host.wav', start: 0, volume: 1 }],
+    })
+    const noBroll = await verifyProject(dir)
+    expect(noBroll.ok).toBe(false)
+    expect(noBroll.issues).toContainEqual(
+      expect.objectContaining({ code: 'style_source_gate', target: 'project.json', message: expect.stringMatching(/b-roll|distinct/i) }),
+    )
+
+    writeFileSync(
+      join(dir, 's2.json'),
+      JSON.stringify(
+        jsonScene({
+          id: 'broll',
+          primitives: [
+            { id: 'vid', kind: 'image', from: 0, to: 3, props: { src: 'broll.mp4', x: 0, y: 0, w: DESIGN.w, h: DESIGN.h } },
+            { id: 'cap2', kind: 'text', from: 0, to: 3, props: { text: 'B-roll line', x: 90, y: 1200, size: 54, color: '#f4efe6' } },
+          ],
+        }),
+      ),
+    )
+    writeProject(dir, {
+      style: 'aroll-broll-captions',
+      footage: 'aroll.mp4',
+      scenes: ['s1.json', 's2.json'],
+      audio: [{ file: 'vo-host.wav', start: 0, volume: 1 }],
+    })
+    const passReport = await verifyProject(dir)
+    expect(passReport.ok).toBe(true)
+    expect(passReport.issues).toEqual([])
+  }, 60_000)
+})
