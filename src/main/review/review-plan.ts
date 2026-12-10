@@ -12,7 +12,7 @@ import {
   type VideoMedia,
 } from '../doctor/doctor'
 import { inspectFolderHealth, type MediaBlocker } from '../doctor/media-health'
-import { fileUnder, staysUnder } from '../file-under'
+import { fileUnder, pathCompareKey, staysUnder } from '../file-under'
 import { ingestProject } from '../ingest'
 import { writeOwned } from '../owned-writes'
 import {
@@ -229,6 +229,12 @@ export function sizeForAspect(aspect: ReviewAspect): { w: number; h: number } {
   return { ...ASPECT_SIZES[aspect] }
 }
 
+function isRealPathUnder(root: string, candidate: string): boolean {
+  const prefix = root.endsWith(sep) ? root : root + sep
+  const cmpCandidate = pathCompareKey(candidate)
+  return cmpCandidate === pathCompareKey(root) || cmpCandidate.startsWith(pathCompareKey(prefix))
+}
+
 async function assertPathInsideRoot(root: string, target: string, label: string): Promise<void> {
   const realRoot = await realpath(root)
   if (!staysUnder(realRoot, target)) {
@@ -237,8 +243,9 @@ async function assertPathInsideRoot(root: string, target: string, label: string)
   const lst = await lstat(target).catch(() => null)
   if (lst?.isSymbolicLink()) {
     const linkTarget = await readlink(target)
-    const resolvedTarget = resolve(dirname(target), linkTarget)
-    if (!resolvedTarget.startsWith(realRoot + sep) && resolvedTarget !== realRoot) {
+    const realParent = await realpath(dirname(target)).catch(() => resolve(dirname(target)))
+    const resolvedTarget = resolve(realParent, linkTarget)
+    if (!isRealPathUnder(realRoot, resolvedTarget)) {
       throw new Error(`${label} must stay inside the Project folder`)
     }
   }
@@ -492,7 +499,7 @@ function runCmd(cmd: string, args: string[]): Promise<{ stdout: string; stderr: 
 
 async function walkValidMediaFiles(root: string, warnings: string[]): Promise<string[]> {
   const found: string[] = []
-  const seen = new Set<string>([root])
+  const seen = new Set<string>([pathCompareKey(root)])
   const visit = async (dir: string, prefix: string) => {
     let entries
     try {
@@ -508,7 +515,7 @@ async function walkValidMediaFiles(root: string, warnings: string[]): Promise<st
       if (d.isSymbolicLink()) {
         const st = await stat(full).catch(() => null)
         const real = await realpath(full).catch(() => null)
-        if (!st || !real || (!real.startsWith(root + sep) && real !== root)) {
+        if (!st || !real || !isRealPathUnder(root, real)) {
           if (kindOf(rel) || st?.isDirectory()) warnings.push(`Skipped ${rel}: symlink escapes the Project folder`)
           continue
         }
@@ -523,12 +530,13 @@ async function walkValidMediaFiles(root: string, warnings: string[]): Promise<st
   }
   const visitDir = async (full: string, rel: string) => {
     const real = await realpath(full).catch(() => null)
-    if (!real || (real !== root && !real.startsWith(root + sep))) {
+    if (!real || !isRealPathUnder(root, real)) {
       warnings.push(`Skipped ${rel}: folder symlink escapes the Project folder`)
       return
     }
-    if (seen.has(real)) return
-    seen.add(real)
+    const realKey = pathCompareKey(real)
+    if (seen.has(realKey)) return
+    seen.add(realKey)
     await visit(full, rel)
   }
   await visit(root, '')

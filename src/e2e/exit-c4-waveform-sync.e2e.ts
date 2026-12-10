@@ -7,8 +7,6 @@ import { measureSourceOnsetMs, verifyWaveformSync } from '../main/hybrid/wavefor
 import { answerSave, launch } from './launch'
 
 const MAX_BUFFER = 64 * 1024 * 1024
-const PROOF_OUT =
-  '/Users/itzparex/.gemini/antigravity-cli/brain/d7d9624c-d7a6-438f-bead-ae9e12bd2fe7/scratch/wave8-proof/c4-waveform-sync-metrics.json'
 
 const fixturesDir = join(__dirname, 'fixtures')
 const speech1Fixture = join(fixturesDir, 'vo-c4-speech-1.wav')
@@ -221,9 +219,13 @@ test('C4: exported MP4 spoken voiceovers match timeline waveform and caption tra
     expect(negativeControl.ok).toBe(false)
     expect(negativeControl.failures.length).toBeGreaterThan(0)
 
-    mkdirSync(dirname(PROOF_OUT), { recursive: true })
+    const customProofDir = process.env.DOME_PROOF_DIR?.trim()
+    const proofOut = customProofDir
+      ? join(customProofDir, 'c4-waveform-sync-metrics.json')
+      : join(outDir, 'c4-waveform-sync-metrics.json')
+    mkdirSync(dirname(proofOut), { recursive: true })
     writeFileSync(
-      PROOF_OUT,
+      proofOut,
       JSON.stringify(
         {
           recordedAt: new Date().toISOString(),

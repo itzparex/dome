@@ -52,7 +52,7 @@ const walkFiles = (root: string): string[] => {
 
 function writeWhisperShim(dir: string, name: string, scriptBody: string): string {
   if (process.platform === 'win32') {
-    const jsPath = join(dir, `${name}.mjs`)
+    const jsPath = join(dir, `${name}.cjs`)
     const cmdPath = join(dir, `${name}.cmd`)
     writeFileSync(jsPath, scriptBody, 'utf8')
     writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${jsPath}" %*\r\n`, 'utf8')

@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { crc32, deflateRawSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_WHISPER_MODEL,
@@ -54,6 +55,75 @@ function buildMockZip(entries: Array<{ name: string; mode?: number }>): Buffer {
     cdParts.push(cdh, nameBuf)
 
     offset += 30 + nameBuf.length
+  }
+
+  const cdBuf = Buffer.concat(cdParts)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(entries.length, 8)
+  eocd.writeUInt16LE(entries.length, 10)
+  eocd.writeUInt32LE(cdBuf.length, 12)
+  eocd.writeUInt32LE(offset, 16)
+
+  return Buffer.concat([...localParts, cdBuf, eocd])
+}
+
+type TestZipEntrySpec = {
+  name: string
+  data?: Buffer
+  method?: number
+  flags?: number
+  crcOverride?: number
+  uncompressedSizeOverride?: number
+  corruptCompressedByte?: boolean
+}
+
+function buildZipArchive(entries: TestZipEntrySpec[]): Buffer {
+  const localParts: Buffer[] = []
+  const cdParts: Buffer[] = []
+  let offset = 0
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, 'utf8')
+    const rawData = entry.data ?? Buffer.alloc(0)
+    const method = entry.method ?? 0
+    const flags = entry.flags ?? 0x0800
+    const isDir = entry.name.endsWith('/') || entry.name.endsWith('\\')
+    const payload = method === 8 ? deflateRawSync(rawData) : Buffer.from(rawData)
+    if (entry.corruptCompressedByte && payload.length > 0) {
+      payload[0] ^= 0xff
+    }
+    const expectedCrc = entry.crcOverride ?? crc32(rawData)
+    const uncompressedSize = entry.uncompressedSizeOverride ?? rawData.length
+
+    const lfh = Buffer.alloc(30)
+    lfh.writeUInt32LE(0x04034b50, 0)
+    lfh.writeUInt16LE(20, 4)
+    lfh.writeUInt16LE(flags, 6)
+    lfh.writeUInt16LE(method, 8)
+    lfh.writeUInt16LE(0x5421, 12) // valid DOS date (2022-01-01)
+    lfh.writeUInt32LE(expectedCrc, 14)
+    lfh.writeUInt32LE(payload.length, 18)
+    lfh.writeUInt32LE(uncompressedSize, 22)
+    lfh.writeUInt16LE(nameBuf.length, 26)
+    localParts.push(lfh, nameBuf, payload)
+
+    const cdh = Buffer.alloc(46)
+    cdh.writeUInt32LE(0x02014b50, 0)
+    cdh.writeUInt16LE((3 << 8) | 20, 4)
+    cdh.writeUInt16LE(20, 6)
+    cdh.writeUInt16LE(flags, 8)
+    cdh.writeUInt16LE(method, 10)
+    cdh.writeUInt16LE(0x5421, 14)
+    cdh.writeUInt32LE(expectedCrc, 16)
+    cdh.writeUInt32LE(payload.length, 20)
+    cdh.writeUInt32LE(uncompressedSize, 24)
+    cdh.writeUInt16LE(nameBuf.length, 28)
+    cdh.writeUInt32LE(((isDir ? 0o040755 : 0o100755) << 16) >>> 0, 38)
+    cdh.writeUInt32LE(offset, 42)
+    cdParts.push(cdh, nameBuf)
+
+    offset += 30 + nameBuf.length + payload.length
   }
 
   const cdBuf = Buffer.concat(cdParts)
@@ -617,6 +687,120 @@ describe('sha256File and verified streaming download', () => {
         }),
       ).rejects.toThrow(/Unsafe|symlink/i)
       expect(existsSync(join(dataDir, 'whisper', 'bin', 'whisper-cli.exe'))).toBe(false)
+    }
+  })
+
+  it('extracts both Stored (method 0) and Deflate (method 8) ZIP archives in pure Node without spawning unzip/powershell and installs Windows binaries', async () => {
+    const work = makeTempDir('dome-zip-pure-node-')
+    const spyBin = makeTempDir('dome-zip-pure-spy-')
+    const markerFile = join(work, 'external-extractor-ran.txt')
+    const savedPath = process.env.PATH
+    if (process.platform === 'win32') {
+      writeFileSync(join(spyBin, 'powershell.cmd'), `@echo off\r\necho ran > "${markerFile}"\r\nexit /b 1\r\n`, 'utf8')
+    } else {
+      const spyUnzip = join(spyBin, 'unzip')
+      writeFileSync(spyUnzip, `#!/bin/sh\necho ran > ${JSON.stringify(markerFile)}\nexit 1\n`, { mode: 0o755 })
+      chmodSync(spyUnzip, 0o755)
+    }
+
+    const exeBytes = Buffer.from('MZ-stored-whisper-cli-binary')
+    const dllBytes = Buffer.from('Deflate-compressed-runtime-dll-payload-'.repeat(64))
+    const emptyBytes = Buffer.alloc(0)
+    const zipBuf = buildZipArchive([
+      { name: 'Release/', method: 0 },
+      { name: 'Release/whisper-cli.exe', data: exeBytes, method: 0 },
+      { name: 'Release/whisper.dll', data: dllBytes, method: 8 },
+      { name: 'Release/empty.txt', data: emptyBytes, method: 8 },
+    ])
+    const zipPath = join(work, 'valid.zip')
+    writeFileSync(zipPath, zipBuf)
+
+    const stageDir = join(work, 'stage')
+    mkdirSync(stageDir, { recursive: true })
+
+    process.env.PATH = `${spyBin}${process.platform === 'win32' ? ';' : ':'}${savedPath ?? ''}`
+    try {
+      await defaultExtractZip(zipPath, stageDir)
+      expect(existsSync(markerFile)).toBe(false)
+      expect(readFileSync(join(stageDir, 'Release', 'whisper-cli.exe'))).toEqual(exeBytes)
+      expect(readFileSync(join(stageDir, 'Release', 'whisper.dll'))).toEqual(dllBytes)
+      expect(readFileSync(join(stageDir, 'Release', 'empty.txt'))).toEqual(emptyBytes)
+
+      // Exercise installWindowsWhisperBinary end-to-end with pure-Node defaultExtractZip
+      const dataDir = makeTempDir('dome-win-pure-install-')
+      const res = await installWindowsWhisperBinary({
+        dataDir,
+        arch: 'x64',
+        url: 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip',
+        expectedSha256: sha256Hex(zipBuf),
+        expectedBytes: zipBuf.length,
+        fetchImpl: async () =>
+          new Response(new Uint8Array(zipBuf), {
+            status: 200,
+            headers: { 'content-length': String(zipBuf.length) },
+          }),
+      })
+      expect(existsSync(markerFile)).toBe(false)
+      expect(res.path).toBe(join(dataDir, 'whisper', 'bin', 'whisper-cli.exe'))
+      expect(readFileSync(res.path)).toEqual(exeBytes)
+      expect(readFileSync(join(dataDir, 'whisper', 'bin', 'whisper.dll'))).toEqual(dllBytes)
+    } finally {
+      process.env.PATH = savedPath
+    }
+  })
+
+  it('fails closed on CRC-32 mismatch, corrupt deflate payload, unsupported flags/methods, and size mismatch without leaving partial output', async () => {
+    const work = makeTempDir('dome-zip-corrupt-')
+    const sample = Buffer.from('whisper-payload-content-'.repeat(16))
+
+    const badCases: Array<{ label: string; buf: Buffer; pattern: RegExp }> = [
+      {
+        label: 'crc mismatch on stored',
+        buf: buildZipArchive([{ name: 'Release/whisper-cli.exe', data: sample, method: 0, crcOverride: 0xdeadbeef }]),
+        pattern: /CRC-32 mismatch/i,
+      },
+      {
+        label: 'crc mismatch on deflate',
+        buf: buildZipArchive([{ name: 'Release/whisper-cli.exe', data: sample, method: 8, crcOverride: 0x12345678 }]),
+        pattern: /CRC-32 mismatch/i,
+      },
+      {
+        label: 'corrupt deflate stream',
+        buf: buildZipArchive([{ name: 'Release/whisper-cli.exe', data: sample, method: 8, corruptCompressedByte: true }]),
+        pattern: /ZIP|deflate|inflate|CRC|size/i,
+      },
+      {
+        label: 'bit 3 data descriptor refused',
+        buf: buildZipArchive([{ name: 'Release/whisper-cli.exe', data: sample, method: 8, flags: 0x0808 }]),
+        pattern: /data descriptor|bit 3/i,
+      },
+      {
+        label: 'encrypted entry refused',
+        buf: buildZipArchive([{ name: 'Release/whisper-cli.exe', data: sample, method: 0, flags: 0x0801 }]),
+        pattern: /encrypted/i,
+      },
+      {
+        label: 'unsupported compression method',
+        buf: buildZipArchive([{ name: 'Release/whisper-cli.exe', data: sample, method: 99 }]),
+        pattern: /compression method/i,
+      },
+      {
+        label: 'uncompressed size mismatch',
+        buf: buildZipArchive([
+          { name: 'Release/whisper-cli.exe', data: sample, method: 8, uncompressedSizeOverride: sample.length + 10 },
+        ]),
+        pattern: /size mismatch/i,
+      },
+    ]
+
+    for (let i = 0; i < badCases.length; i++) {
+      const { label, buf, pattern } = badCases[i]
+      const zipPath = join(work, `bad-${i}.zip`)
+      const outDir = join(work, `out-${i}`)
+      mkdirSync(outDir, { recursive: true })
+      writeFileSync(zipPath, buf)
+      await expect(defaultExtractZip(zipPath, outDir), label).rejects.toThrow(pattern)
+      expect(readdirSync(outDir), `${label} left files in outDir`).toEqual([])
     }
   })
 })

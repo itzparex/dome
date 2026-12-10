@@ -6,7 +6,7 @@ import type { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { proxyResolution } from '../../renderer/export/resolution'
 import { parseProject, type Audio, type Project, type Size, type Transition } from '../../renderer/viewer/project'
-import { fileUnder, staysUnder } from '../file-under'
+import { fileUnder, pathCompareKey, staysUnder } from '../file-under'
 import { audioInputs } from '../mix'
 import { validateProjectExport } from '../orchestration/export-preflight'
 import { markLanded, ownLanded, writeOwned } from '../owned-writes'
@@ -187,10 +187,12 @@ async function assertContainedUnderCache(root: string, target: string): Promise<
   const realRoot = await realpath(resolvedRoot)
   const cacheDir = join(resolvedRoot, '.dome-cache')
   const hybridDir = join(cacheDir, 'hybrid')
+  const hybridPrefix = hybridDir.endsWith(sep) ? hybridDir : hybridDir + sep
   const resolvedTarget = resolve(target)
-  if (!resolvedTarget.startsWith(hybridDir + sep)) {
+  if (!pathCompareKey(resolvedTarget).startsWith(pathCompareKey(hybridPrefix))) {
     throw new Error(`Proxy output path must stay under ${hybridDir}`)
   }
+  const realRootPrefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep
   for (const candidate of [cacheDir, hybridDir, resolvedTarget]) {
     const st = await lstat(candidate).catch(() => null)
     if (!st) continue
@@ -200,7 +202,7 @@ async function assertContainedUnderCache(root: string, target: string): Promise<
     } catch {
       throw new Error(`Proxy output path escapes Project root: ${candidate}`)
     }
-    if (!realCandidate.startsWith(realRoot + sep) || !staysUnder(resolvedRoot, candidate)) {
+    if (!pathCompareKey(realCandidate).startsWith(pathCompareKey(realRootPrefix)) || !staysUnder(resolvedRoot, candidate)) {
       throw new Error(`Proxy output path escapes Project root: ${candidate}`)
     }
   }
