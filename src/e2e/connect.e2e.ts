@@ -198,6 +198,41 @@ test('Challenge is disabled in Set-up and copies the read-only Critic prompt in 
     await expect(challenge).toBeVisible()
     await expect(challenge).toBeEnabled()
 
+    // 1440x900: disconnected keeps #connect-warning visible with zero titlebar clip; connected drops #connect-warning so "Agent connected, copy again" + Challenge label fit.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.locator('#connect-warning')).toBeVisible()
+    const checkTitlebarFit = async () => {
+      const bad = await page.evaluate(() => {
+        const bar = document.querySelector('#view .titlebar')
+        if (!(bar instanceof HTMLElement)) return ['#view .titlebar missing']
+        const outer = bar.getBoundingClientRect()
+        const issues: string[] = []
+        for (const el of [bar, ...bar.querySelectorAll('*')]) {
+          if (!(el instanceof HTMLElement) || !el.checkVisibility()) continue
+          const r = el.getBoundingClientRect()
+          if (r.width <= 1 && r.height <= 1) continue
+          const name = `${el.tagName.toLowerCase()}#${el.id}.${el.className}`
+          if (el.scrollWidth > el.clientWidth) issues.push(`${name} scrolls: ${el.scrollWidth} > ${el.clientWidth}`)
+          if (r.left < outer.left - 0.5 || r.right > outer.right + 0.5) issues.push(`${name} leaves bar: ${r.left}..${r.right} vs ${outer.left}..${outer.right}`)
+        }
+        return issues
+      })
+      expect(bad).toEqual([])
+    }
+    await checkTitlebarFit()
+
+    mkdirSync(join(built, '.dome'), { recursive: true })
+    writeFileSync(join(built, '.dome', 'agent.json'), JSON.stringify({ version: 1, connected: new Date().toISOString() }))
+    await expect(page.locator('#connect')).not.toHaveClass(/\bprimary\b/)
+    await expect(page.locator('#connect .label.on .via')).toBeVisible()
+    await expect(page.locator('#connect-warning')).toBeHidden()
+    await expect(challenge.locator('.label')).toBeVisible()
+    await checkTitlebarFit()
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(page.locator('#connect .label.on .via')).toBeVisible()
+    await checkTitlebarFit()
+
     const clipboard = () => app.evaluate(({ clipboard }) => clipboard.readText())
     await app.evaluate(({ clipboard }) => clipboard.writeText(''))
     await expect(page.locator('#toast')).toBeHidden()

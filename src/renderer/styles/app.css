@@ -683,6 +683,7 @@ main:has(> .timeline[hidden]) { grid-template-rows: minmax(0, 1fr); } /* no empt
    titles), so the Scene name shows (#45, #52). */
 @container (max-width: 380px) {
   .tools .label { display: none; }
+  #view .tools button { padding: 0 var(--control-pad-x-small); }
 }
 @container (max-width: 320px) {
   .tools kbd { display: none; }
@@ -701,8 +702,19 @@ main:has(> .timeline[hidden]) { grid-template-rows: minmax(0, 1fr); } /* no empt
   .connect .via { display: none; }
 }
 /* Before the Scene name or the Note tools shorten, the model warning goes: the empty editor and the Guide still say it. */
-@container (max-width: 840px) {
+@container (max-width: 740px) {
   #view .titlebar .model-warning { display: none; }
+}
+@container (max-width: 840px) {
+  #view .titlebar:has(.connect:not(.primary)) .model-warning { display: none; }
+}
+@container (min-width: 740.01px) and (max-width: 880px) {
+  #view .titlebar:has(.connect.primary) #challenge .label { display: none; }
+  #view .titlebar:has(.connect.primary) #challenge { padding: 0 var(--control-pad-x-small); }
+}
+@container (max-width: 700px) {
+  #view .titlebar:has(.connect:not(.primary)) #challenge .label { display: none; }
+  #view .titlebar:has(.connect:not(.primary)) #challenge { padding: 0 var(--control-pad-x-small); }
 }
 @container (max-width: 580px) {
   #challenge .label { display: none; }
