@@ -22,7 +22,7 @@ export function renderFrame(ctx, state) {
   ctx.fillText('KEY TAKEAWAY', 118, 286)
 
   // Bottom active-word caption pill inside 9:16 safe zone
-  ctx.fillStyle = 'rgba(21, 18, 15, 0.90)'
+  ctx.fillStyle = 'rgba(21, 18, 15, 0.94)'
   ctx.fillRect(90, 1180, 800, 184)
   ctx.fillStyle = '#f0a726'
   ctx.fillRect(90, 1180, 12, 184)

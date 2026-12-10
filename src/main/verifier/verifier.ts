@@ -8,6 +8,7 @@ import { validateScene, type Scene } from '../../renderer/scene-schema/scene-sch
 import { parseProject, type Project } from '../../renderer/viewer/project'
 import { frameCount } from '../../renderer/viewer/project-time'
 import { inspectProject, type AssetsManifest } from '../doctor/doctor'
+import { staysUnder } from '../file-under'
 import { findTier2LimitViolation } from '../scene-sandbox'
 import { readTier2Sources, validateStyleSources } from '../styles/style-gates'
 
@@ -502,8 +503,10 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
   const tier1ParseErrors = new Map<string, string>()
   for (const sceneFile of project.scenes) {
     if (!sceneFile.toLowerCase().endsWith('.json')) continue
+    const scenePath = join(dir, sceneFile)
+    if (!staysUnder(dir, scenePath)) continue
     try {
-      tier1Scenes.set(sceneFile, JSON.parse(await readFile(join(dir, sceneFile), 'utf8')))
+      tier1Scenes.set(sceneFile, JSON.parse(await readFile(scenePath, 'utf8')))
     } catch (err) {
       tier1ParseErrors.set(sceneFile, (err as Error).message)
     }

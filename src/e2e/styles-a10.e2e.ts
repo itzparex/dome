@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'vite'
@@ -25,7 +25,6 @@ async function verifyProjectWithVite(dir: string): Promise<VerificationReport> {
 }
 
 const MAX_BUFFER = 64 * 1024 * 1024
-const PROOF_DIR = '/Users/itzparex/.gemini/antigravity-cli/brain/d7d9624c-d7a6-438f-bead-ae9e12bd2fe7/scratch/wave7-proof'
 const CHECKER_PATH = resolve('skills/dome/check-scenes.mjs')
 const REAL_HOME = userInfo().homedir
 
@@ -105,10 +104,14 @@ async function hasNonBlankCanvasPreview(page: import('@playwright/test').Page): 
 for (const spec of STYLE_SPECS) {
   test(`A10 example "${spec.style}" verifies cleanly, renders non-blank preview, exports MP4, and saves visual proof`, async () => {
     test.setTimeout(180_000)
-    mkdirSync(PROOF_DIR, { recursive: true })
+    const customProofDir = process.env.DOME_PROOF_DIR?.trim()
+    const proofDir = customProofDir || mkdtempSync(join(tmpdir(), `dome-a10-proof-${spec.style}-`))
+    mkdirSync(proofDir, { recursive: true })
     const tempDir = mkdtempSync(join(tmpdir(), `dome-a10-${spec.style}-`))
     const outDir = mkdtempSync(join(tmpdir(), `dome-a10-out-${spec.style}-`))
     const outMp4 = join(outDir, `${spec.style}.mp4`)
+    const appProofPath = join(proofDir, `a10-${spec.style}-app.png`)
+    const stripPath = join(proofDir, `a10-${spec.style}-frames.png`)
 
     try {
       cpSync(resolve('examples', spec.style), tempDir, { recursive: true })
@@ -130,7 +133,9 @@ for (const spec of STYLE_SPECS) {
       const { app, page } = await launch({ project: tempDir, onLaunch: answerSave(outMp4) })
       try {
         await expect.poll(() => hasNonBlankCanvasPreview(page), { timeout: 15_000 }).toBe(true)
-        await page.screenshot({ path: join(PROOF_DIR, `a10-${spec.style}-app.png`) })
+        await page.screenshot({ path: appProofPath })
+        expect(existsSync(appProofPath)).toBe(true)
+        expect(statSync(appProofPath).size).toBeGreaterThan(0)
 
         await page.locator('#export').click()
         await expect(page.locator('#export-status')).toHaveText(/^Exported /, { timeout: 120_000 })
@@ -157,7 +162,6 @@ for (const spec of STYLE_SPECS) {
 
       // 5. Extract 3-frame proof strip via ffmpeg
       const [f0, f1, f2] = spec.stripFrames
-      const stripPath = join(PROOF_DIR, `a10-${spec.style}-frames.png`)
       execFileSync(
         'ffmpeg',
         [
@@ -171,9 +175,11 @@ for (const spec of STYLE_SPECS) {
         { timeout: 60_000, maxBuffer: MAX_BUFFER, windowsHide: true },
       )
       expect(existsSync(stripPath)).toBe(true)
+      expect(statSync(stripPath).size).toBeGreaterThan(0)
     } finally {
       rmSync(tempDir, { recursive: true, force: true })
       rmSync(outDir, { recursive: true, force: true })
+      if (!customProofDir) rmSync(proofDir, { recursive: true, force: true })
     }
   })
 }
