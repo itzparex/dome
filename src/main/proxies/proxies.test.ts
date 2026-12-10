@@ -375,4 +375,43 @@ describe('prepareProjectMedia', () => {
     await expect(prepareProjectMedia(dir, manifest, { runFfmpeg: spy })).rejects.toThrow(/must stay inside the Project folder/)
     expect(spy).not.toHaveBeenCalled()
   }, 60_000)
+
+  it('ignores unrealistic 90kHz fps in manifest entries and falls back to manifest.project.fps', async () => {
+    const { dir, file } = setupProjectWithVideo({ w: 1080, h: 1920, duration: 1 })
+    const manifest: AssetsManifest = {
+      version: 1,
+      project: { size: { w: 1080, h: 1920 }, fps: 30 },
+      media: [
+        {
+          file,
+          kind: 'video',
+          role: 'footage',
+          referencedBy: [],
+          duration: 1,
+          width: 1080,
+          height: 1920,
+          fps: 90000,
+          frameRateMode: 'vfr',
+          codec: 'h264',
+          pixFmt: 'yuv420p',
+          color: { space: null, transfer: null, primaries: null },
+          dv: false,
+          hdr: false,
+        },
+      ],
+      missing: [],
+      tools: { ffmpeg: '7.0', ffprobe: '7.0' },
+    }
+    const calls: string[][] = []
+    await prepareProjectMedia(dir, manifest, {
+      runFfmpeg: async (args) => {
+        calls.push(args)
+        writeFileSync(args[args.length - 1], 'stub-bytes')
+      },
+    })
+    expect(calls.length).toBe(2)
+    const vfIdx = calls[0].indexOf('-vf')
+    expect(calls[0][vfIdx + 1]).toContain('fps=30,')
+    expect(calls[0][vfIdx + 1]).not.toContain('fps=90000')
+  }, 60_000)
 })

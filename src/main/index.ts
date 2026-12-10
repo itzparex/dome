@@ -13,6 +13,7 @@ import {
   SCENE_SCHEME,
   injectSceneBootstrap,
   isBlockedSceneProjectPath,
+  isResolvedSceneFileBlocked,
   renderSandboxBootstrapJs,
   renderTier2RunnerHtml,
 } from './scene-sandbox'
@@ -23,6 +24,7 @@ import { addRecent, removeRecent } from './recent-projects'
 import { ownNotesWrite, writeNoteImage, writeNotes } from './notes-files'
 import { ownLanded, ownTemp, ownWrite } from './owned-writes'
 import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-files'
+import { inspectFolderHealth, type FolderHealthReport } from './doctor/media-health'
 import { ingestProject } from './ingest'
 import { ensureProjectManifest } from './orchestration/export-preflight'
 import { isDomeCachePath } from './proxies/proxies'
@@ -48,6 +50,16 @@ let projectDir: string | null = null
 let isHybridExporting = () => false
 let opens = 0 // which open of a Project this is: the page's own reloads keep it, opening a Project again does not
 let stopWatch = () => {}
+let healthSeq = 0
+let publishHealth: (dir: string) => Promise<FolderHealthReport | undefined> = async () => undefined
+const shouldRefreshHealthForFile = (file: string): boolean => {
+  if (!file || file.startsWith('.dome/') || file.startsWith('.dome-cache/')) return false
+  if (file === 'notes.json' || file === 'assets.json') return false
+  return (
+    file === 'project.json' ||
+    /\.(?:mp4|mov|mkv|webm|m4v|mp3|wav|m4a|aac|flac|ogg|png|jpg|jpeg|webp|html?|mjs|js|json)$/i.test(file)
+  )
+}
 const rendererDir = join(__dirname, '../renderer')
 const recentFile = () => join(app.getPath('userData'), 'recent-projects.json')
 const sessionFile = () => join(app.getPath('userData'), 'session.json')
@@ -78,6 +90,7 @@ function useProject(win: BrowserWindow, dir: string) {
   const watched = resolve(dir)
   projectDir = watched
   opens++
+  healthSeq++
   // Claude checks this file names the folder it works in before any job (ADR 0005). The Project still opens without it.
   writeSession(sessionFile(), watched).catch((e) => console.error('[dome] could not write the Session file:', e))
   stopWatch = watchProject(watched, (file) => {
@@ -90,6 +103,7 @@ function useProject(win: BrowserWindow, dir: string) {
     if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-(export|hybrid)-/.test(file) || isDomeCachePath(file)) return
     // An Export's MP4 saved in the Project: Files lists it, but it is the app's own (own = true, not Claude activity).
     if (!win.isDestroyed()) win.webContents.send('file-saved', file, ownLanded(join(watched, file)))
+    if (shouldRefreshHealthForFile(file)) void publishHealth(watched)
   })
 }
 
@@ -100,7 +114,9 @@ function openProject(win: BrowserWindow, dir: string) {
   useProject(win, dir)
   // Runtime enforcement (Slice 1): the doctor pass runs first at open, producing assets.json. Fire-and-forget
   // like the Session file — the Project still opens; a producer failure logs the producer's own named error.
-  ingestProject(dir, { whisper: { dataDir: app.getPath('userData') } }).catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
+  ingestProject(dir, { whisper: { dataDir: app.getPath('userData') } })
+    .catch((e) => console.error('[dome] ingest/doctor pass failed:', e))
+    .finally(() => void publishHealth(dir))
   try {
     writeFileSync(recentFile(), JSON.stringify(addRecent(savedRecent(), projectDir!)))
   } catch (e) {
@@ -335,9 +351,10 @@ async function serveScene(req: Request): Promise<Response> {
 
   if (pathname.startsWith('/project/')) {
     const rel = pathname.slice('/project'.length)
-    if (!projectDir || isBlockedSceneProjectPath(rel)) return notFound()
-    const file = fileUnder(projectDir, rel)
-    if (!file) return notFound()
+    const dir = projectDir
+    if (!dir || isBlockedSceneProjectPath(rel)) return notFound()
+    const file = fileUnder(dir, rel)
+    if (!file || (await isResolvedSceneFileBlocked(dir, file))) return notFound()
 
     if (/\.html?$/i.test(file)) {
       try {
@@ -398,6 +415,9 @@ function handleProjectFiles() {
   handle('notes:write', async (_e, json: unknown) => writeNotes(await dir(), json))
   handle('notes:image', async (_e, n: unknown, png: unknown) => writeNoteImage(await dir(), n, png))
   handle('files:list', async () => listFiles(await dir()))
+  handle('project:health', async () =>
+    inspectFolderHealth(await dir(), { whisperDataDir: app.getPath('userData'), readOnly: true }),
+  )
   handle('project:manifest', async () => ensureProjectManifest(await dir()))
   handle('project:audio', async (_e, list: unknown) => writeAudio(await dir(), list))
   handle('review:inspect', async (_e, knobs: unknown) =>
@@ -422,9 +442,14 @@ async function copyAll(paths: string[]) {
   const refused: string[] = []
   const there: string[] = []
   for (const path of paths) await copyIn(dir, path).then(({ name, copied }) => (copied ? added : there).push(name), (e) => refused.push(e.message))
+  const health = added.length ? await publishHealth(dir) : undefined
+  const badAdded = health ? health.blockers.filter((b) => added.includes(b.file)) : []
+  const badFiles = new Set(badAdded.map((b) => b.file))
+  const goodAdded = added.filter((name) => !badFiles.has(name))
   return [
-    ...(added.length ? [`Added ${added.join(', ')}`] : []),
+    ...(goodAdded.length ? [`Added ${goodAdded.join(', ')}`] : []),
     ...(there.length ? [`Already in the Project: ${there.join(', ')}`] : []),
+    ...badAdded.map((b) => `${b.summary} ${b.action}`),
     ...refused,
   ].join('. ')
 }
@@ -559,6 +584,17 @@ app.whenReady().then(() => {
   win.on('enter-full-screen', () => sendFullScreen(true))
   win.on('leave-full-screen', () => sendFullScreen(false))
   on('window:full-screen-now', (e) => (e.returnValue = win.isFullScreen()))
+  publishHealth = async (dir: string) => {
+    const target = resolve(dir)
+    const seq = ++healthSeq
+    if (projectDir !== target) return undefined
+    const report = await inspectFolderHealth(target, { whisperDataDir: app.getPath('userData'), readOnly: true })
+    if (seq !== healthSeq || projectDir !== target) return report
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.send('project:health', report)
+    }
+    return report
+  }
   handleUpdates(win.webContents)
   const whisperInstaller = createWhisperInstaller({
     dataDir: () => app.getPath('userData'),
@@ -569,9 +605,10 @@ app.whenReady().then(() => {
     runChecks: checks,
     onInstalled: () => {
       if (projectDir) {
-        void ingestProject(projectDir, { whisper: { dataDir: app.getPath('userData') } }).catch((e) =>
-          console.error('[dome] whisper post-install ingest failed:', e),
-        )
+        const current = projectDir
+        void ingestProject(current, { whisper: { dataDir: app.getPath('userData') } })
+          .catch((e) => console.error('[dome] whisper post-install ingest failed:', e))
+          .finally(() => void publishHealth(current))
       }
     },
   })

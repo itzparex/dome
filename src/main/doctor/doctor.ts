@@ -16,6 +16,7 @@ const SKIP_DIRS = new Set(['node_modules', 'output']) // dot-directories are ski
 const VO_WORDS = new Set(['vo', 'voiceover'])
 const MUSIC_WORDS = new Set(['music', 'bg', 'bed'])
 const HDR_TRANSFERS = new Set(['smpte2084', 'arib-std-b67'])
+export const MAX_REALISTIC_VIDEO_FPS = 240
 
 export type Role = 'voiceover' | 'music' | 'footage' | 'unwired'
 export type Color = { space: string | null; transfer: string | null; primaries: string | null }
@@ -355,9 +356,7 @@ async function probeMedia(root: string, file: string, kind: Kind, referencedBy: 
       loudnessRange: range,
     }
   }
-  const r = rational(stream.r_frame_rate)
-  const avg = rational(stream.avg_frame_rate)
-  const rate = r ?? avg
+  const { fps, frameRateMode } = resolveProbedFrameRate(stream.r_frame_rate, stream.avg_frame_rate)
   const side = stream.side_data_list ?? []
   return {
     file,
@@ -367,8 +366,8 @@ async function probeMedia(root: string, file: string, kind: Kind, referencedBy: 
     duration,
     width: num(stream.width),
     height: num(stream.height),
-    fps: rate === null ? null : round3(rate),
-    frameRateMode: r !== null && avg !== null && r === avg ? 'cfr' : 'vfr',
+    fps,
+    frameRateMode,
     codec: stream.codec_name ?? null,
     pixFmt: stream.pix_fmt ?? null,
     color: {
@@ -450,4 +449,21 @@ const rational = (s?: string): number | null => {
   if (!Number.isFinite(den) || den === 0) return null
   const v = Number(a) / den
   return Number.isFinite(v) ? v : null
+}
+
+/**
+ * Resolves a probed video stream's display FPS and CFR/VFR mode while rejecting container clock rates
+ * (such as MPEG 90 kHz `r_frame_rate: "90000/1"`) above `MAX_REALISTIC_VIDEO_FPS`.
+ */
+export function resolveProbedFrameRate(
+  rFrameRate?: string,
+  avgFrameRate?: string,
+): { fps: number | null; frameRateMode: 'cfr' | 'vfr' } {
+  const r = rational(rFrameRate)
+  const avg = rational(avgFrameRate)
+  const validR = r !== null && r > 0 && r <= MAX_REALISTIC_VIDEO_FPS ? r : null
+  const validAvg = avg !== null && avg > 0 && avg <= MAX_REALISTIC_VIDEO_FPS ? avg : null
+  const frameRateMode: 'cfr' | 'vfr' = r !== null && avg !== null && r === avg ? 'cfr' : 'vfr'
+  const rate = frameRateMode === 'cfr' ? (validR ?? validAvg) : (validAvg ?? validR)
+  return { fps: rate === null ? null : round3(rate), frameRateMode }
 }

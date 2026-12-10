@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Project } from '../../renderer/viewer/project'
-import { inspectProject } from './doctor'
+import { inspectProject, MAX_REALISTIC_VIDEO_FPS, resolveProbedFrameRate } from './doctor'
 import { lastOwnWrite, ownWrite } from '../owned-writes'
 
 // Issue #63 fixtures: real media generated with ffmpeg, so the probe path is proven on real containers, not stubs.
@@ -438,4 +438,12 @@ export function renderFrame() {}
       rmSync(outside, { recursive: true, force: true })
     }
   }, 60_000)
+
+  it('resolveProbedFrameRate rejects 90kHz container clocks and selects avg_frame_rate for Loom VFR recordings', () => {
+    expect(MAX_REALISTIC_VIDEO_FPS).toBe(240)
+    expect(resolveProbedFrameRate('30/1', '30/1')).toEqual({ fps: 30, frameRateMode: 'cfr' })
+    expect(resolveProbedFrameRate('90000/1', '750420000/27065611')).toEqual({ fps: 27.726, frameRateMode: 'vfr' })
+    expect(resolveProbedFrameRate('90000/1', '0/0')).toEqual({ fps: null, frameRateMode: 'vfr' })
+    expect(resolveProbedFrameRate('120/1', '120/1')).toEqual({ fps: 120, frameRateMode: 'cfr' })
+  })
 })

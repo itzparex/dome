@@ -115,8 +115,22 @@ describe('inspectReviewGate and saveReviewGate', () => {
       framingPreset: 'auto',
     })
 
-    // Corrupt media recorded cleanly without crashing inspection
+    // Corrupt media recorded as hard blocker (plus warning) without crashing inspection
     expect(inspection.warnings.some((w) => w.includes('corrupt.mp4'))).toBe(true)
+    expect(inspection.blockers).toEqual([
+      {
+        file: 'corrupt.mp4',
+        code: 'corrupt-media',
+        summary: 'corrupt.mp4 cannot be read because the file appears damaged or unsupported.',
+        action: 'Replace or remove corrupt.mp4 in the Project folder to continue.',
+      },
+    ])
+
+    // saveReviewGate must fail closed and never write .dome/review.json while corrupt media exists
+    await expect(
+      saveReviewGate(dir, { selectedVariant: 'balanced', knobs: inspection.knobs, locked: true }),
+    ).rejects.toThrow(/corrupt\.mp4 cannot be read/)
+    expect(existsSync(join(dir, '.dome', 'review.json'))).toBe(false)
 
     // Real video sprite & still samples generated
     expect(inspection.frames.videos).toHaveLength(1)
@@ -333,5 +347,50 @@ describe('inspectReviewGate and saveReviewGate', () => {
     const backCompat = await inspectReviewGate(dir)
     expect(backCompat.knobs.captionPreset).toBe('auto')
     expect(backCompat.presetSelection.mode).toBe('locked')
+  }, 60_000)
+
+  it('populates blockers and refuses saveReviewGate fail-closed on missing assets, escaping symlinks, and invalid project.json, then unlocks when repaired', async () => {
+    const dir = makeTempDir('dome-review-blockers-')
+    const outside = makeTempDir('dome-review-outside-')
+    const clipPath = join(dir, 'clip.mp4')
+    makeMedia(['-f', 'lavfi', '-i', 'color=c=#336699:size=320x180:rate=30:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast'], clipPath)
+    makeMedia(['-f', 'lavfi', '-i', 'color=c=#112233:size=320x180:rate=30:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast'], join(outside, 'ext.mp4'))
+    symlinkSync(join(outside, 'ext.mp4'), join(dir, 'escape.mp4'))
+    writeFileSync(join(dir, 'scene-1.html'), '<canvas id="c" width="1080" height="1920"></canvas><script>domeVideo("missing.mp4");window.TOTAL=2;window.renderAt=()=>{}</script>')
+    writeFileSync(join(dir, 'project.json'), '{ broken json')
+
+    const brokenInsp = await inspectReviewGate(dir)
+    expect(brokenInsp.blockers.some((b) => b.file === 'project.json' && b.code === 'invalid-project')).toBe(true)
+    expect(brokenInsp.blockers.some((b) => b.file === 'escape.mp4' && b.code === 'escaping-symlink')).toBe(true)
+    await expect(
+      saveReviewGate(dir, { selectedVariant: 'balanced', knobs: brokenInsp.knobs, locked: true }),
+    ).rejects.toThrow(/Replace|Fix|Copy/)
+    expect(existsSync(join(dir, '.dome', 'review.json'))).toBe(false)
+
+    // Fix project.json and symlink, leaving only missing.mp4
+    writeFileSync(join(dir, 'project.json'), JSON.stringify({ name: 'B', size: { w: 1080, h: 1920 }, fps: 30, scenes: ['scene-1.html'], audio: [] }))
+    rmSync(join(dir, 'escape.mp4'))
+
+    const missingInsp = await inspectReviewGate(dir)
+    expect(missingInsp.blockers).toEqual([
+      {
+        file: 'missing.mp4',
+        code: 'missing-asset',
+        summary: 'missing.mp4 is referenced by your project, but the file is missing from the folder.',
+        action: 'Copy missing.mp4 into the Project folder or remove its reference.',
+      },
+    ])
+    await expect(
+      saveReviewGate(dir, { selectedVariant: 'balanced', knobs: missingInsp.knobs, locked: true }),
+    ).rejects.toThrow(/missing\.mp4 is referenced/)
+    expect(existsSync(join(dir, '.dome', 'review.json'))).toBe(false)
+
+    // Repair missing.mp4 -> blockers clear and saveReviewGate locks cleanly
+    makeMedia(['-f', 'lavfi', '-i', 'color=c=#336699:size=320x180:rate=30:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast'], join(dir, 'missing.mp4'))
+    const cleanInsp = await inspectReviewGate(dir)
+    expect(cleanInsp.blockers).toEqual([])
+    const saved = await saveReviewGate(dir, { selectedVariant: 'balanced', knobs: cleanInsp.knobs, locked: true })
+    expect(saved.locked).toBe(true)
+    expect(existsSync(join(dir, '.dome', 'review.json'))).toBe(true)
   }, 60_000)
 })

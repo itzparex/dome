@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AssetsManifest } from '../main/doctor/doctor'
+import type { FolderHealthReport } from '../main/doctor/media-health'
 import type { HandoffResult, HandoffTarget } from '../main/handoff'
 import type {
   HybridExportBeginRequest,
@@ -51,6 +52,10 @@ const bridge = {
     // took the Scene from.
     deleteScene: (index: number, file: string): Promise<string[]> => ipcRenderer.invoke('project:delete-scene', index, file),
     manifest: (): Promise<AssetsManifest> => ipcRenderer.invoke('project:manifest'),
+    health: (): Promise<FolderHealthReport> => ipcRenderer.invoke('project:health'),
+    onHealthChange: (cb: (report: FolderHealthReport) => void) => {
+      ipcRenderer.on('project:health', (_e, report: FolderHealthReport) => cb(report))
+    },
   },
   files: {
     list: (): Promise<string[]> => ipcRenderer.invoke('files:list'),

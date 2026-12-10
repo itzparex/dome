@@ -1,4 +1,5 @@
 import type { AssetsManifest } from '../main/doctor/doctor'
+import type { FolderHealthReport, MediaBlocker, MediaBlockerCode } from '../main/doctor/media-health'
 import type { HandoffResult, HandoffTarget } from '../main/handoff'
 import type {
   HybridExportBeginRequest,
@@ -28,6 +29,7 @@ import type {
 import type { Audio, Size } from './viewer/project'
 
 export type {
+  FolderHealthReport,
   HybridExportBeginRequest,
   HybridExportBeginResult,
   HybridExportFinishResult,
@@ -35,6 +37,8 @@ export type {
   HybridExportMode,
   HybridExportTimings,
   LockedReviewSummary,
+  MediaBlocker,
+  MediaBlockerCode,
   PacingVariant,
   PacingVariantId,
   ReviewAspect,
@@ -66,6 +70,10 @@ export type Bridge = {
     deleteScene(index: number, file: string): Promise<string[]>
     /** Produces and returns a fresh Project manifest (assets.json) on demand. */
     manifest(): Promise<AssetsManifest>
+    /** Inspects folder health (media readability, symlinks, missing assets, project.json). */
+    health(): Promise<FolderHealthReport>
+    /** Called whenever folder health refreshes after ingest, drop/pick, or file changes. */
+    onHealthChange(cb: (report: FolderHealthReport) => void): void
   }
   /** The open Project's files ('/'-separated). choose copies picked files in and resolves to a message. */
   files: {

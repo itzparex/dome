@@ -431,6 +431,7 @@ function toLockedSummary(saved: ReviewSavedRecord): LockedReviewSummary {
 
 export type ReviewGateController = {
   open(): Promise<void>
+  refreshIfOpen(): Promise<void>
   setLocked(locked: boolean): void
 }
 
@@ -687,9 +688,27 @@ export function wireReviewGate(opts: {
     metaEl.textContent = `${knobs.aspect} · ${size.w}x${size.h} · ${knobs.fps} fps`
     lockNoteEl.textContent = inspection?.projectLocked.size ? 'Locked to project.json' : 'Editable until project.json exists'
 
+    const blockers = inspection?.blockers ?? []
     const warns = inspection?.warnings ?? []
-    warningsEl.hidden = warns.length === 0
-    warningsEl.textContent = warns.join(' · ')
+    const hasBlockers = blockers.length > 0
+    if (hasBlockers) {
+      warningsEl.dataset.blocking = 'true'
+      warningsEl.hidden = false
+      warningsEl.replaceChildren(
+        ...blockers.map((b) =>
+          Object.assign(document.createElement('span'), {
+            className: 'review-blocker-item',
+            textContent: `${b.summary} ${b.action}`,
+          }),
+        ),
+      )
+    } else {
+      delete warningsEl.dataset.blocking
+      warningsEl.hidden = warns.length === 0
+      warningsEl.textContent = warns.join(' · ')
+    }
+    lockBtn.disabled = hasBlockers
+    copyBtn.disabled = hasBlockers
   }
 
   const refreshFromServer = async (draft?: Partial<ReviewKnobs>) => {
@@ -884,9 +903,11 @@ export function wireReviewGate(opts: {
       }
     } catch (e) {
       statusEl.textContent = errorText(e)
+      await refreshFromServer().catch(() => {})
     } finally {
-      lockBtn.disabled = false
-      copyBtn.disabled = false
+      const hasBlockers = (inspection?.blockers?.length ?? 0) > 0
+      lockBtn.disabled = hasBlockers
+      copyBtn.disabled = hasBlockers
     }
   }
 
@@ -905,8 +926,16 @@ export function wireReviewGate(opts: {
     copyBtn.innerHTML = icon('copy') + 'Lock &amp; copy prompt'
   }
 
+  const refreshIfOpen = async () => {
+    if (!panel.open) return
+    await refreshFromServer().catch((e) => {
+      statusEl.textContent = errorText(e)
+    })
+  }
+
   return {
     open,
+    refreshIfOpen,
     setLocked: setOpenButtonsLocked,
   }
 }
