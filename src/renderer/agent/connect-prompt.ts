@@ -1,4 +1,5 @@
 // The prompts DOME copies for the Agent: the Connect prompt and the Fix prompts (GLOSSARY).
+import type { LockedReviewSummary } from '../../main/review/review-plan'
 import { HANDSHAKE } from './status'
 
 const NEXT = {
@@ -27,16 +28,44 @@ const sceneText = (error: string) => {
 const readFirst = (skill: string) =>
   `I'm using DOME. Read the DOME instructions at \`${oneLine(skill)}\` first, over any older copy you have installed`
 
+const safeLine = (value: string) => oneLine(value).replace(/\p{Cf}/gu, '?')
+
+function reviewPlanSection(plan: LockedReviewSummary): string {
+  const { knobs, size } = plan
+  const header = `Locked review plan (.dome/review.json): style=${safeLine(knobs.style)}, format=${safeLine(knobs.aspect)} (${size.w}x${size.h} @ ${knobs.fps} fps), safeZone=${knobs.safeZone ? 'on' : 'off'}, pacing=${safeLine(plan.selectedVariant)} (${safeLine(plan.variantLabel)}), total=${plan.totalDurationSec.toFixed(1)}s.`
+  const knobLine = `Review knobs: captionY=${knobs.captionY}%, captionScale=${knobs.captionScale}%, crossfadeSec=${knobs.crossfadeSec}s, musicVolume=${knobs.musicVolume}%.`
+  const beatLines = plan.beats.map((b) => {
+    const asset = b.assetFile ? `${safeLine(b.assetFile)} @ ${b.timestampSec.toFixed(1)}s` : 'typography'
+    const caption = safeLine(b.captionExcerpt)
+    return `- ${safeLine(b.id)} (${safeLine(b.file)}, ${b.tier}, ${b.durationSec.toFixed(1)}s / ${b.frames}F, solo ${b.soloDurationSec.toFixed(1)}s): asset=${asset}, caption="${caption}"`
+  })
+  return [header, knobLine, 'Scene beat schedule (follow this order; keep Tier 1 .json default and at most 2 Tier 2 scenes):', ...beatLines].join('\n')
+}
+
 /**
  * The Connect prompt (GLOSSARY): what "Connect your agent" copies. It points at the shipped instructions, names the
  * Project folder and the Session file the Agent checks first (ADR 0005), then what to do for the folder's state: set it
  * up, work on the video, or fix project.json.
  */
-export const connectPrompt = ({ project, session, skill, state }: { project: string; session: string; skill: string; state: keyof typeof NEXT }) =>
-  `${readFirst(skill)}.
+export const connectPrompt = ({
+  project,
+  session,
+  skill,
+  state,
+  reviewPlan,
+}: {
+  project: string
+  session: string
+  skill: string
+  state: keyof typeof NEXT
+  reviewPlan?: LockedReviewSummary | null
+}) => {
+  const base = `${readFirst(skill)}.
 ${checkFirst(project, session)}
 Then write ${HANDSHAKE} in the Project so DOME shows you as connected.
 ${NEXT[state]}`
+  return reviewPlan ? `${base}\n${reviewPlanSection(reviewPlan)}` : base
+}
 
 const checkFirst = (project: string, session: string) => `Project folder (open in DOME now): ${oneLine(project)}
 Before any work, read ${oneLine(session)} and confirm its "project" is this folder. If it is not, stop, tell me DOME has a different Project open and ask me which folder to work in.`

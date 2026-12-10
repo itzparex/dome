@@ -10,6 +10,19 @@ import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
 import type { WhisperProgressState } from '../main/whisper/whisper-ipc'
+import type {
+  LockedReviewSummary,
+  PacingVariant,
+  PacingVariantId,
+  ReviewAspect,
+  ReviewBeat,
+  ReviewFrameSample,
+  ReviewInspection,
+  ReviewKnobs,
+  ReviewSavedRecord,
+  ReviewSaveRequest,
+  ReviewStyle,
+} from '../main/review/review-plan'
 import type { Audio, Size } from './viewer/project'
 
 export type {
@@ -17,6 +30,17 @@ export type {
   HybridExportBeginResult,
   HybridExportFinishResult,
   HybridExportMode,
+  LockedReviewSummary,
+  PacingVariant,
+  PacingVariantId,
+  ReviewAspect,
+  ReviewBeat,
+  ReviewFrameSample,
+  ReviewInspection,
+  ReviewKnobs,
+  ReviewSavedRecord,
+  ReviewSaveRequest,
+  ReviewStyle,
 }
 
 /** What main offers the app page (src/preload/index.ts). */
@@ -117,6 +141,10 @@ export type Bridge = {
     writeFrame(chunk: Uint8Array): Promise<void>
     finish(): Promise<HybridExportFinishResult>
     abort(): Promise<void>
+  }
+  review: {
+    inspect(knobs?: Partial<ReviewKnobs>): Promise<ReviewInspection>
+    save(req: ReviewSaveRequest): Promise<ReviewSavedRecord>
   }
 }
 

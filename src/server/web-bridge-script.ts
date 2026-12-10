@@ -264,6 +264,10 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
       abort: async () => { await api('POST', '/api/export/abort'); },
       setRunning: async (on) => { await api('POST', '/api/export/running', { on: on === true }); },
     },
+    review: {
+      inspect: (knobs) => api('POST', '/api/review/inspect', knobs === undefined ? {} : { knobs }),
+      save: (req) => api('POST', '/api/review/save', req),
+    },
   };
 
   let taken = false;

@@ -22,11 +22,12 @@ import { mountTier1Scene } from './scene-schema/tier1-player'
 import { wireNotes } from './notes/notes-ui'
 import { AUDIO_FILE_TYPE, wireFiles } from './files/files-ui'
 import { fileKind } from './files/kind'
-import { dome, type HybridExportMode } from './bridge'
+import { dome, type HybridExportMode, type LockedReviewSummary } from './bridge'
 import { $, errorText, lockConfirm, toast } from './dom'
 import { connectPrompt, fixPrompt, sceneFixPrompt } from './agent/connect-prompt'
 import { getHandoffAgent, handoffPrompt, onHandoffChange, targetLabel, wireHandoffMenu } from './agent/handoff-ui'
 import { wireAgentStatus } from './agent/status-ui'
+import { wireReviewGate } from './review/review-ui'
 import { showSettingsRecent, wireSettings } from './settings/settings-ui'
 import { wireGuide } from './guide/guide-ui'
 import { fillIcons, icon } from './icons'
@@ -208,6 +209,7 @@ async function openProject(
   opened: Project & { name: string },
   paths: { session: string; skill: string },
   sceneOrigin: string,
+  onReviewSaved: () => void,
 ) {
   let project = opened
   let projectError: string | undefined // project.json broke after opening; the last good Scene order keeps playing
@@ -595,6 +597,7 @@ async function openProject(
   dome.onFileSaved((file, own) => {
     // Notes never change a Scene. Main sends notes.json only when someone else (Claude) wrote it.
     if (file === 'notes.json') return void notes.reload()
+    if (file === '.dome/review.json') return onReviewSaved()
     if (/^notes(\.json\.|\/note-\d+\.png)/.test(file)) return // the Notes' pictures, and temp files of a notes.json write
     if (PROJECT_TMP.test(file)) return // temp files of the app's own project.json write
     void files.refresh() // a file added, changed or deleted
@@ -1457,18 +1460,24 @@ function wireTimeline(fps: number, tr: ReturnType<typeof createTransport>, audio
 
 // Set-up state (GLOSSARY): the folder has no project.json yet. Files works; Scenes, Timeline, Export, Note and Pencil wait
 // for Claude to write it.
-function showSetUp(dir: string) {
+function showSetUp(dir: string, onOpenReview: () => void, onReviewSaved: () => void) {
   showName(folderName(dir), ' · set up')
   stage.insertAdjacentHTML(
     'beforeend',
-    '<div class="set-up"><h2>Drop your files in.<br><b>Your Agent builds the rest.</b></h2><p>Put pictures, PDFs and audio in the folder. Then click &ldquo;Connect your agent&rdquo; and paste the prompt into your Agent.</p></div>',
+    '<div class="set-up"><h2>Drop your files in.<br><b>Your Agent builds the rest.</b></h2><p>Put pictures, PDFs and audio in the folder. Then click &ldquo;Connect your agent&rdquo; and paste the prompt into your Agent.</p><button id="setup-review" class="primary" type="button"></button></div>',
   )
+  const setupReviewBtn = $('setup-review') as HTMLButtonElement
+  setupReviewBtn.innerHTML = icon('image') + 'Review frames &amp; plan'
+  setupReviewBtn.addEventListener('click', onOpenReview)
   for (const id of ['scenes-waiting', 'timeline', 'tl-waiting', 'note-tools']) $(id).hidden = false
   for (const id of ['tl-scroll', 'zoom']) $(id).hidden = true
   for (const id of ['note', 'pen']) ($(id) as HTMLButtonElement).disabled = true
   $('files-empty').textContent = 'Empty folder. Copy pictures, PDFs, audio or fonts into it (or drop them on this window). They show here as they land.'
   const files = wireFiles({ dir, scenes: () => [], audio: () => [], place: () => files.say($('tl-waiting').textContent ?? '') })
-  dome.onFileSaved((file) => reopenOn(file) || PROJECT_TMP.test(file) || void files.refresh())
+  dome.onFileSaved((file) => {
+    if (file === '.dome/review.json') return onReviewSaved()
+    return reopenOn(file) || PROJECT_TMP.test(file) || void files.refresh()
+  })
   // A project.json written while the page read the folder sent its event before anyone listened: look once more.
   void fetch('/project/project.json', { method: 'HEAD', cache: 'no-store' }).then((r) => r.status !== 404 && location.reload())
 }
@@ -1567,19 +1576,55 @@ state
       // A fix saved while the page read it sent its event before anyone listened: read once more, reopen if it changed.
       void readProject(current).then(() => location.reload(), () => {})
     })
+    let openReview = () => {}
+    let syncReviewSummary = () => {}
     if (current) {
       void wireAgentStatus(opened) // shows Connect and Hand off once it knows which face Connect has
       projectState = project === SET_UP ? 'set-up' : project ? 'ready' : 'error'
-      const buildConnect = () => connectPrompt({ project: current, session, skill, state: projectState })
-      $('connect').addEventListener('click', () => copyPrompt(buildConnect()))
-      wireHandoffMenu($('handoff-menu') as HTMLDetailsElement, (target) => handoffTaskPrompt(target, buildConnect()))
+      let lockedReviewPlan: LockedReviewSummary | null = null
+      let reviewCtl: ReturnType<typeof wireReviewGate> | null = null
+      const checkReviewSummary = async () => {
+        try {
+          const res = await fetch('/project/.dome/review.json', { cache: 'no-store' })
+          if (!res.ok) {
+            lockedReviewPlan = null
+            reviewCtl?.setLocked(false)
+            return
+          }
+          const inspected = await dome.review.inspect()
+          lockedReviewPlan = inspected.lockedSummary
+          reviewCtl?.setLocked(inspected.locked)
+        } catch {
+          // ignore transient read issues
+        }
+      }
+      let reviewSummaryPromise: Promise<void> = checkReviewSummary()
+      syncReviewSummary = () => {
+        reviewSummaryPromise = checkReviewSummary()
+      }
+      const buildConnect = async () => {
+        await reviewSummaryPromise
+        return connectPrompt({ project: current, session, skill, state: projectState, reviewPlan: lockedReviewPlan })
+      }
+      const reviewOpenBtn = $('review-open') as HTMLButtonElement
+      reviewCtl = wireReviewGate({
+        openButtons: [reviewOpenBtn],
+        onLockedChange: (summary) => {
+          lockedReviewPlan = summary
+        },
+        copyPrompt: async () => copyPrompt(await buildConnect()),
+      })
+      reviewOpenBtn.disabled = false
+      openReview = () => void reviewCtl?.open()
+      $('connect').addEventListener('click', () => void buildConnect().then(copyPrompt))
+      wireHandoffMenu($('handoff-menu') as HTMLDetailsElement, async (target) => handoffTaskPrompt(target, await buildConnect()))
       onHandoffChange(() => {
         const send = stage.querySelector<HTMLButtonElement>('.error .handoff span')
         if (send) send.textContent = `Send to ${targetLabel(getHandoffAgent())}`
       })
     }
-    if (project === SET_UP) return showSetUp(current!)
-    if (project) return openProject(current!, project, { session, skill }, activeSceneOrigin).catch((e) => showError(errorText(e), 'Project error'))
+    if (project === SET_UP) return showSetUp(current!, openReview, syncReviewSummary)
+    if (project) return openProject(current!, project, { session, skill }, activeSceneOrigin, syncReviewSummary).catch((e) => showError(errorText(e), 'Project error'))
     if (project === null) {
       showError('Open a Project folder, or drop one on the window.', 'No Project')
       const open = Object.assign(document.createElement('button'), { className: 'primary', innerHTML: icon('folder-open') + 'Open folder' })

@@ -146,6 +146,7 @@ describe('localhost server', () => {
 
     await fetch(`${srv.url}/api/tools`, { headers: { 'x-dome-token': srv.token } })
     await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: { 'x-dome-token': srv.token } })
+    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
 
     const themeRes = await fetch(`${srv.url}/api/settings/theme`, { method: 'POST', headers: auth, body: JSON.stringify({ theme: 'coffee' }) })
     expect(await themeRes.json()).toEqual({ theme: 'coffee' })
@@ -383,6 +384,7 @@ describe('localhost server', () => {
 
     await fetch(`${srv.url}/api/tools`, { headers: { 'x-dome-token': srv.token } })
     await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: { 'x-dome-token': srv.token } })
+    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
 
     const manifestRes = await fetch(`${srv.url}/api/project/manifest`, { headers: { 'x-dome-token': srv.token } })
     expect(manifestRes.status).toBe(200)
@@ -442,9 +444,90 @@ describe('localhost server', () => {
     expect(htmlRes.headers.get('content-security-policy')).toBe(sceneCsp())
     expect(await htmlRes.text()).toContain('<script src="/__dome_tier2__/bootstrap.js"></script>')
 
+    expect((await fetch(`${srv.sceneOrigin}/project/a.html`)).status).toBe(200)
     expect((await fetch(`${srv.sceneOrigin}/project/.dome/agent.json`)).status).toBe(404)
     expect((await fetch(`${srv.sceneOrigin}/index.html`)).status).toBe(404)
     expect((await fetch(`${srv.sceneOrigin}/api/project/state`)).status).toBe(404)
     expect((await fetch(`${srv.sceneOrigin}/project/a.html`, { method: 'POST' })).status).toBe(405)
+  })
+
+  test('exposes POST /api/review/inspect and POST /api/review/save with token auth, project checks, and SSE ignore', async () => {
+    const { srv, project } = await boot()
+    const auth = { 'x-dome-token': srv.token, 'content-type': 'application/json' }
+
+    expect((await fetch(`${srv.url}/api/review/inspect`, { method: 'POST' })).status).toBe(403)
+    expect((await fetch(`${srv.url}/api/review/save`, { method: 'POST' })).status).toBe(403)
+
+    const beforeOpen = await fetch(`${srv.url}/api/review/inspect`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({}),
+    })
+    expect(beforeOpen.status).toBe(400)
+    expect((await beforeOpen.json()).error).toContain('No Project open')
+
+    const beforeSave = await fetch(`${srv.url}/api/review/save`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({}),
+    })
+    expect(beforeSave.status).toBe(400)
+    expect((await beforeSave.json()).error).toContain('No Project open')
+
+    await fetch(`${srv.url}/api/tools`, { headers: { 'x-dome-token': srv.token } })
+    await fetch(`${srv.url}/api/project/choose`, { method: 'POST', headers: { 'x-dome-token': srv.token } })
+    await expect.poll(() => existsSync(join(project, 'assets.json'))).toBe(true)
+
+    const ctrl = new AbortController()
+    const sseRes = await fetch(`${srv.url}/api/events`, { headers: { 'x-dome-token': srv.token }, signal: ctrl.signal })
+    const reader = sseRes.body!.getReader()
+    const dec = new TextDecoder()
+    let sseText = ''
+    const pump = (async () => {
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          sseText += dec.decode(value, { stream: true })
+        }
+      } catch {}
+    })()
+
+    const inspectRes = await fetch(`${srv.url}/api/review/inspect`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ knobs: { captionY: 66 } }),
+    })
+    expect(inspectRes.status).toBe(200)
+    const inspection = await inspectRes.json()
+    expect(inspection.knobs.captionY).toBe(66)
+    expect(inspection.variants.map((v: { id: string }) => v.id)).toEqual(['snappy', 'balanced', 'editorial'])
+
+    const saveRes = await fetch(`${srv.url}/api/review/save`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        selectedVariant: 'editorial',
+        knobs: inspection.knobs,
+        locked: true,
+      }),
+    })
+    expect(saveRes.status).toBe(200)
+    const saved = await saveRes.json()
+    expect(saved.locked).toBe(true)
+    expect(saved.selectedVariant).toBe('editorial')
+    expect(existsSync(join(project, '.dome', 'review.json'))).toBe(true)
+
+    // Trigger a visible file save so SSE flushes after review save and verify .dome/review.json was ignored
+    writeFileSync(join(project, 'ping.txt'), 'ok')
+    await expect.poll(() => sseText.includes('"ping.txt"')).toBe(true)
+    expect(sseText).not.toContain('review.json')
+
+    const html = await (await fetch(`${srv.url}/`)).text()
+    expect(html).toContain('/api/review/inspect')
+    expect(html).toContain('/api/review/save')
+
+    ctrl.abort()
+    await pump
   })
 })

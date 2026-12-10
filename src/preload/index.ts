@@ -10,6 +10,7 @@ import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
 import type { WhisperProgressState } from '../main/whisper/whisper-ipc'
+import type { ReviewInspection, ReviewKnobs, ReviewSavedRecord, ReviewSaveRequest } from '../main/review/review-plan'
 
 // The theme (#114) is on <html> before the page's first paint (read in step from main), and System follows the OS live.
 // So is the platform: on a Mac the header gives way to the OS's own window buttons from the first frame.
@@ -128,6 +129,10 @@ const bridge = {
     writeFrame: (chunk: Uint8Array): Promise<void> => ipcRenderer.invoke('hybrid-export:write', chunk),
     finish: (): Promise<HybridExportFinishResult> => ipcRenderer.invoke('hybrid-export:finish'),
     abort: (): Promise<void> => ipcRenderer.invoke('hybrid-export:abort'),
+  },
+  review: {
+    inspect: (knobs?: Partial<ReviewKnobs>): Promise<ReviewInspection> => ipcRenderer.invoke('review:inspect', knobs),
+    save: (req: ReviewSaveRequest): Promise<ReviewSavedRecord> => ipcRenderer.invoke('review:save', req),
   },
 }
 

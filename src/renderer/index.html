@@ -17,6 +17,7 @@
         </div>
       </details>
       <button id="guide" aria-haspopup="dialog" aria-controls="guide-panel" disabled><svg data-icon="question-circle"></svg>Guide</button>
+      <button id="review-open" aria-haspopup="dialog" aria-controls="review-panel" disabled><svg data-icon="image"></svg><span class="label">Review</span></button>
       <span id="project">No Project open</span>
       <span class="eyebrow" id="export-status" role="status"></span>
       <span id="agent-status" role="status" hidden><i></i><span class="name" data-label="Agent" aria-hidden="true"></span><span class="faces" id="agent-status-faces" aria-hidden="true"></span><span id="agent-status-text"></span></span>
@@ -55,6 +56,87 @@
           <li><span class="eyebrow">05</span><p><b>Hand off the fixes:</b> click <span class="button-name"><svg data-icon="send"></svg>Send</span> under Notes to hand them to Claude, Antigravity, or your chosen AI—or <span class="button-name"><svg data-icon="copy"></svg>Copy Prompt</span> for any AI.</p></li>
           <li><span class="eyebrow">06</span><p><b>Export</b> the MP4 with <span class="button-name">Export<svg data-icon="export"></svg></span> at the top right.</p></li>
         </ol>
+      </div>
+    </dialog>
+    <!-- Review Gate (A9): preview actual frames, pick pacing variant, tune structured knobs, lock plan to .dome/review.json. -->
+    <dialog id="review-panel" class="window" aria-labelledby="review-title" closedby="any" tabindex="-1">
+      <div class="titlebar">
+        <span class="title" id="review-title">Review Gate</span>
+        <span class="eyebrow" id="review-lock-badge" hidden>Locked</span>
+        <span class="eyebrow" id="review-meta"></span>
+        <button id="review-close" aria-label="Close Review Gate"><svg data-icon="dismiss"></svg></button>
+      </div>
+      <div class="review-body">
+        <div class="review-stage-col">
+          <div class="review-preview-wrap">
+            <canvas id="review-preview" width="360" height="640"></canvas>
+          </div>
+          <div class="review-section">
+            <span class="eyebrow">Actual Frames</span>
+            <div id="review-frames" role="list" aria-label="Actual Frames"></div>
+          </div>
+        </div>
+        <div class="review-controls-col">
+          <p id="review-warnings" role="status" hidden></p>
+          <div class="review-section">
+            <span class="eyebrow">Pacing Variants</span>
+            <div id="review-variants" class="review-variants" role="radiogroup" aria-label="Pacing variants">
+              <label><input type="radio" name="review-variant" value="snappy" /><span class="variant-name">Fast Cut</span><span class="variant-meta eyebrow"></span></label>
+              <label><input type="radio" name="review-variant" value="balanced" checked /><span class="variant-name">Balanced</span><span class="variant-meta eyebrow"></span></label>
+              <label><input type="radio" name="review-variant" value="editorial" /><span class="variant-name">Measured</span><span class="variant-meta eyebrow"></span></label>
+            </div>
+          </div>
+          <div class="review-section">
+            <span class="eyebrow">Scene Beat Schedule</span>
+            <div id="review-beats" role="list" aria-label="Scene beats"></div>
+          </div>
+          <div class="review-section">
+            <span class="eyebrow">Structured Knobs</span>
+            <div class="review-knobs">
+              <div class="review-knob-row">
+                <label for="review-style">Style</label>
+                <select id="review-style" aria-label="Style">
+                  <option value="screen-share-promo">Screen Share Promo</option>
+                  <option value="kinetic-typography">Kinetic Typography</option>
+                  <option value="aroll-broll-captions">A-Roll + B-Roll + Captions</option>
+                </select>
+              </div>
+              <div class="review-knob-row">
+                <div><span>Format</span><span id="review-lock-note" class="eyebrow"></span></div>
+                <div id="review-aspect" class="segmented" role="radiogroup" aria-label="Format">
+                  <label><input type="radio" name="review-aspect" value="9:16" checked />9:16</label>
+                  <label><input type="radio" name="review-aspect" value="16:9" />16:9</label>
+                  <label><input type="radio" name="review-aspect" value="1:1" />1:1</label>
+                </div>
+              </div>
+              <div class="review-knob-row">
+                <label for="review-safe-zone">9:16 safe zone guide</label>
+                <input id="review-safe-zone" type="checkbox" />
+              </div>
+              <div class="review-knob-row">
+                <label for="review-caption-y">Caption Y <span id="review-caption-y-val" class="eyebrow">72%</span></label>
+                <input id="review-caption-y" type="range" min="20" max="85" step="1" value="72" aria-label="Caption vertical position" />
+              </div>
+              <div class="review-knob-row">
+                <label for="review-caption-scale">Caption Scale <span id="review-caption-scale-val" class="eyebrow">100%</span></label>
+                <input id="review-caption-scale" type="range" min="80" max="140" step="5" value="100" aria-label="Caption scale" />
+              </div>
+              <div class="review-knob-row">
+                <label for="review-crossfade">Crossfade <span id="review-crossfade-val" class="eyebrow">0.4s</span></label>
+                <input id="review-crossfade" type="range" min="0" max="0.8" step="0.1" value="0.4" aria-label="Crossfade duration" />
+              </div>
+              <div class="review-knob-row">
+                <label for="review-music-vol">Music Volume <span id="review-music-vol-val" class="eyebrow">25%</span></label>
+                <input id="review-music-vol" type="range" min="0" max="100" step="5" value="25" aria-label="Music volume" />
+              </div>
+            </div>
+          </div>
+          <div class="review-foot">
+            <span id="review-status" role="status"></span>
+            <button id="review-lock" type="button">Lock plan</button>
+            <button id="review-copy" type="button" class="primary"><svg data-icon="copy"></svg>Lock &amp; copy prompt</button>
+          </div>
+        </div>
       </div>
     </dialog>
     <main id="main">

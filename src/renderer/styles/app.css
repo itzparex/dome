@@ -41,7 +41,7 @@ body {
 }
 :root[data-theme='glass'] .segmented { background: var(--tint); } /* a see-through well, not a solid hole in the card */
 :root:is([data-theme='light'], [data-theme='glass']) :is(.window, #settings, #agent-status, .pop, .toast) { backdrop-filter: var(--frost); box-shadow: inset 0 1px 0 var(--edge), var(--shadow); }
-:root:is([data-theme='light'], [data-theme='glass']) :is(#settings-panel, #guide-panel) { background: var(--panel-2); backdrop-filter: var(--frost); }
+:root:is([data-theme='light'], [data-theme='glass']) :is(#settings-panel, #guide-panel, #review-panel) { background: var(--panel-2); backdrop-filter: var(--frost); }
 
 .eyebrow {
   font: 500 11px/var(--lead-label) var(--mono);
@@ -84,6 +84,8 @@ body:has(.files.dropping) header { -webkit-app-region: no-drag; }
 @media (max-width: 1180px) {
   #agent-status { width: var(--control-h); padding: 0; justify-content: center; }
   #agent-status :is(.faces, .name) { display: none; }
+  #review-open { width: var(--control-h); padding: 0; justify-content: center; }
+  #review-open .label { display: none; }
 }
 .win-buttons { align-self: center; display: flex; gap: 2px; } /* they end on the panels' right edge; caption buttons sit nearly touching, like the OS's own */
 .win-buttons button { width: calc(var(--control-h-icon) + 8px); /* caption buttons run wider than tall */ height: var(--control-h-icon); display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
@@ -116,13 +118,14 @@ iframe.export { position: fixed; top: 0; left: 0; border: 0; visibility: hidden;
 
 /* Projects: a pill button, then a divider, then the open Project's name (its size and fps dimmed). */
 #projects { position: relative; align-self: center; }
-/* The Guide (#27) is the header's other pill. */
-:is(#projects summary, #guide) { display: flex; align-items: center; gap: var(--control-gap); height: var(--control-h); padding: 0 var(--control-pad-x); border: 1.5px solid transparent; border-radius: 999px; background: var(--panel-2); color: var(--text); font: 500 13px/var(--lead-label) var(--sans); list-style: none; cursor: pointer; }
-#guide { align-self: center; }
+/* The Guide (#27) and Review Gate are the header's other pills. */
+:is(#projects summary, #guide, #review-open) { display: flex; align-items: center; gap: var(--control-gap); height: var(--control-h); padding: 0 var(--control-pad-x); border: 1.5px solid transparent; border-radius: 999px; background: var(--panel-2); color: var(--text); font: 500 13px/var(--lead-label) var(--sans); list-style: none; cursor: pointer; }
+#guide, #review-open { align-self: center; }
 #projects summary::-webkit-details-marker { display: none; }
-:is(#projects summary, #guide:not(:disabled)):hover { background: var(--panel); }
-#guide:disabled { opacity: 0.4; cursor: default; }
-#guide:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+:is(#projects summary, #guide:not(:disabled), #review-open:not(:disabled)):hover { background: var(--panel); }
+#guide:disabled, #review-open:disabled { opacity: 0.4; cursor: default; }
+#guide:focus-visible, #review-open:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+#review-open.locked { border-color: var(--accent); color: var(--accent); }
 #projects[open] summary { border-color: var(--accent); color: var(--accent); }
 #project { align-self: center; color: var(--text); font: 600 13px/var(--lead-label) var(--sans); }
 #project span { font: 500 11.5px/var(--lead-label) var(--mono); letter-spacing: var(--track-mono); color: var(--dim); }
@@ -217,11 +220,11 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 #settings-panel::backdrop { background: var(--scrim); }
 /* It grows in from a little smaller and fades out (#80). A plain transition, so closing mid-way turns it around from
    where it is; display and the top layer go only at the end of the exit, and a leaving panel takes no clicks. */
-:is(#settings-panel, #guide-panel), :is(#settings-panel, #guide-panel)::backdrop { transition-property: opacity, scale, display, overlay; transition-duration: var(--dur-m); transition-timing-function: var(--ease-spring); transition-behavior: allow-discrete; }
-:is(#settings-panel, #guide-panel):not([open]) { opacity: 0; scale: var(--pop-scale); pointer-events: none; }
-:is(#settings-panel, #guide-panel):not([open])::backdrop { opacity: 0; }
-@starting-style { :is(#settings-panel, #guide-panel)[open] { opacity: 0; scale: var(--pop-scale); } }
-@starting-style { :is(#settings-panel, #guide-panel)[open]::backdrop { opacity: 0; } }
+:is(#settings-panel, #guide-panel, #review-panel), :is(#settings-panel, #guide-panel, #review-panel)::backdrop { transition-property: opacity, scale, display, overlay; transition-duration: var(--dur-m); transition-timing-function: var(--ease-spring); transition-behavior: allow-discrete; }
+:is(#settings-panel, #guide-panel, #review-panel):not([open]) { opacity: 0; scale: var(--pop-scale); pointer-events: none; }
+:is(#settings-panel, #guide-panel, #review-panel):not([open])::backdrop { opacity: 0; }
+@starting-style { :is(#settings-panel, #guide-panel, #review-panel)[open] { opacity: 0; scale: var(--pop-scale); } }
+@starting-style { :is(#settings-panel, #guide-panel, #review-panel)[open]::backdrop { opacity: 0; } }
 /* Guide (#27): a window over the editor, in the Settings panel's motion; the steps are numbered rows, each naming its
    button as a chip drawn like the control. */
 #guide-panel { width: min(560px, calc(100vw - 96px)); max-height: calc(100dvh - 96px); max-width: none; margin: auto; padding: 0; border: 1.5px solid var(--frame); color: var(--text); box-shadow: var(--shadow); }
@@ -240,6 +243,54 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 #guide-panel li p > b { color: var(--text); font-weight: 600; }
 .button-name { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--panel-2); color: var(--text); font: 500 12px/var(--lead-label) var(--sans); white-space: nowrap; vertical-align: baseline; }
 .button-name svg { width: 13px; height: 13px; }
+/* Review Gate (#review-panel): live canvas preview + extracted video/image frames + 3 pacing variants + structured knobs. */
+#review-panel { width: min(1020px, calc(100vw - 64px)); height: min(760px, calc(100dvh - 64px)); max-width: none; max-height: none; margin: auto; padding: 0; border: 1.5px solid var(--frame); color: var(--text); box-shadow: var(--shadow); }
+#review-panel:not([open]) { display: none; }
+#review-panel:focus { outline: none; }
+#review-panel::backdrop { background: var(--scrim); }
+#review-panel .titlebar { gap: 10px; border-bottom: 1.5px solid var(--frame); padding: 12px 16px; }
+#review-panel #review-meta { margin-left: auto; }
+#review-lock-badge { padding: 2px 8px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); }
+#review-close { display: grid; place-items: center; width: var(--control-h); height: var(--control-h); border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+#review-close:hover { background: var(--panel-2); color: var(--text); }
+#review-close:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+.review-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 16px; padding: 16px; overflow: hidden; }
+.review-stage-col, .review-controls-col { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.review-controls-col { overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
+.review-preview-wrap { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 10px; border: 1.5px solid var(--frame); border-radius: var(--radius-card); background: var(--bg); overflow: hidden; }
+#review-preview { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.review-section { display: grid; gap: 6px; }
+#review-frames { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px; scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
+.review-frame-btn { flex: none; display: grid; justify-items: center; gap: 4px; padding: 6px; border: 1.5px solid var(--frame); border-radius: 10px; background: var(--panel-2); color: var(--text); cursor: pointer; }
+.review-frame-btn[aria-pressed='true'] { border-color: var(--accent); }
+.review-frame-btn .review-thumb { display: block; width: 64px; height: 64px; border-radius: 6px; background: var(--bg); }
+.review-frame-btn .eyebrow { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: var(--track-mono); }
+#review-variants { display: flex; width: 100%; padding: 2px; border: 1.5px solid var(--frame); border-radius: 10px; background: var(--bg); }
+#review-variants label { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 8px; border-radius: 7px; color: var(--muted); cursor: pointer; }
+#review-variants label:hover { color: var(--text); }
+#review-variants label:has(:checked) { background: var(--panel-2); color: var(--accent); }
+#review-variants input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
+#review-variants input:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+#review-variants .variant-name { font: 600 12px/var(--lead-label) var(--sans); }
+#review-variants .variant-meta { text-transform: none; letter-spacing: var(--track-mono); }
+#review-beats { display: grid; gap: 6px; max-height: 236px; overflow-y: auto; padding-right: 2px; scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
+.review-beat-btn { display: grid; gap: 3px; width: 100%; padding: 8px 10px; border: 1.5px solid var(--frame); border-radius: 10px; background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
+.review-beat-btn[aria-current='true'] { border-color: var(--accent); }
+.review-beat-btn .beat-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 600 12px/var(--lead-label) var(--sans); }
+.review-beat-btn .beat-sub { color: var(--muted); font-size: 12px; line-height: var(--lead-dense); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-knobs { display: grid; gap: 8px; padding: 10px 12px; border: 1.5px solid var(--frame); border-radius: var(--radius-card); background: var(--panel-2); }
+.review-knob-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; line-height: var(--lead-label); }
+.review-knob-row > div:first-child { display: grid; gap: 2px; }
+.review-knob-row > label { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.review-knob-row select { height: var(--control-h); padding: 0 var(--control-pad-x-small); border: 1.5px solid var(--frame); border-radius: 8px; background: var(--panel); color: var(--text); font: 500 var(--control-font)/var(--lead-label) var(--sans); }
+.review-knob-row input[type='range'] { width: 170px; accent-color: var(--accent); cursor: pointer; }
+#review-warnings { margin: 0; padding: 8px 12px; border: 1.5px solid var(--warn); border-radius: 10px; background: var(--panel-2); color: var(--warn); font-size: 12px; line-height: var(--lead-dense); }
+.review-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1.5px solid var(--frame); }
+#review-status { margin-right: auto; color: var(--accent); font-size: 12px; line-height: var(--lead-dense); }
+.review-foot button:not(.primary) { height: var(--control-h); padding: 0 var(--control-pad-x); border: 1.5px solid var(--frame); border-radius: 999px; background: none; color: var(--text); font: 600 var(--control-font)/var(--lead-label) var(--sans); cursor: pointer; }
+.review-foot #review-copy { display: flex; align-items: center; gap: var(--control-gap); }
+#setup-review { display: inline-flex; align-items: center; gap: var(--control-gap); justify-self: center; margin-top: 4px; }
+@media (max-width: 780px) { .review-body { grid-template-columns: 1fr; overflow: auto; } }
 /* "Results depend on the AI model you use" (#27): quiet, never a warning colour. */
 .model-warning { margin: 0; color: var(--dim); font-size: 12px; line-height: var(--lead-label); }
 #view .titlebar .model-warning { flex: none; margin-right: 10px; white-space: nowrap; }
@@ -891,7 +942,7 @@ body:has(.files.dropping) #drop-overlay { display: grid; opacity: 1; scale: 1; p
 @media (prefers-reduced-motion: reduce) {
   :root { --press-scale: 1; --pop-scale: 1; --pop-from: 1; }
   *, ::before, ::after { transition-property: opacity !important; }
-  :is(#settings-panel, #guide-panel), :is(#settings-panel, #guide-panel)::backdrop { transition-property: opacity, display, overlay !important; } /* its fade out still ends in display: none */
+  :is(#settings-panel, #guide-panel, #review-panel), :is(#settings-panel, #guide-panel, #review-panel)::backdrop { transition-property: opacity, display, overlay !important; } /* its fade out still ends in display: none */
   :is(button, summary), :is(button, summary):active:not(:disabled) { transition: none; } /* the press spring would otherwise carry a disabled button's opacity change */
   :is(button, summary):active:not(:disabled) { filter: brightness(var(--press-tone)); }
   .lanes > div > .remove { transition: none; } /* its lane row's spring rule outranks the button rule above */
