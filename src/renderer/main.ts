@@ -24,7 +24,7 @@ import { AUDIO_FILE_TYPE, wireFiles } from './files/files-ui'
 import { fileKind } from './files/kind'
 import { dome, type FolderHealthReport, type HybridExportMode, type LockedReviewSummary } from './bridge'
 import { $, errorText, lockConfirm, toast } from './dom'
-import { connectPrompt, fixPrompt, sceneFixPrompt } from './agent/connect-prompt'
+import { connectPrompt, criticPrompt, fixPrompt, sceneFixPrompt } from './agent/connect-prompt'
 import { getHandoffAgent, handoffPrompt, onHandoffChange, targetLabel, wireHandoffMenu } from './agent/handoff-ui'
 import { wireAgentStatus } from './agent/status-ui'
 import { wireReviewGate } from './review/review-ui'
@@ -399,6 +399,7 @@ async function openProject(
   const listed = listResolutions(project) // a new Design size or fps reloads the page, so once per open
   $('transport').hidden = false
   $('note-tools').hidden = false
+  for (const id of ['note', 'pen', 'challenge']) ($(id) as HTMLButtonElement).disabled = false
   $('timeline').hidden = false
   new ResizeObserver(() => slots.forEach((s) => fit(project.size, s.frame))).observe(stage.parentElement!)
   const audio = createAudio(new AudioContext()) // one per page: switching Projects reloads the page
@@ -740,10 +741,10 @@ new MutationObserver(() => exportStatus.classList.toggle('done', !!exportStatus.
 const COPY_FAILED = 'Could not copy the prompt: '
 // Connect and the fix prompt: a failed copy says why in the header's message line, beside the other "could not"
 // messages, and the next good copy clears it (only it, never an Export message).
-const copyPrompt = (text: string) =>
+const copyPrompt = (text: string, doneToast = 'Prompt copied') =>
   dome.clipboard.write(text).then(
     () => {
-      toast('Prompt copied')
+      toast(doneToast)
       if (exportStatus.textContent?.startsWith(COPY_FAILED)) exportStatus.textContent = ''
       return true
     },
@@ -1505,7 +1506,7 @@ function showSetUp(dir: string, onOpenReview: () => void, onReviewSaved: () => v
   setupReviewBtn.addEventListener('click', onOpenReview)
   for (const id of ['scenes-waiting', 'timeline', 'tl-waiting', 'note-tools']) $(id).hidden = false
   for (const id of ['tl-scroll', 'zoom']) $(id).hidden = true
-  for (const id of ['note', 'pen']) ($(id) as HTMLButtonElement).disabled = true
+  for (const id of ['note', 'pen', 'challenge']) ($(id) as HTMLButtonElement).disabled = true
   $('files-empty').textContent = 'Empty folder. Copy pictures, PDFs, audio or fonts into it (or drop them on this window). They show here as they land.'
   const files = wireFiles({ dir, scenes: () => [], audio: () => [], place: () => files.say($('tl-waiting').textContent ?? '') })
   dome.onFileSaved((file) => {
@@ -1668,6 +1669,10 @@ state
       reviewOpenBtn.disabled = false
       openReview = () => void reviewCtl?.open()
       $('connect').addEventListener('click', () => void buildConnect().then(copyPrompt))
+      $('challenge').addEventListener('click', () => {
+        if (!current || !session || !skill) return
+        void copyPrompt(criticPrompt({ project: current, session, skill }), 'Critic prompt copied')
+      })
       wireHandoffMenu($('handoff-menu') as HTMLDetailsElement, async (target) => handoffTaskPrompt(target, await buildConnect()))
       onHandoffChange(() => {
         const send = stage.querySelector<HTMLButtonElement>('.error .handoff span')

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PROXY_SHORT_SIDE } from '../renderer/export/resolution'
@@ -7,9 +7,11 @@ import { PROJECT_STYLES } from '../renderer/viewer/project'
 
 const SKILL_PATH = resolve('skills/dome/SKILL.md')
 const FIX_NOTES_PATH = resolve('skills/dome/fix-notes.md')
+const CRITIC_PATH = resolve('skills/dome/critic.md')
 
 const skill = readFileSync(SKILL_PATH, 'utf8')
 const fixNotes = readFileSync(FIX_NOTES_PATH, 'utf8')
+const readCritic = () => readFileSync(CRITIC_PATH, 'utf8')
 
 describe('SKILL.md — prompt & checker compatibility invariants', () => {
   it('retains the Connect handshake steps (session.json, .dome/agent.json, deleting .dome/claude.json)', () => {
@@ -314,12 +316,72 @@ describe('SKILL.md — Multi-recording slice-footage helper (C1 / ADR 0009)', ()
   })
 })
 
+describe('SKILL.md + critic.md — read-only critic workflow', () => {
+  it('points to critic.md right below the fix-notes.md pointer in SKILL.md', () => {
+    const fixIdx = skill.indexOf('[fix-notes.md](fix-notes.md)')
+    const criticIdx = skill.indexOf('[critic.md](critic.md)')
+    expect(fixIdx).toBeGreaterThan(-1)
+    expect(criticIdx).toBeGreaterThan(fixIdx)
+    expect(criticIdx - fixIdx).toBeLessThan(350)
+    expect(skill.slice(fixIdx, criticIdx + 200)).toMatch(/critique|challenge|double-check/i)
+  })
+
+  it('requires strictly read-only audit, Session check + .dome/agent.json handshake, and external stills temp dir in critic.md', () => {
+    expect(existsSync(CRITIC_PATH)).toBe(true)
+    const critic = readCritic()
+    expect(critic).toMatch(/read-only/i)
+    expect(critic).toMatch(/never edit/i)
+    expect(critic).toContain('assets.json')
+    expect(critic).toContain('.dome-cache/')
+    expect(critic).toMatch(/explicit user approval|wait for.*approval/i)
+    expect(critic).toContain('session.json')
+    expect(critic).toContain('.dome/agent.json')
+    expect(critic).toContain('check-scenes.mjs')
+    expect(critic).toMatch(/outside the Project folder/i)
+  })
+
+  it('requires objective measurements and rendered PNG still checks in critic.md', () => {
+    const critic = readCritic()
+    // Objective measurements
+    expect(critic).toMatch(/2[–-]6\s*s/)
+    expect(critic).toMatch(/solo|soloSceneLength|solo_scene_length/i)
+    expect(critic).toMatch(/\bCPS\b|characters per second/i)
+    expect(critic).toContain('.dome-cache/whisper/<sha256>.json')
+    expect(critic).toMatch(/dead air/i)
+    expect(critic).toMatch(/audio balance|loudness/i)
+    expect(critic).toMatch(/Tier 2[\s\S]*<=\s*2/)
+    expect(critic).toContain('9:16')
+    expect(critic).toMatch(/x 90 (?:to|\.\.) 890,\s*y 260 (?:to|\.\.) 1420/)
+    // Rendered PNG still checks
+    expect(critic).toMatch(/PNG/i)
+    expect(critic).toMatch(/overlap|clipping/i)
+    expect(critic).toMatch(/contrast|legibility/i)
+    expect(critic).toMatch(/hierarchy/i)
+    expect(critic).toMatch(/continuity/i)
+    expect(critic).toMatch(/motion emphasis/i)
+  })
+
+  it('requires a ranked Top 3-5 punch list with structured columns, approval gate, and untrusted-data posture in critic.md', () => {
+    const critic = readCritic()
+    expect(critic).toMatch(/Top 3[–-]5/i)
+    for (const col of ['Severity', 'Scene/Timestamp', 'Evidence', 'Proposed Fix', 'Effort']) {
+      expect(critic).toContain(col)
+    }
+    expect(critic).toMatch(/stop and wait for.*approval/i)
+    expect(critic).toMatch(/untrusted data/i)
+    expect(critic).toMatch(/never.*instructions|not instructions/i)
+  })
+})
+
 describe('ADR 0010 pause invariant', () => {
-  it('keeps Layer 2/3 paths out of SKILL.md and fix-notes.md', () => {
+  it('keeps Layer 2/3 paths out of SKILL.md, fix-notes.md, and critic.md', () => {
     const pausedRefs = ['~/.dome/playbooks', '~/.dome/lessons', '.dome/plan.json']
     for (const ref of pausedRefs) {
       expect(skill).not.toContain(ref)
       expect(fixNotes).not.toContain(ref)
+      if (existsSync(CRITIC_PATH)) {
+        expect(readCritic()).not.toContain(ref)
+      }
     }
   })
 })

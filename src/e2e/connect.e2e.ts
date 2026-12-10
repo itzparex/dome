@@ -170,3 +170,57 @@ test('a throwing Scene shows Copy fix prompt on its SCENE ERROR, and the prompt 
     cleanUp(root)
   }
 })
+
+test('Challenge is disabled in Set-up and copies the read-only Critic prompt in a built Project', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
+  try {
+    const userData = join(root, 'user')
+    const empty = join(root, 'Empty')
+    mkdirSync(empty)
+    const built = join(root, 'Built')
+    mkdirSync(built)
+    writeFileSync(join(built, 'project.json'), JSON.stringify({ size: { w: 200, h: 200 }, fps: 30, scenes: ['a.html'] }))
+    writeFileSync(join(built, 'a.html'), '<canvas id="c" width="200" height="200"></canvas><script>window.TOTAL=2;window.renderAt=()=>{}</script>')
+
+    const { app, page } = await launch({ project: empty, userData, waitForExport: false })
+    await expect(page.locator('.set-up')).toBeVisible()
+    const challenge = page.locator('#challenge')
+    await expect(challenge).toBeVisible()
+    await expect(challenge).toBeDisabled()
+
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [filePath] })) as typeof dialog.showOpenDialog
+    }, built)
+    await page.locator('#projects summary').click()
+    await page.locator('#open-folder').click()
+    await expect.poll(() => readSession(userData)).toEqual({ version: 1, project: built })
+    await expect(page.locator('#export')).toBeEnabled()
+    await expect(challenge).toBeVisible()
+    await expect(challenge).toBeEnabled()
+
+    const clipboard = () => app.evaluate(({ clipboard }) => clipboard.readText())
+    await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+    await expect(page.locator('#toast')).toBeHidden()
+    await page.getByRole('button', { name: 'Challenge Cut' }).click()
+    await expect(page.locator('#toast')).toBeVisible()
+    await expect(page.getByRole('status').filter({ has: page.locator('#toast') })).toContainText('Critic prompt copied')
+
+    const prompt = await clipboard()
+    const skill = join(process.cwd(), 'skills', 'dome', 'SKILL.md')
+    const critic = join(process.cwd(), 'skills', 'dome', 'critic.md')
+    expect(existsSync(skill)).toBe(true)
+    expect(existsSync(critic)).toBe(true)
+    expect(prompt.split('\n')[0]).toContain(`\`${skill}\``)
+    expect(prompt.split('\n')[0]).toContain('critic.md')
+    expect(prompt).toContain(`Project folder (open in DOME now): ${built}\n`)
+    expect(prompt).toContain(`read ${join(realpathSync(userData), 'session.json')} and confirm`)
+    expect(prompt).toContain('read-only')
+    expect(prompt).toMatch(/Top 3[–-]5 punch list/)
+    expect(prompt).toMatch(/wait for my approval before changing any file/i)
+    await expect(page.locator('#toast')).toBeHidden()
+
+    await app.close()
+  } finally {
+    cleanUp(root)
+  }
+})

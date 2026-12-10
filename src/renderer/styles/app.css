@@ -701,8 +701,12 @@ main:has(> .timeline[hidden]) { grid-template-rows: minmax(0, 1fr); } /* no empt
   .connect .via { display: none; }
 }
 /* Before the Scene name or the Note tools shorten, the model warning goes: the empty editor and the Guide still say it. */
-@container (max-width: 700px) {
+@container (max-width: 840px) {
   #view .titlebar .model-warning { display: none; }
+}
+@container (max-width: 580px) {
+  #challenge .label { display: none; }
+  #view #challenge { padding: 0 var(--control-pad-x-small); }
 }
 @container (max-width: 500px) {
   #handoff-menu .label { display: none; }
