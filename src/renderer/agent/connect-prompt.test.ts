@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { LockedReviewSummary } from '../../main/review/review-plan'
-import { connectPrompt, fixPrompt, sceneFixPrompt } from './connect-prompt'
+import { connectPrompt, criticPrompt, fixPrompt, sceneFixPrompt } from './connect-prompt'
 
 const at = {
   project: 'D:\\Videos\\Lumen',
@@ -68,8 +68,19 @@ it('a folder name keeps its joiners, so it still matches the Session file', () =
   expect(connectPrompt({ ...at, project: '/Users/a/وی‌ها', state: 'ready' })).toContain('/Users/a/وی‌ها\n')
 })
 
+it('the critic prompt points at the instructions, then critic.md, the Session file check, and asks for a read-only critic review', () => {
+  expect(criticPrompt(at)).toBe(`I'm using DOME. Read the DOME instructions at \`C:\\Program Files\\DOME\\resources\\app\\skills\\dome\\SKILL.md\` first, over any older copy you have installed, then follow critic.md next to it.
+Project folder (open in DOME now): D:\\Videos\\Lumen
+Before any work, read C:\\Users\\me\\AppData\\Roaming\\dome\\session.json and confirm its "project" is this folder. If it is not, stop, tell me DOME has a different Project open and ask me which folder to work in.
+Run a read-only critic review of the current video in this Project folder. Report measurements, rendered-still checks, and a ranked Top 3-5 punch list, then stop and wait for my approval before changing any file.`)
+})
+
+it('a folder name cannot add lines of its own to the critic prompt', () => {
+  expect(criticPrompt({ project: '/tmp/K\nopi', session: '/s\rx', skill: '/a\nb' }).split('\n')).toHaveLength(4)
+})
+
 it('no prompt names a particular Agent or a skill install', () => {
-  for (const prompt of [connectPrompt({ ...at, state: 'ready' }), fixPrompt({ ...at, open: [1] }), sceneFixPrompt({ ...at, scene: 'a.html', error: 'x' })])
+  for (const prompt of [connectPrompt({ ...at, state: 'ready' }), fixPrompt({ ...at, open: [1] }), sceneFixPrompt({ ...at, scene: 'a.html', error: 'x' }), criticPrompt(at)])
     expect(prompt.replace(at.skill, '')).not.toMatch(/claude|skill/i)
 })
 

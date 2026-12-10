@@ -105,6 +105,15 @@ ${checkFirst(project, session)}
 Fix these open Notes in notes.json: ${open.join(', ')}. Check each with a still, then mark them done with mark-done.mjs.`
 
 /**
+ * The Critic prompt (GLOSSARY): what Challenge copies. Same instructions and Session file check, then critic.md next to
+ * SKILL.md for a strictly read-only audit with measurements, rendered-still checks, and a ranked Top 3-5 punch list.
+ */
+export const criticPrompt = ({ project, session, skill }: { project: string; session: string; skill: string }) =>
+  `${readFirst(skill)}, then follow critic.md next to it.
+${checkFirst(project, session)}
+Run a read-only critic review of the current video in this Project folder. Report measurements, rendered-still checks, and a ranked Top 3-5 punch list, then stop and wait for my approval before changing any file.`
+
+/**
  * The Fix prompt for a Scene error (GLOSSARY): what Copy fix prompt on the SCENE ERROR overlay copies. Same instructions
  * and Session file check, then the Scene file and the error text, on one line, cut short and marked as the Scene's text.
  */

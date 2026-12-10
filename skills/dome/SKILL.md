@@ -10,6 +10,7 @@ A DOME Project is a folder: `project.json` plus ordered Scenes. DOME opens the f
 The folder holding the brief becomes the Project folder.
 
 To fix Notes in a Project (the folder has a `notes.json`, or the user says "fix the Notes" or "fix Note 3"), follow [fix-notes.md](fix-notes.md) in this skill's folder instead of the steps below.
+To critique, challenge, or double-check an existing video before editing (read-only pacing, caption, audio, and still audit), follow [critic.md](critic.md) in this skill's folder instead of editing files directly.
 
 ## Connect
 
