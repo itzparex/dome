@@ -26,6 +26,7 @@ import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-
 import { ingestProject } from './ingest'
 import { ensureProjectManifest } from './orchestration/export-preflight'
 import { isDomeCachePath } from './proxies/proxies'
+import { inspectReviewGate, saveReviewGate, type ReviewKnobs } from './review/review-plan'
 import { writeSession } from './session-file'
 import { handleUpdates } from './updates'
 import { blurs, ground, readSettings, withHandoffAgent, withIdleMinutes, withTheme, writeSettings, type Settings } from './settings'
@@ -84,6 +85,7 @@ function useProject(win: BrowserWindow, dir: string) {
     if (file === 'notes.json' && ownNotesWrite(watched)) return
     if (file === 'project.json' && ownWrite(join(watched, 'project.json'))) return // the Timeline's own edits
     if (file === 'assets.json' && ownWrite(join(watched, 'assets.json'))) return // the doctor pass's own manifest (#63 runtime enforcement)
+    if (file === '.dome/review.json' && ownWrite(join(watched, '.dome/review.json'))) return
     // The rest of the app's own writes: temp files, Note pictures, an Export's scratch. Not Claude activity (ADR 0005).
     if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-(export|hybrid)-/.test(file) || isDomeCachePath(file)) return
     // An Export's MP4 saved in the Project: Files lists it, but it is the app's own (own = true, not Claude activity).
@@ -275,6 +277,13 @@ function handleProjectFiles() {
   handle('files:list', async () => listFiles(await dir()))
   handle('project:manifest', async () => ensureProjectManifest(await dir()))
   handle('project:audio', async (_e, list: unknown) => writeAudio(await dir(), list))
+  handle('review:inspect', async (_e, knobs: unknown) =>
+    inspectReviewGate(await dir(), {
+      dataDir: app.getPath('userData'),
+      draftKnobs: knobs && typeof knobs === 'object' && !Array.isArray(knobs) ? (knobs as Partial<ReviewKnobs>) : undefined,
+    }),
+  )
+  handle('review:save', async (_e, req: unknown) => saveReviewGate(await dir(), req))
   // Not while an Export writes its file. The page turns the trash off for the whole Export, from the click on.
   handle('project:delete-scene', async (_e, index: unknown, file: unknown) => {
     if (exporting() || isHybridExporting()) throw new Error('Delete Scenes once the Export is done')

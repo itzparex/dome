@@ -14,6 +14,7 @@ import { ownLanded, ownTemp, ownWrite } from '../main/owned-writes'
 import { copyIn, deleteScene, listFiles, writeAudio } from '../main/project-files'
 import { isDomeCachePath } from '../main/proxies/proxies'
 import { addRecent, removeRecent } from '../main/recent-projects'
+import { inspectReviewGate, saveReviewGate, type ReviewKnobs } from '../main/review/review-plan'
 import {
   injectSceneBootstrap,
   isBlockedSceneProjectPath,
@@ -287,6 +288,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
       if (file === 'notes.json' && ownNotesWrite(watched)) return
       if (file === 'project.json' && ownWrite(join(watched, 'project.json'))) return
       if (file === 'assets.json' && ownWrite(join(watched, 'assets.json'))) return
+      if (file === '.dome/review.json' && ownWrite(join(watched, '.dome/review.json'))) return
       if (ownTemp(file) || /^notes\/note-\d+\.png$/.test(file) || /(^|\/)\.dome-(export|hybrid)-/.test(file) || isDomeCachePath(file)) return
       broadcastFileSaved(file, ownLanded(join(watched, file)))
     })
@@ -439,6 +441,23 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
 
       if (method === 'GET' && path === '/api/project/manifest') {
         return sendJson(res, 200, await ensureProjectManifest(requireProjectDir()))
+      }
+
+      if (method === 'POST' && path === '/api/review/inspect') {
+        const dir = requireProjectDir()
+        const body = await readJson(req)
+        const rawKnobs = 'knobs' in body ? body.knobs : body
+        const draftKnobs =
+          rawKnobs && typeof rawKnobs === 'object' && !Array.isArray(rawKnobs)
+            ? (rawKnobs as Partial<ReviewKnobs>)
+            : undefined
+        return sendJson(res, 200, await inspectReviewGate(dir, { dataDir, draftKnobs }))
+      }
+
+      if (method === 'POST' && path === '/api/review/save') {
+        const dir = requireProjectDir()
+        const body = await readJson(req)
+        return sendJson(res, 200, await saveReviewGate(dir, body))
       }
 
       if (method === 'GET' && path === '/api/files/list') {

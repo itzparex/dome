@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch } from './launch'
@@ -242,4 +243,240 @@ test('the harness NEAR copy matches main.ts', () => {
   const m = src.match(/const NEAR = (\d+)/)
   expect(m, 'main.ts no longer defines `const NEAR = <digits>` — update knob-latency.e2e.ts').toBeTruthy()
   expect(Number(m![1])).toBe(NEAR_PX)
+})
+
+interface ReviewProbeEv {
+  type: string
+  t: number
+  x: number
+  key: string
+  val: string
+}
+
+interface ReviewProbeSample {
+  t: number
+  val: string
+  checksum: number
+}
+
+interface ReviewProbe {
+  events: ReviewProbeEv[]
+  samples: ReviewProbeSample[]
+  armed: boolean
+}
+
+test('times Review Gate structured scene-knob drag and arrow paths against the 1 s bar', async () => {
+  const dir = join(tmpdir(), `dome-review-knob-latency-${Date.now()}`)
+  mkdirSync(dir, { recursive: true })
+  execFileSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=#d9534f:size=360x640:rate=30:duration=2',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-preset',
+      'ultrafast',
+      join(dir, 'clip.mp4'),
+    ],
+    { stdio: 'pipe', timeout: 30_000 },
+  )
+  writeFileSync(join(dir, 'vo-intro.wav'), wav(4))
+  writeFileSync(
+    join(dir, 'scene-1.html'),
+    '<canvas id="c" width="1080" height="1920"></canvas><script>window.TOTAL=3;window.renderAt=()=>{}</script>',
+  )
+  writeFileSync(
+    join(dir, 'project.json'),
+    JSON.stringify({
+      name: 'ReviewKnobLatency',
+      size: { w: 1080, h: 1920 },
+      fps: 30,
+      scenes: ['scene-1.html'],
+      audio: [{ file: 'vo-intro.wav', start: 0 }],
+    }),
+  )
+
+  const { app, page } = await launch({ project: dir })
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.locator('#review-open').click()
+    await expect(page.locator('#review-panel')).toBeVisible()
+    await expect(page.locator('#review-frames .review-frame-btn')).toHaveCount(2)
+    await page.waitForTimeout(250) // allow initial sprite image decode & preview paint to settle
+
+    await page.evaluate(() => {
+      const w = window as unknown as { __reviewProbe?: ReviewProbe }
+      const p: ReviewProbe = { events: [], samples: [], armed: true }
+      w.__reviewProbe = p
+      const slider = document.getElementById('review-caption-y') as HTMLInputElement
+      const preview = document.getElementById('review-preview') as HTMLCanvasElement
+      const checksum = () => {
+        const data = preview.getContext('2d')!.getImageData(0, 0, preview.width, preview.height).data
+        let h = 2166136261
+        for (let i = 0; i < data.length; i += 32) {
+          h ^= data[i] + (data[i + 1] << 8) + (data[i + 2] << 16)
+          h = Math.imul(h, 16777619)
+        }
+        return h >>> 0
+      }
+      for (const type of ['pointerdown', 'pointermove', 'pointerup', 'input', 'keydown']) {
+        slider.addEventListener(
+          type,
+          (e) => {
+            if (!p.armed) return
+            const pe = e as PointerEvent
+            p.events.push({
+              type,
+              t: performance.now(),
+              x: typeof pe.clientX === 'number' ? pe.clientX : 0,
+              key: (e as KeyboardEvent).key ?? '',
+              val: slider.value,
+            })
+          },
+          true,
+        )
+      }
+      const tick = () => {
+        if (!p.armed) return
+        p.samples.push({ t: performance.now(), val: slider.value, checksum: checksum() })
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    await page.waitForTimeout(200)
+
+    const slider = page.locator('#review-caption-y')
+    const valOf = () => slider.inputValue()
+    const dragFollowMs: number[] = []
+    const dragCommitMs: number[] = []
+    const arrowFollowMs: number[] = []
+
+    const dragTrials: Array<{ v0: string; downT?: number; firstInputT?: number; upT?: number; baseSum?: number; vEnd?: string }> = []
+    for (let i = 0; i < TRIALS; i++) {
+      const v0 = await valOf()
+      const b = (await slider.boundingBox())!
+      const fromRatio = i % 2 === 0 ? 0.25 : 0.75
+      const toRatio = i % 2 === 0 ? 0.75 : 0.25
+      const y = b.y + b.height / 2
+      await page.mouse.move(b.x + b.width * fromRatio, y)
+      await page.mouse.down()
+      for (let s = 1; s <= 10; s++) {
+        await page.mouse.move(b.x + b.width * (fromRatio + ((toRatio - fromRatio) * s) / 10), y)
+      }
+      await page.mouse.up()
+      await expect.poll(valOf, { timeout: 5_000 }).not.toBe(v0)
+      const vEnd = await valOf()
+      dragTrials.push({ v0, vEnd })
+      await page.waitForTimeout(150)
+    }
+
+    const arrowTrials: Array<{ v0: string; vEnd?: string }> = []
+    for (let i = 0; i < TRIALS; i++) {
+      const v0 = await valOf()
+      await slider.focus()
+      await page.keyboard.press(i % 2 === 0 ? 'ArrowRight' : 'ArrowLeft')
+      await expect.poll(valOf, { timeout: 5_000 }).not.toBe(v0)
+      arrowTrials.push({ v0, vEnd: await valOf() })
+      await page.waitForTimeout(150)
+    }
+
+    const probe = await page.evaluate(() => {
+      const p = (window as unknown as { __reviewProbe: ReviewProbe }).__reviewProbe
+      p.armed = false
+      return p
+    })
+
+    // Partition drag groups (pointerdown .. pointerup) and keydown arrow events
+    const dragGroups: ReviewProbeEv[][] = []
+    for (const e of probe.events) {
+      if (e.type === 'keydown') continue
+      if (e.type === 'pointerdown') dragGroups.push([e])
+      else if (dragGroups.length && dragGroups[dragGroups.length - 1].at(-1)?.type !== 'pointerup') {
+        dragGroups[dragGroups.length - 1].push(e)
+      }
+    }
+    const keyEvents = probe.events.filter((e) => e.type === 'keydown' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft'))
+    expect(dragGroups).toHaveLength(TRIALS)
+    expect(keyEvents).toHaveLength(TRIALS)
+
+    for (let i = 0; i < TRIALS; i++) {
+      const g = dragGroups[i]
+      const down = g.find((e) => e.type === 'pointerdown')!
+      const up = g.find((e) => e.type === 'pointerup')!
+      const baseSample = [...probe.samples].reverse().find((s) => s.t < down.t)!
+      const firstChange = g.find((e) => e.type === 'input' && e.val !== baseSample.val) ?? g.find((e) => e.type === 'pointermove')!
+      const firstPaint = probe.samples.find((s) => s.t >= firstChange.t && s.checksum !== baseSample.checksum)
+      expect(firstPaint, `drag ${i + 1} never repainted #review-preview`).toBeDefined()
+      dragFollowMs.push(+(firstPaint!.t - firstChange.t).toFixed(1))
+
+      const finalSample = probe.samples.find((s) => s.t >= up.t && s.val === dragTrials[i].vEnd && s.checksum !== baseSample.checksum)
+      expect(finalSample, `drag ${i + 1} never committed settled canvas frame`).toBeDefined()
+      dragCommitMs.push(+(finalSample!.t - up.t).toFixed(1))
+    }
+
+    for (let i = 0; i < TRIALS; i++) {
+      const ev = keyEvents[i]
+      const baseSample = [...probe.samples].reverse().find((s) => s.t < ev.t)!
+      const paint = probe.samples.find((s) => s.t >= ev.t && s.val === arrowTrials[i].vEnd && s.checksum !== baseSample.checksum)
+      expect(paint, `arrow ${i + 1} never repainted #review-preview`).toBeDefined()
+      arrowFollowMs.push(+(paint!.t - ev.t).toFixed(1))
+    }
+
+    const stats = (xs: number[]) => {
+      const sorted = [...xs].sort((a, b) => a - b)
+      return { n: sorted.length, median_ms: sorted[Math.floor(sorted.length / 2)] ?? null, max_ms: sorted.at(-1) ?? null }
+    }
+
+    const reviewStats = {
+      'review-knob-drag-follow (captionY input -> preview pixels)': stats(dragFollowMs),
+      'review-knob-commit-release (pointerup -> settled preview pixels)': stats(dragCommitMs),
+      'review-knob-arrow (keydown -> preview pixels)': stats(arrowFollowMs),
+    }
+    for (const [label, s] of Object.entries(reviewStats)) {
+      console.log(`${label}: median ${s.median_ms} ms, max ${s.max_ms} ms, n=${s.n} — vs ${BAR_MS} ms bar: ${s.max_ms !== null && s.max_ms < BAR_MS ? 'PASS' : 'FAIL'}`)
+      expect(s.max_ms).not.toBeNull()
+      expect(s.max_ms!).toBeLessThan(BAR_MS)
+    }
+
+    mkdirSync('.scratch', { recursive: true })
+    let existing: Record<string, unknown> = { bar_ms: BAR_MS, near_px: NEAR_PX, paths: {} }
+    if (existsSync('.scratch/knob-latency.json')) {
+      try {
+        existing = JSON.parse(readFileSync('.scratch/knob-latency.json', 'utf8')) as Record<string, unknown>
+      } catch {
+        // overwrite unreadable scratch file
+      }
+    }
+    const existingPaths = (existing.paths as Record<string, unknown> | undefined) ?? {}
+    writeFileSync(
+      '.scratch/knob-latency.json',
+      JSON.stringify(
+        {
+          ...existing,
+          paths: { ...existingPaths, ...reviewStats },
+          review_knob: {
+            bar_ms: BAR_MS,
+            drag_follow_ms: dragFollowMs,
+            commit_release_ms: dragCommitMs,
+            arrow_ms: arrowFollowMs,
+            stats: reviewStats,
+          },
+        },
+        null,
+        2,
+      ),
+    )
+  } finally {
+    await app.close().catch(() => {})
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
+  }
 })

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import type { LockedReviewSummary } from '../../main/review/review-plan'
 import { connectPrompt, fixPrompt, sceneFixPrompt } from './connect-prompt'
 
 const at = {
@@ -70,4 +71,95 @@ it('a folder name keeps its joiners, so it still matches the Session file', () =
 it('no prompt names a particular Agent or a skill install', () => {
   for (const prompt of [connectPrompt({ ...at, state: 'ready' }), fixPrompt({ ...at, open: [1] }), sceneFixPrompt({ ...at, scene: 'a.html', error: 'x' })])
     expect(prompt.replace(at.skill, '')).not.toMatch(/claude|skill/i)
+})
+
+const lockedPlan: LockedReviewSummary = {
+  selectedVariant: 'snappy',
+  variantLabel: 'Fast Cut',
+  knobs: {
+    style: 'aroll-broll-captions',
+    aspect: '9:16',
+    fps: 30,
+    safeZone: true,
+    captionY: 68,
+    captionScale: 110,
+    crossfadeSec: 0.4,
+    musicVolume: 20,
+  },
+  size: { w: 1080, h: 1920 },
+  totalDurationSec: 5.8,
+  transitions: [0.4],
+  beats: [
+    {
+      id: 'scene-1',
+      index: 0,
+      file: 'scene-1.js',
+      tier: 'tier2',
+      role: 'hook',
+      durationSec: 2.9,
+      frames: 87,
+      overlapInSec: 0,
+      overlapOutSec: 0.4,
+      soloDurationSec: 2.5,
+      soloFrames: 75,
+      startSec: 0,
+      endSec: 2.9,
+      assetFile: 'clip.mp4',
+      sampleId: 'clip.mp4#0',
+      timestampSec: 0,
+      captionExcerpt: 'Welcome to\nDOME',
+    },
+    {
+      id: 'scene-2',
+      index: 1,
+      file: 'scene-2.json',
+      tier: 'tier1',
+      role: 'cta',
+      durationSec: 2.9,
+      frames: 87,
+      overlapInSec: 0.4,
+      overlapOutSec: 0,
+      soloDurationSec: 2.5,
+      soloFrames: 75,
+      startSec: 2.9,
+      endSec: 5.8,
+      assetFile: 'card.png',
+      sampleId: 'card.png#0',
+      timestampSec: 0,
+      captionExcerpt: 'Ship faster',
+    },
+  ],
+}
+
+it('keeps output identical when reviewPlan is null/undefined and appends locked plan + beat schedule when present', () => {
+  expect(connectPrompt({ ...at, state: 'set-up', reviewPlan: null })).toBe(connectPrompt({ ...at, state: 'set-up' }))
+  const withPlan = connectPrompt({ ...at, state: 'set-up', reviewPlan: lockedPlan })
+  expect(withPlan.startsWith(connectPrompt({ ...at, state: 'set-up' }) + '\n')).toBe(true)
+  expect(withPlan).toContain('.dome/review.json')
+  expect(withPlan).toContain('aroll-broll-captions')
+  expect(withPlan).toContain('9:16 (1080x1920 @ 30 fps)')
+  expect(withPlan).toContain('safeZone=on')
+  expect(withPlan).toContain('snappy (Fast Cut)')
+  expect(withPlan).toContain('captionY=68%')
+  expect(withPlan).toContain('captionScale=110%')
+  expect(withPlan).toContain('crossfadeSec=0.4s')
+  expect(withPlan).toContain('musicVolume=20%')
+  expect(withPlan).toContain('scene-1 (scene-1.js, tier2, 2.9s / 87F')
+  expect(withPlan).toContain('scene-2 (scene-2.json, tier1, 2.9s / 87F')
+  expect(withPlan).toContain('Welcome to?DOME')
+  expect(withPlan.replace(at.skill, '')).not.toMatch(/claude|skill/i)
+})
+
+it('bounds long captionExcerpt fields to 160 characters plus ellipsis in locked review prompts', () => {
+  const longBeat = {
+    ...lockedPlan.beats[0],
+    captionExcerpt: 'a'.repeat(159) + '\u{1f600}'.repeat(10),
+  }
+  const prompt = connectPrompt({
+    ...at,
+    state: 'set-up',
+    reviewPlan: { ...lockedPlan, beats: [longBeat] },
+  })
+  expect(prompt).toContain(`caption="${'a'.repeat(159)}\u{1f600}..."`)
+  expect(prompt).not.toContain('\u{1f600}\u{1f600}')
 })
