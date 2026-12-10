@@ -8,6 +8,7 @@ import { inspectProject, type AssetsManifest } from '../doctor/doctor'
 import { staysUnder } from '../file-under'
 import { ingestProject } from '../ingest'
 import { findTier2LimitViolation } from '../scene-sandbox'
+import { readTier2Sources, validateStyleSources } from '../styles/style-gates'
 import { assertSinglePlanResolution } from '../../renderer/export/resolution'
 import { validateScene } from '../../renderer/scene-schema/scene-schema'
 import { parseProject, type Size } from '../../renderer/viewer/project'
@@ -97,20 +98,36 @@ export async function validateProjectExport(
   }
   const rawScenes = raw?.scenes
   if (Array.isArray(rawScenes) && rawScenes.every((s): s is string => typeof s === 'string')) {
-    const htmlSources = new Map<string, string>()
-    for (const scene of rawScenes) {
-      if (!/\.html?$/i.test(scene)) continue
-      const scenePath = join(dir, scene)
-      if (!staysUnder(dir, scenePath)) continue
-      try {
-        htmlSources.set(scene, await readFile(scenePath, 'utf8'))
-      } catch {
-        // Missing/unreadable HTML scenes are caught by the Scene loader / verifier
-      }
-    }
-    const tier2Violation = findTier2LimitViolation(rawScenes, htmlSources)
+    const tier2Sources = await readTier2Sources(dir, rawScenes)
+    const tier2Violation = findTier2LimitViolation(rawScenes, tier2Sources)
     if (tier2Violation) {
       throw new Error(`project.json: ${tier2Violation.message}`)
+    }
+    const project = parseProject(raw)
+    if (project.style !== undefined) {
+      const tier1Scenes = new Map<string, unknown>()
+      for (const scene of project.scenes) {
+        if (!scene.toLowerCase().endsWith('.json')) continue
+        const scenePath = join(dir, scene)
+        if (!staysUnder(dir, scenePath)) continue
+        try {
+          tier1Scenes.set(scene, JSON.parse(await readFile(scenePath, 'utf8')))
+        } catch {
+          // Invalid/missing JSON scenes already fail closed in validateProjectScenes above
+        }
+      }
+      const styleIssues = validateStyleSources({
+        project,
+        manifest: result.manifest,
+        tier1Scenes,
+        tier2Sources,
+      })
+      if (styleIssues.length > 0) {
+        const detail = styleIssues.map((iss) => `  ${iss.target} [${iss.code}]: ${iss.message}`).join('\n')
+        throw new Error(
+          `Cannot export: ${styleIssues.length} style gate error${styleIssues.length === 1 ? '' : 's'}.\n${detail}`,
+        )
+      }
     }
   }
   if (opts?.target !== undefined) assertSinglePlanResolution(planSize, opts.target, { allowProxy: opts.allowProxy })

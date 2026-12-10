@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "screen-share-cta",
+  "duration": 3,
+  "size": { "w": 1920, "h": 1080 },
+  "primitives": [
+    {
+      "id": "bg",
+      "kind": "rect",
+      "from": 0,
+      "to": 3,
+      "props": { "x": 0, "y": 0, "w": 1920, "h": 1080, "fill": "#12100e" }
+    },
+    {
+      "id": "cta-group",
+      "kind": "group",
+      "from": 0,
+      "to": 3,
+      "props": {
+        "children": [
+          { "id": "cta-card", "kind": "rect", "props": { "x": 160, "y": 180, "w": 1600, "h": 720, "fill": "#1c1814" } },
+          { "id": "cta-accent", "kind": "rect", "props": { "x": 160, "y": 180, "w": 1600, "h": 16, "fill": "#f0a726" } },
+          { "id": "cta-thumb", "kind": "image", "props": { "src": "dashboard-card.png", "x": 1190, "y": 270, "w": 510, "h": 287 } },
+          { "id": "cta-title", "kind": "text", "props": { "text": "EXPORT ONE CLEAN MP4", "x": 230, "y": 290, "size": 68, "color": "#f4efe6" } },
+          { "id": "cta-sub", "kind": "text", "props": { "text": "Single-resolution lock · BT.709 · Exact frames", "x": 230, "y": 405, "size": 34, "color": "#d4ccc0" } },
+          { "id": "cta-pill", "kind": "rect", "props": { "x": 230, "y": 530, "w": 520, "h": 100, "fill": "#f0a726" } },
+          { "id": "cta-pill-label", "kind": "text", "props": { "text": "DOME · OPEN SOURCE", "x": 276, "y": 560, "size": 38, "color": "#12100e" } }
+        ]
+      }
+    }
+  ]
+}

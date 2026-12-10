@@ -1,0 +1,15 @@
+{
+  "name": "DOME Creator Cut",
+  "style": "aroll-broll-captions",
+  "size": { "w": 1080, "h": 1920 },
+  "fps": 30,
+  "footage": "aroll.mp4",
+  "scenes": [
+    "scene-1-aroll.json",
+    "scene-2-broll.json",
+    "scene-3-callout.mjs"
+  ],
+  "audio": [
+    { "file": "vo-host.wav", "start": 0, "volume": 1 }
+  ]
+}

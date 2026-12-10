@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { parseProject } from './project'
+import { parseProject, PROJECT_STYLES, type ProjectStyle } from './project'
 
 describe('parseProject', () => {
   it('reads Design size, fps and Scenes', () => {
@@ -182,5 +182,27 @@ describe('parseProject', () => {
     expect(() => parseProject({ ...base, scenes: ['intro.json', 'a.html', 'b.html', 'c.html'] })).toThrow(
       'project.json: at most 2 Tier 2 escape-hatch Scenes are allowed per video (found 3: a.html, b.html, c.html)',
     )
+  })
+
+  it('omits style when absent and accepts the three closed ProjectStyle slugs', () => {
+    expect(PROJECT_STYLES).toEqual(['screen-share-promo', 'kinetic-typography', 'aroll-broll-captions'])
+    const base = { size: { w: 1080, h: 1920 }, scenes: ['a.json'] }
+    const without = parseProject(base)
+    expect('style' in without).toBe(false)
+
+    for (const style of PROJECT_STYLES) {
+      const parsed = parseProject({ ...base, style })
+      const typed: ProjectStyle | undefined = parsed.style
+      expect(typed).toBe(style)
+    }
+  })
+
+  it('rejects unknown or non-string style values fail-closed', () => {
+    const base = { size: { w: 1080, h: 1920 }, scenes: ['a.json'] }
+    for (const bad of ['', '3d-cgi', 'anime', 'watercolor', null, 42, ['kinetic-typography']]) {
+      expect(() => parseProject({ ...base, style: bad }), JSON.stringify(bad)).toThrow(
+        `project.json: "style" must be one of ${PROJECT_STYLES.join(', ')}, got ${JSON.stringify(bad)}`,
+      )
+    }
   })
 })
