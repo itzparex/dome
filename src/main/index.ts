@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, net, protocol, shell } from 'electron'
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -109,6 +109,120 @@ function openProject(win: BrowserWindow, dir: string) {
   win.webContents.reload()
 }
 
+const ASSET_MIME: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.m4v': 'video/x-m4v',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.aac': 'audio/aac',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+}
+
+function parseByteRange(header: string, totalSize: number): { start: number; end: number } | null {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(header.trim())
+  if (!m) return null
+  const [, rawStart, rawEnd] = m
+  if (totalSize <= 0) return null
+  if (rawStart === '' && rawEnd === '') return null
+  if (rawStart === '') {
+    const suffix = Number(rawEnd)
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return null
+    const start = Math.max(0, totalSize - suffix)
+    return { start, end: totalSize - 1 }
+  }
+  const start = Number(rawStart)
+  if (!Number.isSafeInteger(start) || start < 0 || start >= totalSize) return null
+  const end = rawEnd === '' ? totalSize - 1 : Math.min(totalSize - 1, Number(rawEnd))
+  if (!Number.isSafeInteger(end) || end < start) return null
+  return { start, end }
+}
+
+async function serveProjectFileRange(
+  req: Request,
+  file: string,
+  csp: string,
+  forcedMime?: string,
+): Promise<Response> {
+  let size: number
+  try {
+    const st = await stat(file)
+    if (!st.isFile()) return withCspHeader(new Response('Not found', { status: 404 }), csp)
+    size = st.size
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code
+    return withCspHeader(new Response(code === 'ENOENT' ? 'Not found' : 'Cannot read', { status: code === 'ENOENT' ? 404 : 500 }), csp)
+  }
+
+  const rangeHeader = req.headers.get('range')!
+  const parsed = parseByteRange(rangeHeader, size)
+  if (!parsed) {
+    return withCspHeader(
+      new Response(null, {
+        status: 416,
+        headers: {
+          'accept-ranges': 'bytes',
+          'cache-control': 'no-store',
+          'content-range': `bytes */${size}`,
+        },
+      }),
+      csp,
+    )
+  }
+
+  const { start, end } = parsed
+  const contentType = forcedMime ?? ASSET_MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
+  const headers = new Headers({
+    'accept-ranges': 'bytes',
+    'cache-control': 'no-store',
+    'content-length': String(end - start + 1),
+    'content-range': `bytes ${start}-${end}/${size}`,
+    'content-type': contentType,
+  })
+  if (req.method === 'HEAD') {
+    return withCspHeader(new Response(null, { status: 206, headers }), csp)
+  }
+
+  const rs = createReadStream(file, { start, end })
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      rs.on('data', (chunk) => {
+        const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+        controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength))
+        if (controller.desiredSize !== null && controller.desiredSize <= 0) rs.pause()
+      })
+      rs.once('end', () => {
+        try {
+          controller.close()
+        } catch {}
+      })
+      rs.once('error', (err) => {
+        try {
+          controller.error(err)
+        } catch {}
+      })
+    },
+    pull() {
+      rs.resume()
+    },
+    cancel() {
+      rs.destroy()
+    },
+  })
+  return withCspHeader(new Response(body, { status: 206, headers }), csp)
+}
+
 function serve(req: Request) {
   const { pathname, search } = new URL(req.url)
   const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -127,6 +241,9 @@ function serve(req: Request) {
   // folder, locked mid-write) is a 500, so a Project with a project.json never looks like Set-up state.
   const failed = () => (existsSync(file!) ? withCspHeader(new Response('Cannot read', { status: 500 }), csp) : notFound())
   if (!file) return notFound()
+  if (inProject && req.headers.get('range')) {
+    return serveProjectFileRange(req, file, csp)
+  }
   const res = net.fetch(pathToFileURL(file).href)
   if (!inProject) return res.then((r) => withCspHeader(r, csp), failed)
   // Claude edits Project files under the open page: a reloaded Scene must refetch its shared kc.js, never reuse it (#115).
@@ -134,7 +251,9 @@ function serve(req: Request) {
   return res.then((r) => {
     const headers = new Headers(r.headers)
     headers.set('cache-control', 'no-store')
-    return withCspHeader(new Response(r.body, { status: r.status, statusText: r.statusText, headers }), csp)
+    headers.set('accept-ranges', 'bytes')
+    if (req.method === 'HEAD') void r.body?.cancel()
+    return withCspHeader(new Response(req.method === 'HEAD' ? null : r.body, { status: r.status, statusText: r.statusText, headers }), csp)
   }, failed)
 }
 
@@ -239,10 +358,14 @@ async function serveScene(req: Request): Promise<Response> {
     }
 
     const forcedMime = SCENE_MIME[extname(file).toLowerCase()]
+    if (req.headers.get('range')) {
+      return serveProjectFileRange(req, file, csp, forcedMime)
+    }
     return net.fetch(pathToFileURL(file).href).then(
       (r) => {
         const headers = new Headers(r.headers)
         headers.set('cache-control', 'no-store')
+        headers.set('accept-ranges', 'bytes')
         if (forcedMime) headers.set('content-type', forcedMime)
         return headSafe(r, headers)
       },

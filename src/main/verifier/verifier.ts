@@ -23,6 +23,7 @@ export type VerificationCode =
   | 'silent_audio'
   | 'tier1_invalid_json'
   | 'tier1_schema'
+  | 'mixed_caption_presets'
   | 'scene_length'
   | 'solo_scene_length'
   | 'blank_frame'
@@ -218,12 +219,50 @@ function hasVisibleTier1PrimitiveAt(primitives: Scene['primitives'], t: number, 
       if (typeof p.props.color === 'string' && !isInvisibleOrBlackColor(p.props.color)) return true
     } else if (p.kind === 'rect') {
       if (typeof p.props.fill === 'string' && !isInvisibleOrBlackColor(p.props.fill)) return true
+    } else if (p.kind === 'caption') {
+      if (
+        (typeof p.props.color === 'string' && !isInvisibleOrBlackColor(p.props.color)) ||
+        (typeof p.props.accent === 'string' && !isInvisibleOrBlackColor(p.props.accent)) ||
+        (typeof p.props.bg === 'string' && !isInvisibleOrBlackColor(p.props.bg))
+      ) {
+        return true
+      }
+    } else if (p.kind === 'callout') {
+      if (
+        (typeof p.props.color === 'string' && !isInvisibleOrBlackColor(p.props.color)) ||
+        (typeof p.props.accent === 'string' && !isInvisibleOrBlackColor(p.props.accent)) ||
+        (typeof p.props.bg === 'string' && !isInvisibleOrBlackColor(p.props.bg))
+      ) {
+        return true
+      }
     } else if (p.kind === 'group') {
       const children = p.props.children
       if (Array.isArray(children) && hasVisibleTier1PrimitiveAt(children as Scene['primitives'], t, true)) return true
     }
   }
   return false
+}
+
+function collectCaptionPresets(
+  primitives: readonly Scene['primitives'][number][],
+  sceneFile: string,
+  prefix = 'primitives',
+  out: Array<{ sceneFile: string; path: string; preset: string }> = [],
+): Array<{ sceneFile: string; path: string; preset: string }> {
+  primitives.forEach((p, idx) => {
+    const pPath = `${prefix}[${idx}]`
+    if (p.kind === 'caption' && typeof p.props.preset === 'string') {
+      out.push({ sceneFile, path: `${pPath}.props.preset`, preset: p.props.preset })
+    } else if (p.kind === 'group' && Array.isArray(p.props.children)) {
+      collectCaptionPresets(
+        p.props.children as Scene['primitives'],
+        sceneFile,
+        `${pPath}.props.children`,
+        out,
+      )
+    }
+  })
+  return out
 }
 
 type CheckerRunResult = {
@@ -608,6 +647,32 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
               })
             }
           }
+        }
+      }
+    }
+
+    const allCaptionPresets: Array<{ sceneFile: string; path: string; preset: string }> = []
+    for (const sceneFile of project.scenes) {
+      if (!sceneFile.toLowerCase().endsWith('.json')) continue
+      const rawScene = tier1Scenes.get(sceneFile)
+      if (isPlainObject(rawScene) && Array.isArray(rawScene.primitives)) {
+        collectCaptionPresets(rawScene.primitives as Scene['primitives'], sceneFile, 'primitives', allCaptionPresets)
+      }
+    }
+    if (allCaptionPresets.length > 1) {
+      const firstPreset = allCaptionPresets[0].preset
+      const seenConflicting = new Set<string>()
+      for (const entry of allCaptionPresets) {
+        if (entry.preset !== firstPreset) {
+          const key = `${entry.sceneFile}:${entry.path}`
+          if (seenConflicting.has(key)) continue
+          seenConflicting.add(key)
+          issues.push({
+            code: 'mixed_caption_presets',
+            target: entry.sceneFile,
+            path: entry.path,
+            message: `Project mixes Tier 1 caption presets ("${firstPreset}" in ${allCaptionPresets[0].sceneFile} vs "${entry.preset}" in ${entry.sceneFile}) — keep one caption preset across all Scenes`,
+          })
         }
       }
     }

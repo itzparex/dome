@@ -1,30 +1,75 @@
 {
   "version": 1,
-  "id": "screen-share-cta",
-  "duration": 3,
+  "id": "scene-3-cta",
+  "duration": 4.0,
   "size": { "w": 1920, "h": 1080 },
   "primitives": [
     {
       "id": "bg",
       "kind": "rect",
       "from": 0,
-      "to": 3,
-      "props": { "x": 0, "y": 0, "w": 1920, "h": 1080, "fill": "#12100e" }
+      "to": 4.0,
+      "props": { "x": 0, "y": 0, "w": 1920, "h": 1080, "fill": "#0f172a" }
     },
     {
-      "id": "cta-group",
-      "kind": "group",
+      "id": "demo-punch-in",
+      "kind": "image",
       "from": 0,
-      "to": 3,
+      "to": 3.0,
+      "motion": { "preset": "punch-in", "zoom": 1.25, "focusX": 0.38, "focusY": 0.45 },
+      "props": { "src": "screen-demo.mp4", "x": 120, "y": 110, "w": 1020, "h": 574, "trimStart": 0.5 }
+    },
+    {
+      "id": "cta-card",
+      "kind": "image",
+      "from": 3.0,
+      "to": 4.0,
+      "motion": { "preset": "pop" },
+      "props": { "src": "dashboard-card.png", "x": 120, "y": 110, "w": 1020, "h": 574 }
+    },
+    {
+      "id": "cta-callout",
+      "kind": "callout",
+      "from": 0,
+      "to": 4.0,
+      "motion": { "preset": "slide-snap", "direction": "up" },
       "props": {
-        "children": [
-          { "id": "cta-card", "kind": "rect", "props": { "x": 160, "y": 180, "w": 1600, "h": 720, "fill": "#1c1814" } },
-          { "id": "cta-accent", "kind": "rect", "props": { "x": 160, "y": 180, "w": 1600, "h": 16, "fill": "#f0a726" } },
-          { "id": "cta-thumb", "kind": "image", "props": { "src": "dashboard-card.png", "x": 1190, "y": 270, "w": 510, "h": 287 } },
-          { "id": "cta-title", "kind": "text", "props": { "text": "EXPORT ONE CLEAN MP4", "x": 230, "y": 290, "size": 68, "color": "#f4efe6" } },
-          { "id": "cta-sub", "kind": "text", "props": { "text": "Single-resolution lock · BT.709 · Exact frames", "x": 230, "y": 405, "size": 34, "color": "#d4ccc0" } },
-          { "id": "cta-pill", "kind": "rect", "props": { "x": 230, "y": 530, "w": 520, "h": 100, "fill": "#f0a726" } },
-          { "id": "cta-pill-label", "kind": "text", "props": { "text": "DOME · OPEN SOURCE", "x": 276, "y": 560, "size": 38, "color": "#12100e" } }
+        "badge": "SHIP READY",
+        "title": "DOME Export Verified",
+        "subtitle": "Locked preset selection across every Scene",
+        "x": 1190,
+        "y": 160,
+        "w": 610,
+        "h": 280,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#1e293b"
+      }
+    },
+    {
+      "id": "vo-captions-3",
+      "kind": "caption",
+      "from": 0,
+      "to": 4.0,
+      "props": {
+        "preset": "highlight",
+        "x": 160,
+        "y": 820,
+        "w": 1600,
+        "size": 52,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#020617",
+        "align": "center",
+        "words": [
+          { "word": "ask", "start": 0.19, "end": 0.55, "emphasis": true },
+          { "word": "what", "start": 0.55, "end": 0.95 },
+          { "word": "you", "start": 0.95, "end": 1.35 },
+          { "word": "can", "start": 1.35, "end": 1.65 },
+          { "word": "do", "start": 1.65, "end": 2.00 },
+          { "word": "for", "start": 2.00, "end": 2.35 },
+          { "word": "your", "start": 2.35, "end": 2.75 },
+          { "word": "country.", "start": 2.75, "end": 3.85, "emphasis": true }
         ]
       }
     }

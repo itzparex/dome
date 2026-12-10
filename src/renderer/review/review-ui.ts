@@ -1,3 +1,14 @@
+import {
+  CAPTION_PRESET_CHOICES,
+  FRAMING_PRESET_CHOICES,
+  MOTION_PRESET_CHOICES,
+  resolvePresetSelection,
+  selectPresetProfile,
+  type CaptionPresetChoice,
+  type FramingPresetChoice,
+  type MotionPresetChoice,
+  type PresetSelectionSummary,
+} from '../../main/presets/preset-selector'
 import type {
   LockedReviewSummary,
   PacingVariant,
@@ -19,6 +30,32 @@ import { frameCount } from '../viewer/project-time'
 const REVIEW_STYLE_SET = new Set<ReviewStyle>(['screen-share-promo', 'kinetic-typography', 'aroll-broll-captions'])
 const PACING_VARIANT_SET = new Set<PacingVariantId>(['snappy', 'balanced', 'editorial'])
 const REVIEW_ASPECT_SET = new Set<ReviewAspect>(['9:16', '16:9', '1:1'])
+const CAPTION_PRESET_SET = new Set<CaptionPresetChoice>(CAPTION_PRESET_CHOICES)
+const MOTION_PRESET_SET = new Set<MotionPresetChoice>(MOTION_PRESET_CHOICES)
+const FRAMING_PRESET_SET = new Set<FramingPresetChoice>(FRAMING_PRESET_CHOICES)
+
+export function resolveClientPresetSelection(
+  base: PresetSelectionSummary | null | undefined,
+  knobs: Pick<ReviewKnobs, 'style' | 'aspect' | 'captionPreset' | 'motionPreset' | 'framingPreset'>,
+  locked = false,
+): PresetSelectionSummary {
+  const auto = selectPresetProfile({ aspect: knobs.aspect, styleId: knobs.style })
+  if (base) {
+    const seededAuto = {
+      caption: knobs.captionPreset && knobs.captionPreset !== 'auto' ? auto.caption : base.effectiveCaption,
+      motion: knobs.motionPreset && knobs.motionPreset !== 'auto' ? auto.motion : base.effectiveMotion,
+      framing: knobs.framingPreset && knobs.framingPreset !== 'auto' ? auto.framing : base.effectiveFraming,
+      brandAccent: base.brandAccent,
+      brandText: base.brandText,
+      brandBg: base.brandBg,
+      signalsUsed: base.signalsUsed,
+      fallbacks: [],
+      reason: base.reason,
+    }
+    return resolvePresetSelection(seededAuto, knobs, locked)
+  }
+  return resolvePresetSelection(auto, knobs, locked)
+}
 
 export type PreviewImageLike = {
   complete: boolean
@@ -69,6 +106,7 @@ export type PreviewRenderState = {
   image: PreviewImageLike | null
   nextSample: ReviewFrameSample | null
   nextImage: PreviewImageLike | null
+  presetSelection?: PresetSelectionSummary | null
 }
 
 const STYLE_LABELS: Record<ReviewStyle, string> = {
@@ -243,6 +281,7 @@ export function renderPreviewFrame(ctx: Preview2DContext, state: PreviewRenderSt
   }
 
   // Top HUD badge (variant + beat + style)
+  const activePreset = state.presetSelection ?? resolveClientPresetSelection(null, knobs)
   ctx.save()
   ctx.font = '600 11px monospace'
   ctx.fillStyle = '#f4efe6'
@@ -251,9 +290,48 @@ export function renderPreviewFrame(ctx: Preview2DContext, state: PreviewRenderSt
   const beatLabel = beat ? `${beat.id.toUpperCase()} · ${beat.durationSec.toFixed(1)}s` : STYLE_LABELS[knobs.style]
   ctx.fillText(`${variant?.label ?? 'Plan'} · ${beatLabel}`, 12, 22, width - 96)
   ctx.textAlign = 'right'
-  ctx.fillStyle = '#8ca873'
+  ctx.fillStyle = activePreset.brandAccent || '#8ca873'
   ctx.fillText(`BGM ${knobs.musicVolume}%`, width - 12, 22)
   ctx.restore()
+
+  // Framing callout / punch-in indicator from active preset
+  const showCallout =
+    activePreset.effectiveFraming === 'callout-pill' || activePreset.effectiveFraming === 'punch-in-callout'
+  const showPunchIn =
+    activePreset.effectiveFraming === 'punch-in-zoom' || activePreset.effectiveFraming === 'punch-in-callout'
+  if (showPunchIn) {
+    ctx.save()
+    ctx.strokeStyle = activePreset.brandAccent
+    ctx.lineWidth = 1.5
+    const inset = 28
+    ctx.strokeRect(inset, 52, width - inset * 2, height - 104)
+    ctx.font = '600 10px monospace'
+    ctx.fillStyle = activePreset.brandAccent
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'top'
+    ctx.fillText('PUNCH-IN ZOOM', width - inset - 6, 56)
+    ctx.restore()
+  }
+  if (showCallout) {
+    ctx.save()
+    const pillW = Math.min(240, Math.round(width * 0.64))
+    const pillX = Math.round((width - pillW) / 2)
+    const pillY = 66
+    ctx.fillStyle = activePreset.brandBg
+    fillRoundedBox(ctx, pillX, pillY, pillW, 42, 10)
+    ctx.strokeStyle = activePreset.brandAccent
+    ctx.lineWidth = 2
+    ctx.strokeRect(pillX, pillY, pillW, 42)
+    ctx.font = '700 11px sans-serif'
+    ctx.fillStyle = activePreset.brandAccent
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillText('KEY CALLOUT', pillX + 12, pillY + 8, pillW - 24)
+    ctx.font = '600 12px sans-serif'
+    ctx.fillStyle = activePreset.brandText
+    ctx.fillText(beat?.role ? `${beat.role.toUpperCase()} BEAT` : 'HIGHLIGHT CARD', pillX + 12, pillY + 23, pillW - 24)
+    ctx.restore()
+  }
 
   // Live Caption pill at captionY% and captionScale%
   const cap = captionLayout(knobs, width, height)
@@ -261,19 +339,31 @@ export function renderPreviewFrame(ctx: Preview2DContext, state: PreviewRenderSt
   ctx.font = `700 ${cap.fontSize}px sans-serif`
   const lines = wrapTwoLines(ctx, beat?.captionExcerpt || STYLE_LABELS[knobs.style], cap.boxW - 22)
   const lineH = Math.round(cap.fontSize * 1.22)
-  const boxH = Math.round(lines.length * lineH + 16)
+  const boxH = Math.round(lines.length * lineH + 30)
   const capX = Math.round((width - cap.boxW) / 2)
   const capY = Math.round(cap.centerY - boxH / 2)
-  ctx.fillStyle = 'rgba(21, 18, 15, 0.86)'
+  ctx.fillStyle = 'rgba(21, 18, 15, 0.88)'
   fillRoundedBox(ctx, capX, capY, cap.boxW, boxH, 10)
-  ctx.strokeStyle = '#8ca873'
+  ctx.strokeStyle = activePreset.brandAccent || '#8ca873'
   ctx.lineWidth = 2
   ctx.strokeRect(capX, capY, cap.boxW, boxH)
 
-  ctx.fillStyle = '#f4efe6'
+  ctx.font = '600 10px monospace'
+  ctx.fillStyle = activePreset.brandAccent || '#8ca873'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'top'
+  ctx.fillText(
+    `${activePreset.effectiveCaption.toUpperCase()} · ${activePreset.effectiveMotion.toUpperCase()}`,
+    width / 2,
+    capY + 5,
+    cap.boxW - 16,
+  )
+
+  ctx.font = `700 ${cap.fontSize}px sans-serif`
+  ctx.fillStyle = activePreset.brandText || '#f4efe6'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const firstY = cap.centerY - ((lines.length - 1) * lineH) / 2
+  const firstY = capY + 20 + ((lines.length - 1) * lineH) / 2 + lineH * 0.45
   lines.forEach((line, idx) => {
     ctx.fillText(line, width / 2, firstY + idx * lineH, cap.boxW - 20)
   })
@@ -335,6 +425,7 @@ function toLockedSummary(saved: ReviewSavedRecord): LockedReviewSummary {
     totalDurationSec: saved.variant.totalDurationSec,
     transitions: saved.variant.transitions,
     beats: saved.variant.beats,
+    presetSelection: saved.presetSelection,
   }
 }
 
@@ -354,6 +445,10 @@ export function wireReviewGate(opts: {
   const variantsEl = $('review-variants')
   const beatsEl = $('review-beats')
   const styleSelect = $('review-style') as HTMLSelectElement
+  const captionPresetSelect = $('review-caption-preset') as HTMLSelectElement
+  const motionPresetSelect = $('review-motion-preset') as HTMLSelectElement
+  const framingPresetSelect = $('review-framing-preset') as HTMLSelectElement
+  const presetReasonEl = $('review-preset-reason')
   const aspectGroup = $('review-aspect')
   const safeZoneInput = $('review-safe-zone') as HTMLInputElement
   const captionYInput = $('review-caption-y') as HTMLInputElement
@@ -386,7 +481,11 @@ export function wireReviewGate(opts: {
     captionScale: 100,
     crossfadeSec: 0.4,
     musicVolume: 25,
+    captionPreset: 'auto',
+    motionPreset: 'auto',
+    framingPreset: 'auto',
   }
+  let basePresetSelection: PresetSelectionSummary | null = null
   let rafId = 0
   let inspectSeq = 0
   let opener: HTMLButtonElement | null = null
@@ -445,6 +544,7 @@ export function wireReviewGate(opts: {
       image: sample ? preloadImage(sample.imageUrl) : null,
       nextSample,
       nextImage: nextSample ? preloadImage(nextSample.imageUrl) : null,
+      presetSelection: inspection?.presetSelection ?? resolveClientPresetSelection(basePresetSelection, knobs),
     })
   }
 
@@ -562,6 +662,11 @@ export function wireReviewGate(opts: {
 
   const syncControlValues = () => {
     styleSelect.value = knobs.style
+    captionPresetSelect.value = knobs.captionPreset ?? 'auto'
+    motionPresetSelect.value = knobs.motionPreset ?? 'auto'
+    framingPresetSelect.value = knobs.framingPreset ?? 'auto'
+    const resolvedPreset = inspection?.presetSelection ?? resolveClientPresetSelection(basePresetSelection, knobs, inspection?.locked ?? false)
+    presetReasonEl.textContent = resolvedPreset.reason
     const aspectRadios = aspectGroup.querySelectorAll<HTMLInputElement>('input[name="review-aspect"]')
     const lockedAspect = inspection?.projectLocked.aspect ?? null
     for (const r of aspectRadios) {
@@ -593,6 +698,9 @@ export function wireReviewGate(opts: {
     if (seq !== inspectSeq) return
     inspection = next
     knobs = { ...next.knobs }
+    if (!draft || next.presetSelection.mode === 'auto') {
+      basePresetSelection = next.presetSelection
+    }
     if (!draft) {
       selectedVariant = next.selectedVariant
     }
@@ -650,12 +758,43 @@ export function wireReviewGate(opts: {
     })
   }
 
+  const applyLivePresetChange = () => {
+    const livePreset = resolveClientPresetSelection(basePresetSelection, knobs, false)
+    presetReasonEl.textContent = livePreset.reason
+    if (inspection) {
+      inspection = {
+        ...inspection,
+        knobs,
+        presetSelection: livePreset,
+      }
+    }
+    paintNow()
+    void refreshFromServer(knobs).catch((e) => (statusEl.textContent = errorText(e)))
+  }
+
   // Structured knobs
   styleSelect.addEventListener('change', () => {
     if (!REVIEW_STYLE_SET.has(styleSelect.value as ReviewStyle)) return
     knobs = { ...knobs, style: styleSelect.value as ReviewStyle }
-    schedulePaint()
-    void refreshFromServer(knobs).catch((e) => (statusEl.textContent = errorText(e)))
+    applyLivePresetChange()
+  })
+
+  captionPresetSelect.addEventListener('change', () => {
+    if (!CAPTION_PRESET_SET.has(captionPresetSelect.value as CaptionPresetChoice)) return
+    knobs = { ...knobs, captionPreset: captionPresetSelect.value as CaptionPresetChoice }
+    applyLivePresetChange()
+  })
+
+  motionPresetSelect.addEventListener('change', () => {
+    if (!MOTION_PRESET_SET.has(motionPresetSelect.value as MotionPresetChoice)) return
+    knobs = { ...knobs, motionPreset: motionPresetSelect.value as MotionPresetChoice }
+    applyLivePresetChange()
+  })
+
+  framingPresetSelect.addEventListener('change', () => {
+    if (!FRAMING_PRESET_SET.has(framingPresetSelect.value as FramingPresetChoice)) return
+    knobs = { ...knobs, framingPreset: framingPresetSelect.value as FramingPresetChoice }
+    applyLivePresetChange()
   })
 
   for (const radio of aspectGroup.querySelectorAll<HTMLInputElement>('input[name="review-aspect"]')) {
@@ -730,9 +869,11 @@ export function wireReviewGate(opts: {
           knobs: saved.knobs,
           size: saved.size,
           variants: saved.variants,
+          presetSelection: saved.presetSelection ?? inspection.presetSelection,
           lockedSummary: summary,
         }
       }
+      syncControlValues()
       setOpenButtonsLocked(true)
       opts.onLockedChange(summary)
       if (copyAfter) {

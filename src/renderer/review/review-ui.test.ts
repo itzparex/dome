@@ -12,6 +12,7 @@ import {
   captionLayout,
   previewCanvasDimensions,
   renderPreviewFrame,
+  resolveClientPresetSelection,
   safeZoneRect,
   type Preview2DContext,
 } from './review-ui'
@@ -189,5 +190,45 @@ describe('review-ui pure preview helpers', () => {
       expect(b.soloDurationSec).toBeGreaterThanOrEqual(2.0)
       expect(b.soloFrames).toBeGreaterThanOrEqual(60)
     }
+  })
+
+  it('resolves and renders live preset overrides (caption, motion, framing) synchronously on the preview canvas', () => {
+    const baseSelection = {
+      mode: 'auto' as const,
+      effectiveCaption: 'pop' as const,
+      effectiveMotion: 'slide-snap' as const,
+      effectiveFraming: 'punch-in-zoom' as const,
+      brandAccent: '#38bdf8',
+      brandText: '#f8fafc',
+      brandBg: '#0f172a',
+      signalsUsed: ['script'],
+      reason: 'Picked pop captions from your script.',
+    }
+    const next = resolveClientPresetSelection(baseSelection, {
+      ...baseKnobs,
+      captionPreset: 'karaoke',
+      motionPreset: 'spring-scale',
+      framingPreset: 'punch-in-callout',
+    })
+    expect(next.mode).toBe('override')
+    expect(next.effectiveCaption).toBe('karaoke')
+    expect(next.effectiveMotion).toBe('spring-scale')
+    expect(next.effectiveFraming).toBe('punch-in-callout')
+
+    const ctx = mockCtx()
+    renderPreviewFrame(ctx, {
+      width: 360,
+      height: 640,
+      knobs: { ...baseKnobs, captionPreset: 'karaoke', framingPreset: 'punch-in-callout' },
+      variant: sampleVariant,
+      beat: sampleVariant.beats[0],
+      sample: null,
+      image: null,
+      nextImage: null,
+      nextSample: null,
+      presetSelection: next,
+    })
+    expect(ctx.calls.some((c) => c[0] === 'fillText' && String(c[1]).includes('KEY CALLOUT'))).toBe(true)
+    expect(ctx.calls.some((c) => c[0] === 'fillText' && String(c[1]).includes('KARAOKE'))).toBe(true)
   })
 })

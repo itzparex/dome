@@ -1,48 +1,62 @@
 {
   "version": 1,
-  "id": "kinetic-beat-1",
-  "duration": 2.5,
+  "id": "scene-1-beat",
+  "duration": 3.5,
   "size": { "w": 1080, "h": 1920 },
   "primitives": [
     {
-      "id": "beat-1",
-      "kind": "group",
+      "id": "bg",
+      "kind": "rect",
       "from": 0,
-      "to": 0.8,
+      "to": 3.5,
+      "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#12100e" }
+    },
+    {
+      "id": "beat-callout",
+      "kind": "callout",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "spring-scale" },
       "props": {
-        "children": [
-          { "id": "b1-bg", "kind": "rect", "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#12100e" } },
-          { "id": "b1-bar", "kind": "rect", "props": { "x": 110, "y": 460, "w": 220, "h": 14, "fill": "#f0a726" } },
-          { "id": "b1-word", "kind": "text", "props": { "text": "WRITE", "x": 110, "y": 510, "size": 124, "color": "#f4efe6" } }
-        ]
+        "badge": "THE ART OF WAR",
+        "title": "Sun Tzu — Strategy",
+        "subtitle": "Timed from verified human narration",
+        "x": 96,
+        "y": 300,
+        "w": 780,
+        "h": 220,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#241e18"
       }
     },
     {
-      "id": "beat-2",
-      "kind": "group",
-      "from": 0.8,
-      "to": 1.6,
+      "id": "kinetic-cap-1",
+      "kind": "caption",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "pop" },
       "props": {
-        "children": [
-          { "id": "b2-bg", "kind": "rect", "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#1c1814" } },
-          { "id": "b2-prev", "kind": "text", "props": { "text": "WRITE", "x": 110, "y": 510, "size": 92, "color": "#8c8276" } },
-          { "id": "b2-word", "kind": "text", "props": { "text": "SCENES", "x": 110, "y": 650, "size": 124, "color": "#f0a726" } },
-          { "id": "b2-bar", "kind": "rect", "props": { "x": 110, "y": 800, "w": 460, "h": 14, "fill": "#f4efe6" } }
-        ]
-      }
-    },
-    {
-      "id": "beat-3",
-      "kind": "group",
-      "from": 1.6,
-      "to": 2.5,
-      "props": {
-        "children": [
-          { "id": "b3-bg", "kind": "rect", "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#12100e" } },
-          { "id": "b3-prev1", "kind": "text", "props": { "text": "WRITE", "x": 110, "y": 510, "size": 84, "color": "#6f675d" } },
-          { "id": "b3-prev2", "kind": "text", "props": { "text": "SCENES", "x": 110, "y": 630, "size": 84, "color": "#a89f94" } },
-          { "id": "b3-pill", "kind": "rect", "props": { "x": 110, "y": 760, "w": 640, "h": 170, "fill": "#f0a726" } },
-          { "id": "b3-word", "kind": "text", "props": { "text": "AS CODE.", "x": 138, "y": 792, "size": 112, "color": "#12100e" } }
+        "preset": "kinetic-stack",
+        "x": 96,
+        "y": 720,
+        "w": 780,
+        "size": 58,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#1b1713",
+        "align": "center",
+        "words": [
+          { "word": "Sun", "start": 0.0, "end": 0.50, "emphasis": true },
+          { "word": "Tzu", "start": 0.50, "end": 0.99, "emphasis": true },
+          { "word": "said,", "start": 0.99, "end": 1.65 },
+          { "word": "The", "start": 2.06, "end": 2.25 },
+          { "word": "art", "start": 2.25, "end": 2.45, "emphasis": true },
+          { "word": "of", "start": 2.45, "end": 2.56 },
+          { "word": "war", "start": 2.56, "end": 2.75, "emphasis": true },
+          { "word": "is", "start": 2.75, "end": 2.86 },
+          { "word": "of", "start": 2.86, "end": 2.99 },
+          { "word": "vital", "start": 2.99, "end": 3.45, "emphasis": true }
         ]
       }
     }

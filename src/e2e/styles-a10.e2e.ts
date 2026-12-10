@@ -41,22 +41,22 @@ const STYLE_SPECS: readonly StyleSpec[] = [
     style: 'screen-share-promo',
     width: 1920,
     height: 1080,
-    expectedFrames: '285',
-    stripFrames: [15, 140, 240],
+    expectedFrames: '330',
+    stripFrames: [20, 160, 285],
   },
   {
     style: 'kinetic-typography',
     width: 1080,
     height: 1920,
-    expectedFrames: '240',
-    stripFrames: [35, 145, 210],
+    expectedFrames: '300',
+    stripFrames: [30, 155, 255],
   },
   {
     style: 'aroll-broll-captions',
     width: 1080,
     height: 1920,
-    expectedFrames: '270',
-    stripFrames: [20, 135, 245],
+    expectedFrames: '282',
+    stripFrames: [25, 130, 240],
   },
 ]
 

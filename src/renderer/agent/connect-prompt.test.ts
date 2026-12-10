@@ -163,3 +163,55 @@ it('bounds long captionExcerpt fields to 160 characters plus ellipsis in locked 
   expect(prompt).toContain(`caption="${'a'.repeat(159)}\u{1f600}..."`)
   expect(prompt).not.toContain('\u{1f600}\u{1f600}')
 })
+
+it('includes resolved presetSelection hierarchy (LOCKED USER PRESET vs AUTO-SELECTED PRESET) and reason in connectPrompt', () => {
+  const withAuto = connectPrompt({
+    ...at,
+    state: 'ready',
+    reviewPlan: {
+      ...lockedPlan,
+      knobs: { ...lockedPlan.knobs, captionPreset: 'auto', motionPreset: 'auto', framingPreset: 'auto' },
+      presetSelection: {
+        mode: 'auto',
+        effectiveCaption: 'highlight',
+        effectiveMotion: 'slide-snap',
+        effectiveFraming: 'punch-in-callout',
+        brandAccent: '#38bdf8',
+        brandText: '#f8fafc',
+        brandBg: '#0f172a',
+        signalsUsed: ['script', 'media files'],
+        reason: 'Picked highlight captions from your script and media files.',
+      },
+    },
+  })
+  expect(withAuto).toContain('AUTO-SELECTED PRESET')
+  expect(withAuto).toContain('caption=highlight')
+  expect(withAuto).toContain('motion=slide-snap')
+  expect(withAuto).toContain('framing=punch-in-callout')
+  expect(withAuto).toContain('Picked highlight captions')
+  expect(withAuto.replace(at.skill, '')).not.toMatch(/claude|skill/i)
+
+  const withLocked = connectPrompt({
+    ...at,
+    state: 'ready',
+    reviewPlan: {
+      ...lockedPlan,
+      knobs: { ...lockedPlan.knobs, captionPreset: 'editorial', motionPreset: 'spring-scale', framingPreset: 'callout-pill' },
+      presetSelection: {
+        mode: 'locked',
+        effectiveCaption: 'editorial',
+        effectiveMotion: 'spring-scale',
+        effectiveFraming: 'callout-pill',
+        brandAccent: '#f97316',
+        brandText: '#ffffff',
+        brandBg: '#111827',
+        signalsUsed: ['brand colors'],
+        reason: 'Locked your selected presets (editorial captions).',
+      },
+    },
+  })
+  expect(withLocked).toContain('LOCKED USER PRESET')
+  expect(withLocked).toContain('caption=editorial')
+  expect(withLocked).toContain('accent=#f97316')
+  expect(withLocked.replace(at.skill, '')).not.toMatch(/claude|skill/i)
+})

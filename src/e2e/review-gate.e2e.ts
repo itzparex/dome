@@ -205,6 +205,47 @@ test('Review Gate previews actual frames, switches 3 pacing variants, updates ca
     await setRange('#review-crossfade', '0.8')
     await expect.poll(() => previewChecksum(page), { timeout: 1_000 }).not.toBe(prev)
 
+    // Preset overrides update #review-preset-reason and repaint #review-preview synchronously (< 50 ms)
+    await expect(page.locator('#review-caption-preset')).toHaveValue('auto')
+    await expect(page.locator('#review-preset-reason')).not.toBeEmpty()
+
+    const livePresetResult = await page.evaluate(() => {
+      const c = document.getElementById('review-preview') as HTMLCanvasElement
+      const ctx = c.getContext('2d')!
+      const hash = () => {
+        const data = ctx.getImageData(0, 0, c.width, c.height).data
+        let h = 2166136261
+        for (let i = 0; i < data.length; i += 16) {
+          h ^= data[i] + (data[i + 1] << 8) + (data[i + 2] << 16)
+          h = Math.imul(h, 16777619)
+        }
+        return h >>> 0
+      }
+      const before = hash()
+      const sel = document.getElementById('review-caption-preset') as HTMLSelectElement
+      const t0 = performance.now()
+      sel.value = 'karaoke'
+      sel.dispatchEvent(new Event('change', { bubbles: true }))
+      const after = hash()
+      const dtMs = performance.now() - t0
+      return { changed: before !== after, dtMs }
+    })
+    expect(livePresetResult.changed).toBe(true)
+    expect(livePresetResult.dtMs).toBeLessThan(50)
+    await expect(page.locator('#review-preset-reason')).toContainText(/karaoke/i)
+
+    prev = await previewChecksum(page)
+    await page.locator('#review-motion-preset').selectOption('spring-scale')
+    await expect.poll(() => previewChecksum(page), { timeout: 1_000 }).not.toBe(prev)
+
+    prev = await previewChecksum(page)
+    await page.locator('#review-framing-preset').selectOption('callout-pill')
+    await expect.poll(() => previewChecksum(page), { timeout: 1_000 }).not.toBe(prev)
+
+    prev = await previewChecksum(page)
+    await page.locator('#review-framing-preset').selectOption('punch-in-callout')
+    await expect.poll(() => previewChecksum(page), { timeout: 1_000 }).not.toBe(prev)
+
     // W-SEC-01b: untrusted click on #review-lock / #review-copy must not write .dome/review.json
     await page.evaluate(() => {
       document.getElementById('review-lock')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -230,6 +271,15 @@ test('Review Gate previews actual frames, switches 3 pacing variants, updates ca
       captionY: 38,
       captionScale: 130,
       crossfadeSec: 0.8,
+      captionPreset: 'karaoke',
+      motionPreset: 'spring-scale',
+      framingPreset: 'punch-in-callout',
+    })
+    expect(saved.presetSelection).toMatchObject({
+      mode: 'locked',
+      effectiveCaption: 'karaoke',
+      effectiveMotion: 'spring-scale',
+      effectiveFraming: 'punch-in-callout',
     })
 
     const clip = await app.evaluate(({ clipboard }) => clipboard.readText())
@@ -238,6 +288,10 @@ test('Review Gate previews actual frames, switches 3 pacing variants, updates ca
     expect(clip).toContain('captionY=38%')
     expect(clip).toContain('captionScale=130%')
     expect(clip).toContain('crossfadeSec=0.8s')
+    expect(clip).toContain('LOCKED USER PRESET')
+    expect(clip).toContain('caption=karaoke')
+    expect(clip).toContain('motion=spring-scale')
+    expect(clip).toContain('framing=punch-in-callout')
     expect(clip).toContain('scene-1')
     expect(clip).toContain('scene-2')
     await app.close()
@@ -248,12 +302,15 @@ test('Review Gate previews actual frames, switches 3 pacing variants, updates ca
 
     await app.evaluate(({ clipboard }) => clipboard.writeText(''))
     await page.locator('#connect').click()
-    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('editorial (Measured)')
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('LOCKED USER PRESET')
 
     await page.locator('#review-open').click()
     await expect(page.locator('#review-panel')).toBeVisible()
     await expect(page.locator('#review-lock-badge')).toBeVisible()
     await expect(page.locator('#review-variants input[value="editorial"]')).toBeChecked()
+    await expect(page.locator('#review-caption-preset')).toHaveValue('karaoke')
+    await expect(page.locator('#review-motion-preset')).toHaveValue('spring-scale')
+    await expect(page.locator('#review-framing-preset')).toHaveValue('punch-in-callout')
     await expect(page.locator('#review-caption-y')).toHaveValue('38')
     await expect(page.locator('#review-caption-scale')).toHaveValue('130')
     await expect(page.locator('#review-crossfade')).toHaveValue('0.8')

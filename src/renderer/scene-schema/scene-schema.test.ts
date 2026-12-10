@@ -274,3 +274,297 @@ describe('validateScene — fail-closed edges beyond the listed cases', () => {
     }
   })
 })
+
+describe('validateScene — Wave 8 Tier 1 presets (motion, trimStart, caption, callout, anti-clutter)', () => {
+  const words = [
+    { word: 'Build', start: 0.1, end: 0.8 },
+    { word: 'faster', start: 0.9, end: 1.6, emphasis: true },
+    { word: 'today.', start: 1.7, end: 2.8 },
+  ]
+
+  const captionPrim = (over: Record<string, unknown> = {}, propsOver: Record<string, unknown> = {}) => ({
+    id: 'cap-1',
+    kind: 'caption',
+    from: 0,
+    to: 4,
+    props: {
+      preset: 'pop',
+      words,
+      x: 90,
+      y: 1200,
+      w: 800,
+      size: 48,
+      color: '#f4efe6',
+      accent: '#f0a726',
+      bg: 'rgba(21, 18, 15, 0.94)',
+      align: 'center',
+      ...propsOver,
+    },
+    ...over,
+  })
+
+  const calloutPrim = (over: Record<string, unknown> = {}, propsOver: Record<string, unknown> = {}) => ({
+    id: 'call-1',
+    kind: 'callout',
+    from: 0,
+    to: 4,
+    props: {
+      title: 'SHIP FASTER',
+      subtitle: 'Single-resolution lock',
+      badge: 'NEW',
+      x: 90,
+      y: 300,
+      w: 760,
+      h: 140,
+      color: '#f4efe6',
+      accent: '#f0a726',
+      bg: '#1c1814',
+      ...propsOver,
+    },
+    ...over,
+  })
+
+  it('passes valid caption, callout, motion (including group children), and video trimStart', () => {
+    for (const preset of ['pop', 'highlight', 'karaoke', 'kinetic-stack', 'keyword-emphasis', 'editorial'] as const) {
+      const s = scene({
+        duration: 4,
+        primitives: [
+          {
+            id: 'vid',
+            kind: 'image',
+            from: 0,
+            to: 4,
+            props: { src: 'clip.mp4', x: 0, y: 0, w: 1080, h: 1920, trimStart: 2.5 },
+            motion: { preset: 'punch-in', zoom: 1.25, focusX: 0.5, focusY: 0.4 },
+          },
+          calloutPrim({ motion: { preset: 'slide-snap', direction: 'left' } }),
+          {
+            id: 'grp',
+            kind: 'group',
+            from: 0,
+            to: 4,
+            motion: { preset: 'pop' },
+            props: {
+              children: [
+                {
+                  id: 'child-cap',
+                  kind: 'caption',
+                  props: { preset, words, x: 90, y: 1200, w: 800, size: 44, color: '#ffffff', accent: '#f0a726' },
+                },
+              ],
+            },
+          },
+        ],
+      })
+      expect(validateScene(s, ctx).ok, preset).toBe(true)
+    }
+
+    // Allows zero trimStart on still images and omitted optional props on callout/caption/motion
+    const minimal = scene({
+      primitives: [
+        { id: 'img', kind: 'image', from: 0, to: 4, props: { src: 'shot.png', x: 0, y: 0, w: 400, h: 400, trimStart: 0 }, motion: { preset: 'spring-scale' } },
+        { id: 'call', kind: 'callout', from: 0, to: 4, props: { title: 'Hi', x: 90, y: 300, w: 500, color: '#fff', accent: '#f0a726', bg: '#12100e' } },
+        { id: 'cap', kind: 'caption', from: 0, to: 4, props: { preset: 'editorial', words: [{ word: 'One', start: 0, end: 2 }], x: 90, y: 1100, w: 800, size: 40, color: '#fff', accent: '#f0a726' } },
+      ],
+    })
+    expect(validateScene(minimal, ctx).ok).toBe(true)
+  })
+
+  it('rejects motion validation errors: unknown_preset, bad_direction, bad_motion_target, zoom/focus bounds, and unknown_prop', () => {
+    const badPreset = validateScene(scene({ primitives: [textPrim({ motion: { preset: 'wobble' } })] }), ctx)
+    expect(codes(badPreset)).toContain('unknown_preset')
+
+    const badDir = validateScene(scene({ primitives: [textPrim({ motion: { preset: 'slide-snap', direction: 'diagonal' } })] }), ctx)
+    expect(codes(badDir)).toContain('bad_direction')
+
+    const badTarget = validateScene(scene({ primitives: [textPrim({ motion: { preset: 'punch-in', zoom: 1.2 } })] }), ctx)
+    expect(codes(badTarget)).toContain('bad_motion_target')
+
+    const extraPop = validateScene(scene({ primitives: [textPrim({ motion: { preset: 'pop', direction: 'up' } })] }), ctx)
+    expect(codes(extraPop)).toContain('unknown_prop')
+
+    const extraSpring = validateScene(scene({ primitives: [textPrim({ motion: { preset: 'spring-scale', zoom: 1.1 } })] }), ctx)
+    expect(codes(extraSpring)).toContain('unknown_prop')
+
+    const badZoomLow = validateScene(
+      scene({
+        primitives: [{ id: 'img', kind: 'image', from: 0, to: 4, props: { src: 'shot.png', x: 0, y: 0, w: 100, h: 100 }, motion: { preset: 'punch-in', zoom: 1.0 } }],
+      }),
+      ctx,
+    )
+    expect(badZoomLow.ok).toBe(false)
+
+    const badZoomHigh = validateScene(
+      scene({
+        primitives: [{ id: 'img', kind: 'image', from: 0, to: 4, props: { src: 'shot.png', x: 0, y: 0, w: 100, h: 100 }, motion: { preset: 'punch-in', zoom: 1.6 } }],
+      }),
+      ctx,
+    )
+    expect(badZoomHigh.ok).toBe(false)
+
+    const badFocus = validateScene(
+      scene({
+        primitives: [{ id: 'img', kind: 'image', from: 0, to: 4, props: { src: 'shot.png', x: 0, y: 0, w: 100, h: 100 }, motion: { preset: 'punch-in', focusX: 1.2 } }],
+      }),
+      ctx,
+    )
+    expect(badFocus.ok).toBe(false)
+  })
+
+  it('rejects bad_trim_start on stills or negative values and enforces trimStart + length on video assets', () => {
+    const stillTrim = validateScene(
+      scene({ primitives: [{ id: 'img', kind: 'image', from: 0, to: 4, props: { src: 'shot.png', x: 0, y: 0, w: 100, h: 100, trimStart: 0.5 } }] }),
+      ctx,
+    )
+    expect(codes(stillTrim)).toContain('bad_trim_start')
+
+    const negTrim = validateScene(
+      scene({ primitives: [{ id: 'img', kind: 'image', from: 0, to: 4, props: { src: 'clip.mp4', x: 0, y: 0, w: 100, h: 100, trimStart: -1 } }] }),
+      ctx,
+    )
+    expect(codes(negTrim)).toContain('bad_trim_start')
+
+    // four.mp4 is 4s; trimStart 1.5 + length 3 = 4.5s > 4s -> asset_too_short
+    const tooShortWithTrim = validateScene(
+      scene({
+        duration: 3,
+        primitives: [{ id: 'img', kind: 'image', from: 0, to: 3, props: { src: 'four.mp4', x: 0, y: 0, w: 100, h: 100, trimStart: 1.5 } }],
+      }),
+      ctx,
+    )
+    expect(codes(tooShortWithTrim)).toContain('asset_too_short')
+  })
+
+  it('rejects invalid caption words (even inside a group!), unknown_preset, unknown_prop, and low_contrast', () => {
+    const badWordsOrder = validateScene(
+      scene({
+        primitives: [
+          captionPrim({}, {
+            words: [
+              { word: 'Second', start: 2, end: 3 },
+              { word: 'First', start: 1, end: 2 },
+            ],
+          }),
+        ],
+      }),
+      ctx,
+    )
+    expect(codes(badWordsOrder)).toContain('bad_words')
+
+    // Group child MUST still validate word.end <= scene.duration via walk.duration
+    const groupWordPastDuration = validateScene(
+      scene({
+        duration: 4,
+        primitives: [
+          {
+            id: 'grp',
+            kind: 'group',
+            from: 0,
+            to: 4,
+            props: {
+              children: [
+                {
+                  id: 'cap',
+                  kind: 'caption',
+                  props: {
+                    preset: 'pop',
+                    words: [{ word: 'Late', start: 2, end: 4.5 }],
+                    x: 90,
+                    y: 1200,
+                    w: 800,
+                    size: 48,
+                    color: '#ffffff',
+                    accent: '#f0a726',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      ctx,
+    )
+    expect(codes(groupWordPastDuration)).toContain('bad_words')
+
+    const extraWordKey = validateScene(
+      scene({
+        primitives: [captionPrim({}, { words: [{ word: 'Hi', start: 0, end: 1, bogus: true }] })],
+      }),
+      ctx,
+    )
+    expect(codes(extraWordKey)).toContain('bad_words')
+
+    const badCapPreset = validateScene(scene({ primitives: [captionPrim({}, { preset: 'bounce' })] }), ctx)
+    expect(codes(badCapPreset)).toContain('unknown_preset')
+
+    const lowContrastCap = validateScene(
+      scene({
+        primitives: [captionPrim({}, { color: '#1b1815', bg: '#12100e' })],
+      }),
+      ctx,
+    )
+    expect(codes(lowContrastCap)).toContain('low_contrast')
+
+    // Translucent caption bg (alpha < 0.5) does not trigger low_contrast
+    const lowAlphaCap = validateScene(
+      scene({
+        primitives: [captionPrim({}, { color: '#1b1815', bg: 'rgba(18, 16, 14, 0.3)' })],
+      }),
+      ctx,
+    )
+    expect(codes(lowAlphaCap)).not.toContain('low_contrast')
+
+    const lowContrastCallout = validateScene(
+      scene({
+        primitives: [calloutPrim({}, { color: '#1d1915', bg: 'rgb(18, 16, 14)' })],
+      }),
+      ctx,
+    )
+    expect(codes(lowContrastCallout)).toContain('low_contrast')
+
+    const unknownCalloutProp = validateScene(
+      scene({
+        primitives: [calloutPrim({}, { extra: 1 })],
+      }),
+      ctx,
+    )
+    expect(codes(unknownCalloutProp)).toContain('unknown_prop')
+  })
+
+  it('enforces Scene anti-clutter: mixed_caption_presets and excess_motion_clutter (allowing pop alongside 1 other entrance)', () => {
+    const mixedCaptions = validateScene(
+      scene({
+        primitives: [
+          captionPrim({ id: 'c1', from: 0, to: 2 }, { preset: 'pop', words: [{ word: 'One', start: 0, end: 1.5 }] }),
+          captionPrim({ id: 'c2', from: 2, to: 4 }, { preset: 'karaoke', words: [{ word: 'Two', start: 2.1, end: 3.5 }] }),
+        ],
+      }),
+      ctx,
+    )
+    expect(codes(mixedCaptions)).toContain('mixed_caption_presets')
+
+    const clutterMotion = validateScene(
+      scene({
+        primitives: [
+          textPrim({ id: 't1', from: 0, to: 4, motion: { preset: 'slide-snap', direction: 'up' } }),
+          calloutPrim({ id: 'c1', from: 0, to: 4, motion: { preset: 'spring-scale' } }),
+        ],
+      }),
+      ctx,
+    )
+    expect(codes(clutterMotion)).toContain('excess_motion_clutter')
+
+    // Allowed: pop alongside 1 non-pop entrance + punch-in on image
+    const allowedMotion = validateScene(
+      scene({
+        primitives: [
+          { id: 'img', kind: 'image', from: 0, to: 4, props: { src: 'shot.png', x: 0, y: 0, w: 1080, h: 1920 }, motion: { preset: 'punch-in', zoom: 1.2 } },
+          textPrim({ id: 't1', from: 0, to: 4, motion: { preset: 'pop' } }),
+          calloutPrim({ id: 'c1', from: 0, to: 4, motion: { preset: 'slide-snap', direction: 'up' } }),
+        ],
+      }),
+      ctx,
+    )
+    expect(allowedMotion.ok).toBe(true)
+  })
+})

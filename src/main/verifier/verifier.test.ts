@@ -605,4 +605,63 @@ export function renderFrame(ctx, s) {
     expect(passReport.ok).toBe(true)
     expect(passReport.issues).toEqual([])
   }, 60_000)
+
+  it('passes visible Tier 1 caption/callout primitives, catches blank black/transparent ones, and rejects project-wide mixed_caption_presets', async () => {
+    const dir = tempDir('dome-verify-tier1-presets-')
+    const capScene = (id: string, preset: string, color = '#f4efe6', accent = '#f0a726', bg = '#1c1814') =>
+      jsonScene({
+        id,
+        primitives: [
+          {
+            id: `${id}-cap`,
+            kind: 'caption',
+            from: 0,
+            to: 3,
+            props: {
+              preset,
+              words: [{ word: 'Clean', start: 0, end: 1.5 }, { word: 'frames', start: 1.5, end: 3 }],
+              x: 90,
+              y: 1200,
+              w: 800,
+              size: 48,
+              color,
+              accent,
+              bg,
+            },
+          },
+        ],
+      })
+
+    writeFileSync(join(dir, 's1.json'), JSON.stringify(capScene('s1', 'pop')))
+    writeFileSync(
+      join(dir, 's2.json'),
+      JSON.stringify(
+        jsonScene({
+          id: 's2',
+          primitives: [
+            { id: 'c', kind: 'callout', from: 0, to: 3, props: { title: 'Note', x: 90, y: 300, w: 600, color: '#f4efe6', accent: '#f0a726', bg: '#1c1814' } },
+          ],
+        }),
+      ),
+    )
+    writeProject(dir, { scenes: ['s1.json', 's2.json'] })
+    const passReport = await verifyProject(dir)
+    expect(passReport.ok).toBe(true)
+    expect(passReport.issues).toEqual([])
+
+    // Mixing 'pop' in s1 and 'karaoke' in s2 must fail with mixed_caption_presets
+    writeFileSync(join(dir, 's2.json'), JSON.stringify(capScene('s2', 'karaoke')))
+    const mixedReport = await verifyProject(dir)
+    expect(mixedReport.ok).toBe(false)
+    expect(mixedReport.issues).toContainEqual(
+      expect.objectContaining({ code: 'mixed_caption_presets' }),
+    )
+
+    // Invisible black-on-black caption must emit blank_frame
+    writeFileSync(join(dir, 's1.json'), JSON.stringify(capScene('s1', 'pop', '#000000', '#000000', 'transparent')))
+    writeProject(dir, { scenes: ['s1.json'] })
+    const blankReport = await verifyProject(dir)
+    expect(blankReport.ok).toBe(false)
+    expect(blankReport.issues).toContainEqual(expect.objectContaining({ code: 'blank_frame', target: 's1.json' }))
+  }, 60_000)
 })

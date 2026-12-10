@@ -286,6 +286,23 @@ describe('SKILL.md — v0.1 Source-Gated Video Styles (A10)', () => {
   })
 })
 
+describe('SKILL.md — Tier 1 Composable Preset Catalog & Priority Hierarchy', () => {
+  it('documents the 3-role preset catalog, schema keys, contrast rules, anti-clutter, and priority hierarchy', () => {
+    for (const cap of ['pop', 'highlight', 'karaoke', 'kinetic-stack', 'keyword-emphasis', 'editorial']) {
+      expect(skill).toContain(`\`${cap}\``)
+    }
+    for (const mot of ['slide-snap', 'spring-scale', 'punch-in']) {
+      expect(skill).toContain(`\`${mot}\``)
+    }
+    expect(skill).toContain('`callout`')
+    expect(skill).toContain('`trimStart`')
+    expect(skill).toContain('mixed_caption_presets')
+    expect(skill).toContain('excess_motion_clutter')
+    expect(skill).toContain('low_contrast')
+    expect(skill).toMatch(/Locked user choice\s*>\s*Optional user override\s*>\s*Automatic AI selection/i)
+  })
+})
+
 describe('ADR 0010 pause invariant', () => {
   it('keeps Layer 2/3 paths out of SKILL.md and fix-notes.md', () => {
     const pausedRefs = ['~/.dome/playbooks', '~/.dome/lessons', '.dome/plan.json']

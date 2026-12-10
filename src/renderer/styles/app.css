@@ -285,6 +285,7 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 .review-knob-row > label { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .review-knob-row select { height: var(--control-h); padding: 0 var(--control-pad-x-small); border: 1.5px solid var(--frame); border-radius: 8px; background: var(--panel); color: var(--text); font: 500 var(--control-font)/var(--lead-label) var(--sans); }
 .review-knob-row input[type='range'] { width: 170px; accent-color: var(--accent); cursor: pointer; }
+#review-preset-reason { margin: 2px 0 4px; padding: 6px 8px; border-left: 2px solid var(--accent); background: var(--panel); border-radius: 6px; color: var(--muted); font-size: 12px; line-height: var(--lead-dense); }
 #review-warnings { margin: 0; padding: 8px 12px; border: 1.5px solid var(--warn); border-radius: 10px; background: var(--panel-2); color: var(--warn); font-size: 12px; line-height: var(--lead-dense); }
 .review-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1.5px solid var(--frame); }
 #review-status { margin-right: auto; color: var(--accent); font-size: 12px; line-height: var(--lead-dense); }

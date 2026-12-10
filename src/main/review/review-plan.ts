@@ -7,7 +7,28 @@ import type { AssetsManifest, AudioMedia, ImageMedia, Role, VideoMedia } from '.
 import { fileUnder, staysUnder } from '../file-under'
 import { ingestProject } from '../ingest'
 import { writeOwned } from '../owned-writes'
+import {
+  CAPTION_PRESET_CHOICES,
+  FRAMING_PRESET_CHOICES,
+  MOTION_PRESET_CHOICES,
+  resolvePresetSelection,
+  selectPresetProfile,
+  type BrandPaletteInput,
+  type CaptionPresetChoice,
+  type FramingPresetChoice,
+  type MotionPresetChoice,
+  type PresetAssetSignal,
+  type PresetSelectionSummary,
+  type PresetSignalsInput,
+} from '../presets/preset-selector'
 import { prepareProjectMedia, proxyCacheKey, type SpriteMetadata } from '../proxies/proxies'
+
+export type {
+  CaptionPresetChoice,
+  FramingPresetChoice,
+  MotionPresetChoice,
+  PresetSelectionSummary,
+} from '../presets/preset-selector'
 import { findTier2LimitViolation, MAX_TIER2_SCENES } from '../scene-sandbox'
 import { whisperCacheKey, WHISPER_CACHE_VERSION } from '../whisper/whisper'
 import type { WhisperWord } from '../whisper/word-timing'
@@ -30,6 +51,9 @@ export type ReviewKnobs = {
   captionScale: number
   crossfadeSec: number
   musicVolume: number
+  captionPreset?: CaptionPresetChoice
+  motionPreset?: MotionPresetChoice
+  framingPreset?: FramingPresetChoice
 }
 
 export type ReviewVideoFrameInfo = {
@@ -108,6 +132,7 @@ export type LockedReviewSummary = {
   totalDurationSec: number
   transitions: number[]
   beats: ReviewBeat[]
+  presetSelection?: PresetSelectionSummary
 }
 
 export type ReviewInspection = {
@@ -131,6 +156,7 @@ export type ReviewInspection = {
   }
   variants: PacingVariant[]
   warnings: string[]
+  presetSelection: PresetSelectionSummary
   lockedSummary: LockedReviewSummary | null
 }
 
@@ -149,6 +175,7 @@ export type ReviewSavedRecord = {
   size: { w: number; h: number }
   variant: PacingVariant
   variants: PacingVariant[]
+  presetSelection?: PresetSelectionSummary
 }
 
 const ASPECT_SIZES: Record<ReviewAspect, { w: number; h: number }> = {
@@ -260,7 +287,28 @@ function normalizeDraftKnobs(
     typeof obj.musicVolume === 'number' && Number.isFinite(obj.musicVolume)
       ? clampStep(obj.musicVolume, 0, 100, 5)
       : fallback.musicVolume
-  return { style, aspect, fps, safeZone, captionY, captionScale, crossfadeSec, musicVolume }
+  const captionPreset = CAPTION_PRESET_CHOICES.includes(obj.captionPreset as CaptionPresetChoice)
+    ? (obj.captionPreset as CaptionPresetChoice)
+    : fallback.captionPreset ?? 'auto'
+  const motionPreset = MOTION_PRESET_CHOICES.includes(obj.motionPreset as MotionPresetChoice)
+    ? (obj.motionPreset as MotionPresetChoice)
+    : fallback.motionPreset ?? 'auto'
+  const framingPreset = FRAMING_PRESET_CHOICES.includes(obj.framingPreset as FramingPresetChoice)
+    ? (obj.framingPreset as FramingPresetChoice)
+    : fallback.framingPreset ?? 'auto'
+  return {
+    style,
+    aspect,
+    fps,
+    safeZone,
+    captionY,
+    captionScale,
+    crossfadeSec,
+    musicVolume,
+    captionPreset,
+    motionPreset,
+    framingPreset,
+  }
 }
 
 function parseStrictKnobs(raw: unknown): ReviewKnobs {
@@ -307,6 +355,15 @@ function parseStrictKnobs(raw: unknown): ReviewKnobs {
   ) {
     throw new Error('knobs.musicVolume must be 0..100 in steps of 5')
   }
+  if (raw.captionPreset !== undefined && !CAPTION_PRESET_CHOICES.includes(raw.captionPreset as CaptionPresetChoice)) {
+    throw new Error(`knobs.captionPreset must be one of ${CAPTION_PRESET_CHOICES.join(', ')}`)
+  }
+  if (raw.motionPreset !== undefined && !MOTION_PRESET_CHOICES.includes(raw.motionPreset as MotionPresetChoice)) {
+    throw new Error(`knobs.motionPreset must be one of ${MOTION_PRESET_CHOICES.join(', ')}`)
+  }
+  if (raw.framingPreset !== undefined && !FRAMING_PRESET_CHOICES.includes(raw.framingPreset as FramingPresetChoice)) {
+    throw new Error(`knobs.framingPreset must be one of ${FRAMING_PRESET_CHOICES.join(', ')}`)
+  }
   return {
     style: raw.style as ReviewStyle,
     aspect: raw.aspect as ReviewAspect,
@@ -316,6 +373,9 @@ function parseStrictKnobs(raw: unknown): ReviewKnobs {
     captionScale: raw.captionScale,
     crossfadeSec: round1(raw.crossfadeSec),
     musicVolume: raw.musicVolume,
+    captionPreset: (raw.captionPreset as CaptionPresetChoice | undefined) ?? 'auto',
+    motionPreset: (raw.motionPreset as MotionPresetChoice | undefined) ?? 'auto',
+    framingPreset: (raw.framingPreset as FramingPresetChoice | undefined) ?? 'auto',
   }
 }
 
@@ -996,12 +1056,148 @@ function buildVariants(
   })
 }
 
+function computeCadenceFromWords(words: ReadonlyArray<{ start?: number; end?: number }>): { wordsPerSec: number; pauseDensity: number } | null {
+  const valid = words.filter(
+    (w): w is { start: number; end: number } =>
+      typeof w.start === 'number' &&
+      typeof w.end === 'number' &&
+      Number.isFinite(w.start) &&
+      Number.isFinite(w.end) &&
+      w.end > w.start,
+  )
+  if (!valid.length) return null
+  const firstStart = valid[0].start
+  const lastEnd = valid[valid.length - 1].end
+  const span = Math.max(0.2, lastEnd - firstStart)
+  let pauseSec = 0
+  for (let i = 1; i < valid.length; i++) {
+    const gap = valid[i].start - valid[i - 1].end
+    if (gap > 0.25) pauseSec += gap
+  }
+  return {
+    wordsPerSec: valid.length / span,
+    pauseDensity: Math.min(1, pauseSec / span),
+  }
+}
+
+export async function readProjectPresetSignals(
+  dir: string,
+  extra?: {
+    aspect?: ReviewAspect | { w: number; h: number }
+    styleId?: string
+    audioInfos?: ReviewAudioInfo[]
+    videos?: ReviewVideoFrameInfo[]
+    images?: ReviewImageFrameInfo[]
+  },
+): Promise<PresetSignalsInput> {
+  const root = resolve(dir)
+  let briefText = ''
+  for (const name of ['/script.txt', '/brief.txt']) {
+    const path = fileUnder(root, name)
+    if (!path) continue
+    try {
+      const txt = await readFile(path, 'utf8')
+      if (txt.trim()) {
+        briefText = txt
+        break
+      }
+    } catch {}
+  }
+
+  let brand: BrandPaletteInput | null = null
+  const brandPath = fileUnder(root, '/brand.json')
+  if (brandPath) {
+    try {
+      const parsed: unknown = JSON.parse(await readFile(brandPath, 'utf8'))
+      if (isPlainObject(parsed)) brand = parsed as BrandPaletteInput
+    } catch {}
+  }
+
+  const assets: PresetAssetSignal[] = []
+  if (extra?.videos) {
+    for (const v of extra.videos) assets.push({ file: v.file, kind: 'video', role: v.role })
+  }
+  if (extra?.images) {
+    for (const im of extra.images) assets.push({ file: im.file, kind: 'image', role: im.role })
+  }
+  if (extra?.audioInfos) {
+    for (const au of extra.audioInfos) assets.push({ file: au.file, kind: 'audio', role: au.role })
+  }
+  if (assets.length === 0) {
+    const assetsPath = fileUnder(root, '/assets.json')
+    if (assetsPath) {
+      try {
+        const parsed: unknown = JSON.parse(await readFile(assetsPath, 'utf8'))
+        const list = isPlainObject(parsed) ? (Array.isArray(parsed.media) ? parsed.media : parsed.entries) : null
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            if (isPlainObject(item)) {
+              assets.push({
+                file: typeof item.file === 'string' ? item.file : undefined,
+                path: typeof item.path === 'string' ? item.path : undefined,
+                kind: typeof item.kind === 'string' ? item.kind : undefined,
+                role: typeof item.role === 'string' ? item.role : undefined,
+              })
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+  if (assets.length === 0) {
+    try {
+      const entries = await readdir(root)
+      for (const name of entries) {
+        const kind = kindOf(name)
+        if (kind) assets.push({ file: name, kind })
+      }
+    } catch {}
+  }
+
+  let cadence: { wordsPerSec: number; pauseDensity: number } | null = null
+  const wordsFromAudio = extra?.audioInfos?.flatMap((a) => a.transcriptWords) ?? []
+  if (wordsFromAudio.length > 0) {
+    cadence = computeCadenceFromWords(wordsFromAudio)
+  } else {
+    const whisperDir = fileUnder(root, '/.dome-cache/whisper')
+    if (whisperDir) {
+      try {
+        const files = (await readdir(whisperDir)).filter((f) => f.endsWith('.json')).sort()
+        for (const f of files) {
+          const p = fileUnder(whisperDir, '/' + f)
+          if (!p) continue
+          try {
+            const parsed: unknown = JSON.parse(await readFile(p, 'utf8'))
+            if (isPlainObject(parsed) && Array.isArray(parsed.words)) {
+              cadence = computeCadenceFromWords(parsed.words as Array<{ start?: number; end?: number }>)
+              if (cadence) break
+            }
+          } catch {}
+        }
+      } catch {}
+    }
+  }
+
+  return {
+    briefText,
+    assets,
+    brand,
+    aspect: extra?.aspect,
+    cadence,
+    styleId: extra?.styleId,
+  }
+}
+
 function toLockedSummary(record: {
   selectedVariant: PacingVariantId
   knobs: ReviewKnobs
   size: { w: number; h: number }
   variant: PacingVariant
+  presetSelection?: PresetSelectionSummary
 }): LockedReviewSummary {
+  const presetSelection =
+    record.presetSelection ??
+    resolvePresetSelection(selectPresetProfile({ aspect: record.knobs.aspect, styleId: record.knobs.style }), record.knobs, true)
   return {
     selectedVariant: record.selectedVariant,
     variantLabel: record.variant.label,
@@ -1010,6 +1206,7 @@ function toLockedSummary(record: {
     totalDurationSec: record.variant.totalDurationSec,
     transitions: record.variant.transitions,
     beats: record.variant.beats,
+    presetSelection,
   }
 }
 
@@ -1049,6 +1246,9 @@ export async function inspectReviewGate(
     captionScale: 100,
     crossfadeSec: 0.4,
     musicVolume: 25,
+    captionPreset: 'auto',
+    motionPreset: 'auto',
+    framingPreset: 'auto',
   }
 
   const knobs = normalizeDraftKnobs(opts?.draftKnobs, defaultKnobs, {
@@ -1065,6 +1265,16 @@ export async function inspectReviewGate(
   const activeVariant = variants.find((v) => v.id === selectedVariant) ?? variants[1]
   const locked = savedState.record?.locked === true
 
+  const signals = await readProjectPresetSignals(dir, {
+    aspect: knobs.aspect,
+    styleId: knobs.style,
+    audioInfos: frames.audio,
+    videos: frames.videos,
+    images: frames.images,
+  })
+  const autoProfile = selectPresetProfile(signals)
+  const presetSelection = resolvePresetSelection(autoProfile, knobs, locked)
+
   return {
     dir: resolve(dir),
     hasProjectJson: projState.hasProjectJson,
@@ -1077,12 +1287,14 @@ export async function inspectReviewGate(
     frames,
     variants,
     warnings,
+    presetSelection,
     lockedSummary: locked
       ? toLockedSummary({
           selectedVariant,
           knobs,
           size,
           variant: activeVariant,
+          presetSelection,
         })
       : null,
   }
@@ -1110,6 +1322,16 @@ export async function saveReviewGate(dir: string, rawReq: unknown): Promise<Revi
   const variant = variants.find((v) => v.id === req.selectedVariant)
   if (!variant) throw new Error(`Unknown pacing variant: ${req.selectedVariant}`)
 
+  const signals = await readProjectPresetSignals(dir, {
+    aspect: req.knobs.aspect,
+    styleId: req.knobs.style,
+    audioInfos: frames.audio,
+    videos: frames.videos,
+    images: frames.images,
+  })
+  const autoProfile = selectPresetProfile(signals)
+  const presetSelection = resolvePresetSelection(autoProfile, req.knobs, req.locked)
+
   await mkdir(domeDir, { recursive: true })
   await assertPathInsideRoot(resolve(dir), domeDir, '.dome directory')
   await assertPathInsideRoot(resolve(dir), reviewPath, '.dome/review.json')
@@ -1123,6 +1345,7 @@ export async function saveReviewGate(dir: string, rawReq: unknown): Promise<Revi
     size,
     variant,
     variants,
+    presetSelection,
   }
   await writeOwned(reviewPath, JSON.stringify(record, null, 2) + '\n')
   return record
