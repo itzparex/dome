@@ -4,7 +4,9 @@ import type {
   HybridExportBeginRequest,
   HybridExportBeginResult,
   HybridExportFinishResult,
+  HybridExportFinishStats,
   HybridExportMode,
+  HybridExportTimings,
 } from '../main/hybrid/hybrid-export'
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
@@ -29,7 +31,9 @@ export type {
   HybridExportBeginRequest,
   HybridExportBeginResult,
   HybridExportFinishResult,
+  HybridExportFinishStats,
   HybridExportMode,
+  HybridExportTimings,
   LockedReviewSummary,
   PacingVariant,
   PacingVariantId,
@@ -139,7 +143,7 @@ export type Bridge = {
   hybridExport: {
     begin(req: HybridExportBeginRequest): Promise<HybridExportBeginResult | null>
     writeFrame(chunk: Uint8Array): Promise<void>
-    finish(): Promise<HybridExportFinishResult>
+    finish(stats?: HybridExportFinishStats): Promise<HybridExportFinishResult>
     abort(): Promise<void>
   }
   review: {

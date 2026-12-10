@@ -828,7 +828,7 @@ async function exportHybridProject(
     exportProgress.style.transform = 'scaleX(0)'
     exportProgress.hidden = false
     ctl.signal.throwIfAborted()
-    await captureOverlay({
+    const { captureMs } = await captureOverlay({
       scenes: pages.scenes,
       fps: project.fps,
       width: resolution.w,
@@ -842,7 +842,7 @@ async function exportHybridProject(
     encoding = null
     ctl.signal.throwIfAborted()
     exportStatus.textContent = 'Finishing MP4'
-    const res = await dome.hybridExport.finish()
+    const res = await dome.hybridExport.finish({ captureMs })
     exportStatus.textContent = EXPORTED + res.target
   } catch (e) {
     if (begun) await dome.hybridExport.abort().catch(() => {})

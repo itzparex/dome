@@ -705,4 +705,122 @@ describe('captureOverlay', () => {
     expect(frames).toHaveLength(3) // 1 solo + 2 overlap frames
     for (const f of frames) expect(f.close).toHaveBeenCalledTimes(1)
   })
+
+  it('measures captureMs around renderAt + captureFrameFromCanvas + blendPremultiplied while excluding sink.writeFrame time', async () => {
+    let virtualNow = 1000
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => virtualNow)
+    try {
+      const noTransResult = await captureOverlay({
+        scenes: [
+          {
+            total: 3 / 30,
+            canvas: dummyCanvas,
+            renderAt: async () => {
+              virtualNow += 3
+            },
+          },
+        ],
+        fps: 30,
+        width: 4,
+        height: 2,
+        expectedPixFmt: 'bgra',
+        sink: {
+          writeFrame: async () => {
+            virtualNow += 100 // IPC backpressure time must NOT be included in captureMs
+          },
+        },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        createFrame: () =>
+          makeFakeFrame({
+            format: 'BGRA',
+            codedWidth: 4,
+            codedHeight: 2,
+            copyTo: async () => {
+              virtualNow += 2
+              return [{ offset: 0, stride: 16 }]
+            },
+          }),
+      })
+      // 3 frames * (3ms renderAt + 2ms copyTo) = 15ms; 300ms of sink.writeFrame excluded.
+      expect(noTransResult).toEqual({ frames: 3, captureMs: 15 })
+
+      virtualNow = 2000
+      const xfadeResult = await captureOverlay({
+        scenes: [
+          {
+            total: 2 / 30,
+            canvas: dummyCanvas,
+            renderAt: async () => {
+              virtualNow += 3
+            },
+          },
+          {
+            total: 2 / 30,
+            canvas: dummyCanvas,
+            renderAt: async () => {
+              virtualNow += 3
+            },
+          },
+        ],
+        fps: 30,
+        width: 4,
+        height: 2,
+        expectedPixFmt: 'rgba',
+        transitions: [{ kind: 'crossfade', duration: 1 / 30 }],
+        sink: {
+          writeFrame: async () => {
+            virtualNow += 120 // IPC delay excluded
+          },
+        },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        createFrame: () =>
+          makeFakeFrame({
+            format: 'RGBA',
+            codedWidth: 4,
+            codedHeight: 2,
+            copyTo: async () => {
+              virtualNow += 2
+              return [{ offset: 0, stride: 16 }]
+            },
+          }),
+      })
+      // 1 solo s0 (5ms) + 1 crossfade frame rendering s0+s1 (10ms) + 1 solo s1 (5ms) = 20ms; 360ms sink time excluded.
+      expect(xfadeResult).toEqual({ frames: 3, captureMs: 20 })
+    } finally {
+      nowSpy.mockRestore()
+    }
+
+    // Real wall-clock check: verify real performance.now() excludes async sink.writeFrame delay.
+    const tStart = performance.now()
+    const realRes = await captureOverlay({
+      scenes: [
+        {
+          total: 2 / 30,
+          canvas: dummyCanvas,
+          renderAt: async () => {
+            await new Promise((r) => setTimeout(r, 4))
+          },
+        },
+      ],
+      fps: 30,
+      width: 4,
+      height: 2,
+      expectedPixFmt: 'bgra',
+      sink: {
+        writeFrame: async () => {
+          await new Promise((r) => setTimeout(r, 45))
+        },
+      },
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      createFrame: () => makeFakeFrame({ format: 'BGRA', codedWidth: 4, codedHeight: 2 }),
+    })
+    const wallMs = performance.now() - tStart
+    expect(realRes.frames).toBe(2)
+    expect(realRes.captureMs).toBeGreaterThan(0)
+    expect(wallMs).toBeGreaterThan(80)
+    expect(realRes.captureMs).toBeLessThan(wallMs - 60)
+  })
 })

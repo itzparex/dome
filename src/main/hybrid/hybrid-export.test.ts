@@ -237,6 +237,21 @@ describe.skipIf(skipFfmpeg)('hybrid-export real FFmpeg end-to-end pipeline', () 
       expect(finished.target).toBe(began!.target)
       expect(finished.frames).toBe(FRAME_COUNT)
       expect(finished.bytes).toBe(FRAME_COUNT * size.w * size.h * 4)
+      expect(finished.timings).toMatchObject({
+        mode,
+        width: size.w,
+        height: size.h,
+        fps: 30,
+        frames: FRAME_COUNT,
+        durationSec: FRAME_COUNT / 30,
+        pixFmt: expectedFmt,
+        captureMs: 0,
+      })
+      expect(finished.timings.encodeMs).toBeGreaterThan(0)
+      expect(finished.timings.finalizeMs).toBeGreaterThan(0)
+      expect(finished.timings.ffmpegWallMs).toBeGreaterThan(0)
+      expect(finished.timings.totalMs).toBeGreaterThan(0)
+      expect(finished.timings.extrapolated60sMs).toBeGreaterThan(0)
       expect(exporter.exporting()).toBe(false)
       expect(throttlingCalls).toEqual([false, true])
 
@@ -1167,7 +1182,26 @@ describe('hybrid-export preflight, security, backpressure, mutual exclusion, and
       exporting: vi.fn(() => false),
       begin: vi.fn(async () => ({ target: '/tmp/out.mp4', targetSize: DESIGN, pixFmt: 'bgra' as const, fps: 30 as const })),
       writeFrame: vi.fn(async () => {}),
-      finish: vi.fn(async () => ({ target: '/tmp/out.mp4', frames: 1, bytes: 16 })),
+      finish: vi.fn(async () => ({
+        target: '/tmp/out.mp4',
+        frames: 1,
+        bytes: 16,
+        timings: {
+          mode: 'export' as const,
+          width: 1080,
+          height: 1920,
+          fps: 30 as const,
+          frames: 1,
+          durationSec: 1 / 30,
+          pixFmt: 'bgra' as const,
+          captureMs: 0,
+          encodeMs: 1,
+          finalizeMs: 1,
+          ffmpegWallMs: 1,
+          totalMs: 1,
+          extrapolated60sMs: 1800,
+        },
+      })),
       abort: vi.fn(async () => {}),
     }
 
@@ -1193,8 +1227,161 @@ describe('hybrid-export preflight, security, backpressure, mutual exclusion, and
 
     await channels.get('hybrid-export:finish')!({})
     expect(fakeExporter.finish).toHaveBeenCalledTimes(1)
+    await channels.get('hybrid-export:finish')!({}, { captureMs: 321.5 })
+    expect(fakeExporter.finish).toHaveBeenLastCalledWith({ captureMs: 321.5 })
 
     await channels.get('hybrid-export:abort')!({})
     expect(fakeExporter.abort).toHaveBeenCalledTimes(1)
   })
+
+  it('tracks both clocks, logs [dome:hybrid-timing], writes last-timings.json atomically, validates captureMs, and enforces cache containment', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      const dir = makeProject({
+        scenes: { 'scene.html': '<canvas id="c"></canvas>' },
+      })
+      const outside = mkdtempSync(join(tmpdir(), 'dome-hx-timings-out-'))
+      tempDirs.push(outside)
+
+      if (!skipFfmpeg) {
+        ff([
+          '-y', '-hide_banner', '-loglevel', 'error',
+          '-f', 'lavfi', '-i', 'color=c=0x0000ff:s=64x64:r=30:d=0.2',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+          join(dir, 'clip.mp4'),
+        ])
+        const outMp4 = join(outside, 'timed-export.mp4')
+        const exporter = createHybridExporter({
+          projectDir: () => dir,
+          chooseOut: async () => outMp4,
+        })
+        await exporter.begin({
+          mode: 'export',
+          footage: 'clip.mp4',
+          width: DESIGN.w,
+          height: DESIGN.h,
+          fps: 30,
+          pixFmt: 'BGRA',
+        })
+        const frame = new Uint8Array(DESIGN.w * DESIGN.h * 4)
+        for (let i = 0; i < 6; i++) {
+          await exporter.writeFrame(frame)
+        }
+
+        // Invalid clientStats must reject cleanly before finalizing
+        for (const badStats of [
+          null,
+          'bad',
+          [],
+          { captureMs: -0.1 },
+          { captureMs: Number.NaN },
+          { captureMs: Number.POSITIVE_INFINITY },
+          { captureMs: '10' },
+        ]) {
+          await expect(exporter.finish(badStats)).rejects.toThrow(/captureMs|Invalid/i)
+        }
+
+        const res = await exporter.finish({ captureMs: 123.456 })
+        expect(res.timings.captureMs).toBe(123.46)
+        expect(res.timings.encodeMs).toBeGreaterThan(0)
+        expect(res.timings.finalizeMs).toBeGreaterThan(0)
+        expect(res.timings.ffmpegWallMs).toBeGreaterThan(0)
+        expect(res.timings.totalMs).toBeGreaterThan(0)
+        expect(res.timings.durationSec).toBe(0.2)
+        expect(res.timings.extrapolated60sMs).toBe(Math.round((res.timings.totalMs / 0.2) * 60))
+
+        const timingsPath = join(dir, '.dome-cache', 'hybrid', 'last-timings.json')
+        expect(existsSync(timingsPath)).toBe(true)
+        expect(JSON.parse(readFileSync(timingsPath, 'utf8'))).toEqual(res.timings)
+        expect(infoSpy).toHaveBeenCalledWith('[dome:hybrid-timing]', JSON.stringify(res.timings))
+
+        // Symlinked .dome-cache escaping project root fails containment when finish() writes last-timings.json
+        const escapeProj = makeProject({
+          scenes: { 'scene.html': '<canvas id="c"></canvas>' },
+        })
+        copyFileSync(join(dir, 'clip.mp4'), join(escapeProj, 'clip.mp4'))
+        const escapedDir = mkdtempSync(join(tmpdir(), 'dome-hx-escape-timings-'))
+        tempDirs.push(escapedDir)
+        const exporterEscape = createHybridExporter({
+          projectDir: () => escapeProj,
+          chooseOut: async () => join(outside, 'escape-ok.mp4'),
+        })
+        await exporterEscape.begin({
+          mode: 'export',
+          footage: 'clip.mp4',
+          width: DESIGN.w,
+          height: DESIGN.h,
+          fps: 30,
+          pixFmt: 'BGRA',
+        })
+        await exporterEscape.writeFrame(frame)
+        rmSync(join(escapeProj, '.dome-cache'), { recursive: true, force: true })
+        symlinkSync(escapedDir, join(escapeProj, '.dome-cache'), 'junction')
+        await expect(exporterEscape.finish({ captureMs: 10 })).rejects.toThrow(/escapes Project root/i)
+        expect(existsSync(join(escapedDir, 'hybrid', 'last-timings.json'))).toBe(false)
+      }
+
+      // Deterministic virtual-clock check: pipeWriteMs (including drain backpressure) + finalizeMs = encodeMs
+      if (!skipFfmpeg) {
+        const mockDir = makeProject({ scenes: { 'scene.html': '<canvas id="c"></canvas>' } })
+        ff([
+          '-y', '-hide_banner', '-loglevel', 'error',
+          '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=30:d=0.1',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+          join(mockDir, 'clip.mp4'),
+        ])
+        let vNow = 5000
+        const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => vNow)
+        try {
+          const child = createFakeChild()
+          child.stdin.writeReturns = false
+          const origEnd = child.stdin.end.bind(child.stdin)
+          child.stdin.end = ((...args: Parameters<typeof child.stdin.end>) => {
+            vNow += 15 // finalize close delay
+            child.emit('close', 0, null)
+            return origEnd(...args)
+          }) as typeof child.stdin.end
+
+          const exporterMock = createHybridExporter({
+            projectDir: () => mockDir,
+            chooseOut: async () => join(outside, 'mock-timed.mp4'),
+            spawn: ((_cmd: string, args: readonly string[]) => {
+              const outFile = args[args.length - 1]!
+              writeFileSync(outFile, 'MP4_BYTES')
+              queueMicrotask(() => child.emit('spawn'))
+              return child
+            }) as unknown as typeof spawn,
+          })
+
+          await exporterMock.begin({
+            mode: 'export',
+            footage: 'clip.mp4',
+            width: DESIGN.w,
+            height: DESIGN.h,
+            fps: 30,
+            pixFmt: 'BGRA',
+          })
+          const frame = new Uint8Array(DESIGN.w * DESIGN.h * 4)
+          for (let i = 0; i < 2; i++) {
+            const wp = exporterMock.writeFrame(frame)
+            vNow += 25 // backpressure drain delay per frame
+            child.stdin.emit('drain')
+            await wp
+          }
+          const mockRes = await exporterMock.finish({ captureMs: 40 })
+          expect(mockRes.timings.captureMs).toBe(40)
+          expect(mockRes.timings.finalizeMs).toBe(15)
+          expect(mockRes.timings.encodeMs).toBe(65) // 2*25ms pipeWrite + 15ms finalize
+          expect(mockRes.timings.ffmpegWallMs).toBe(65)
+          expect(mockRes.timings.totalMs).toBe(65)
+          expect(mockRes.timings.durationSec).toBe(2 / 30)
+          expect(mockRes.timings.extrapolated60sMs).toBe(Math.round((65 / (2 / 30)) * 60))
+        } finally {
+          nowSpy.mockRestore()
+        }
+      }
+    } finally {
+      infoSpy.mockRestore()
+    }
+  }, 45_000)
 })
