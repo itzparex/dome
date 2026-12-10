@@ -1,42 +1,81 @@
 {
   "version": 1,
-  "id": "screen-share-hook",
-  "duration": 3,
+  "id": "scene-1-hook",
+  "duration": 3.5,
   "size": { "w": 1920, "h": 1080 },
   "primitives": [
     {
       "id": "bg",
       "kind": "rect",
       "from": 0,
-      "to": 3,
-      "props": { "x": 0, "y": 0, "w": 1920, "h": 1080, "fill": "#12100e" }
+      "to": 3.5,
+      "props": { "x": 0, "y": 0, "w": 1920, "h": 1080, "fill": "#0f172a" }
     },
     {
-      "id": "hero-group",
-      "kind": "group",
+      "id": "eyebrow",
+      "kind": "text",
       "from": 0,
-      "to": 3,
+      "to": 3.5,
+      "motion": { "preset": "pop" },
+      "props": { "text": "SCREEN SHARE PROMO", "x": 120, "y": 110, "size": 32, "color": "#38bdf8" }
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "slide-snap", "direction": "up" },
+      "props": { "text": "Real UI capture, synced live", "x": 120, "y": 170, "size": 84, "color": "#f8fafc" }
+    },
+    {
+      "id": "hero-card",
+      "kind": "image",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "pop" },
+      "props": { "src": "dashboard-card.png", "x": 120, "y": 310, "w": 840, "h": 472 }
+    },
+    {
+      "id": "feature-callout",
+      "kind": "callout",
+      "from": 0.2,
+      "to": 3.5,
+      "motion": { "preset": "slide-snap", "direction": "right" },
       "props": {
-        "children": [
-          { "id": "accent-stripe", "kind": "rect", "props": { "x": 120, "y": 160, "w": 180, "h": 14, "fill": "#f0a726" } },
-          { "id": "hook-eyebrow", "kind": "text", "props": { "text": "SCREEN SHARE PROMO", "x": 120, "y": 205, "size": 36, "color": "#f0a726" } },
-          { "id": "hook-line-1", "kind": "text", "props": { "text": "SHIP DEMOS", "x": 120, "y": 290, "size": 108, "color": "#f4efe6" } },
-          { "id": "hook-line-2", "kind": "text", "props": { "text": "IN MINUTES.", "x": 120, "y": 420, "size": 108, "color": "#f0a726" } },
-          { "id": "hook-sub", "kind": "text", "props": { "text": "Code-authored frames. Exact MP4.", "x": 120, "y": 580, "size": 36, "color": "#d4ccc0" } },
-          { "id": "card-frame", "kind": "rect", "props": { "x": 990, "y": 180, "w": 810, "h": 480, "fill": "#26201a" } },
-          { "id": "card-img", "kind": "image", "props": { "src": "dashboard-card.png", "x": 1010, "y": 200, "w": 770, "h": 433 } }
-        ]
+        "badge": "01  LIVE DEMO",
+        "title": "Crisp Product Walkthrough",
+        "subtitle": "Frame-exact trimStart + animated punch-in zoom",
+        "x": 1020,
+        "y": 360,
+        "w": 780,
+        "h": 260,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#1e293b"
       }
     },
     {
-      "id": "cta-badge",
-      "kind": "group",
-      "from": 1.2,
-      "to": 3,
+      "id": "vo-captions-1",
+      "kind": "caption",
+      "from": 0,
+      "to": 3.5,
       "props": {
-        "children": [
-          { "id": "badge-bg", "kind": "rect", "props": { "x": 120, "y": 740, "w": 480, "h": 92, "fill": "#f0a726" } },
-          { "id": "badge-text", "kind": "text", "props": { "text": "LIVE WORKFLOW DEMO ->", "x": 152, "y": 768, "size": 34, "color": "#12100e" } }
+        "preset": "highlight",
+        "x": 160,
+        "y": 850,
+        "w": 1600,
+        "size": 52,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#020617",
+        "align": "center",
+        "words": [
+          { "word": "And", "start": 0.32, "end": 0.37 },
+          { "word": "so", "start": 0.37, "end": 0.53 },
+          { "word": "my", "start": 0.69, "end": 0.85 },
+          { "word": "fellow", "start": 0.85, "end": 1.59, "emphasis": true },
+          { "word": "Americans,", "start": 1.59, "end": 2.40, "emphasis": true },
+          { "word": "ask", "start": 2.85, "end": 3.45, "emphasis": true }
         ]
       }
     }

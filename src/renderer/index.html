@@ -102,6 +102,39 @@
                 </select>
               </div>
               <div class="review-knob-row">
+                <label for="review-caption-preset">Caption Preset</label>
+                <select id="review-caption-preset" aria-label="Caption Preset">
+                  <option value="auto">Auto (Recommended)</option>
+                  <option value="pop">Pop</option>
+                  <option value="highlight">Highlight</option>
+                  <option value="karaoke">Karaoke</option>
+                  <option value="kinetic-stack">Kinetic Stack</option>
+                  <option value="keyword-emphasis">Keyword Emphasis</option>
+                  <option value="editorial">Editorial</option>
+                </select>
+              </div>
+              <div class="review-knob-row">
+                <label for="review-motion-preset">Motion Preset</label>
+                <select id="review-motion-preset" aria-label="Motion Preset">
+                  <option value="auto">Auto (Recommended)</option>
+                  <option value="slide-snap">Slide Snap</option>
+                  <option value="spring-scale">Spring Scale</option>
+                  <option value="pop">Pop</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+              <div class="review-knob-row">
+                <label for="review-framing-preset">Framing Preset</label>
+                <select id="review-framing-preset" aria-label="Framing Preset">
+                  <option value="auto">Auto (Recommended)</option>
+                  <option value="punch-in-zoom">Punch-In Zoom</option>
+                  <option value="callout-pill">Callout Pill</option>
+                  <option value="punch-in-callout">Punch-In + Callout</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+              <p id="review-preset-reason" class="review-preset-reason" role="status"></p>
+              <div class="review-knob-row">
                 <div><span>Format</span><span id="review-lock-note" class="eyebrow"></span></div>
                 <div id="review-aspect" class="segmented" role="radiogroup" aria-label="Format">
                   <label><input type="radio" name="review-aspect" value="9:16" checked />9:16</label>

@@ -9,6 +9,6 @@
     "scene-3-close.json"
   ],
   "audio": [
-    { "file": "music-kinetic.wav", "start": 0, "volume": 1 }
+    { "file": "vo-kinetic.wav", "start": 0, "volume": 1 }
   ]
 }

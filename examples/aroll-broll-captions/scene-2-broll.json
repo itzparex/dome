@@ -1,52 +1,66 @@
 {
   "version": 1,
-  "id": "broll-cutaway",
-  "duration": 3,
+  "id": "scene-2-broll",
+  "duration": 3.3,
   "size": { "w": 1080, "h": 1920 },
   "primitives": [
     {
-      "id": "broll-clip",
+      "id": "bg",
+      "kind": "rect",
+      "from": 0,
+      "to": 3.3,
+      "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#12100e" }
+    },
+    {
+      "id": "broll-video",
       "kind": "image",
       "from": 0,
-      "to": 3,
-      "props": { "src": "broll-cutaway.mp4", "x": 0, "y": 0, "w": 1080, "h": 1920 }
+      "to": 3.3,
+      "motion": { "preset": "punch-in", "zoom": 1.25, "focusX": 0.5, "focusY": 0.45 },
+      "props": { "src": "broll-cutaway.mp4", "x": 96, "y": 320, "w": 780, "h": 760, "trimStart": 0.2 }
     },
     {
-      "id": "broll-badge",
-      "kind": "group",
+      "id": "broll-callout",
+      "kind": "callout",
       "from": 0,
-      "to": 3,
+      "to": 3.3,
+      "motion": { "preset": "slide-snap", "direction": "up" },
       "props": {
-        "children": [
-          { "id": "broll-badge-bg", "kind": "rect", "props": { "x": 90, "y": 270, "w": 340, "h": 64, "fill": "rgba(21, 18, 15, 0.88)" } },
-          { "id": "broll-badge-bar", "kind": "rect", "props": { "x": 90, "y": 270, "w": 12, "h": 64, "fill": "#5ce0a8" } },
-          { "id": "broll-badge-txt", "kind": "text", "props": { "text": "B-ROLL CUTAWAY", "x": 122, "y": 284, "size": 30, "color": "#f4efe6" } }
-        ]
+        "badge": "B-ROLL CUTAWAY",
+        "title": "Trimmed Footage + Punch-In",
+        "subtitle": "trimStart: 0.2s · full 1.25x zoom clip",
+        "x": 96,
+        "y": 270,
+        "w": 780,
+        "h": 190,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#15120f"
       }
     },
     {
-      "id": "broll-cap-1",
-      "kind": "group",
+      "id": "aroll-cap-2",
+      "kind": "caption",
       "from": 0,
-      "to": 1.5,
+      "to": 3.3,
+      "motion": { "preset": "pop" },
       "props": {
-        "children": [
-          { "id": "bc1-bg", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 800, "h": 160, "fill": "rgba(21, 18, 15, 0.88)" } },
-          { "id": "bc1-bar", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 12, "h": 160, "fill": "#5ce0a8" } },
-          { "id": "bc1-txt", "kind": "text", "props": { "text": "Real product clip plays.", "x": 128, "y": 1252, "size": 48, "color": "#f4efe6" } }
-        ]
-      }
-    },
-    {
-      "id": "broll-cap-2",
-      "kind": "group",
-      "from": 1.5,
-      "to": 3,
-      "props": {
-        "children": [
-          { "id": "bc2-bg", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 800, "h": 160, "fill": "rgba(21, 18, 15, 0.88)" } },
-          { "id": "bc2-bar", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 12, "h": 160, "fill": "#f0a726" } },
-          { "id": "bc2-txt", "kind": "text", "props": { "text": "Audio stays locked.", "x": 128, "y": 1252, "size": 48, "color": "#f0a726" } }
+        "preset": "karaoke",
+        "x": 96,
+        "y": 1130,
+        "w": 780,
+        "size": 46,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#15120f",
+        "align": "center",
+        "words": [
+          { "word": "can,", "start": 0.05, "end": 0.36 },
+          { "word": "on", "start": 0.36, "end": 0.54 },
+          { "word": "no", "start": 0.54, "end": 0.78, "emphasis": true },
+          { "word": "account,", "start": 0.78, "end": 1.21, "emphasis": true },
+          { "word": "be", "start": 1.22, "end": 1.48 },
+          { "word": "neglected.", "start": 1.48, "end": 2.95, "emphasis": true }
         ]
       }
     }

@@ -101,6 +101,10 @@ export function validateStyleSources(input: ValidateStyleSourcesInput): StyleGat
       recordVisual(props.src)
     } else if (obj.kind === 'text' && props && typeof props.text === 'string' && props.text.trim().length > 0) {
       hasCaptions = true
+    } else if (obj.kind === 'caption' && props && Array.isArray(props.words) && props.words.length > 0) {
+      hasCaptions = true
+    } else if (obj.kind === 'callout' && props && typeof props.title === 'string' && props.title.trim().length > 0) {
+      hasCaptions = true
     } else if (obj.kind === 'group' && props && Array.isArray(props.children)) {
       walkTier1Primitives(props.children)
     }

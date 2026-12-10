@@ -163,6 +163,27 @@ Temporal coverage & non-blank rules:
 }
 ```
 
+### Tier 1 Composable Preset Catalog & Priority Hierarchy
+
+Use Tier 1 composable presets inside `.json` Scenes instead of custom canvas scripts whenever possible:
+
+1. **Caption (`caption` primitive):**
+   - `props` closed keys: required `preset`, `words`, `x`, `y`, `w`, `size`, `color`, `accent`; optional `bg`, `align` (`'left' | 'center'`).
+   - Available `CAPTION_PRESETS`: `pop`, `highlight`, `karaoke`, `kinetic-stack`, `keyword-emphasis`, `editorial`.
+   - `words`: non-empty array of `{ word, start, end }` (plus optional `emphasis: boolean`) in Scene-local seconds (`0 <= start < end <= duration`, monotonic `words[i].start >= words[i - 1].start`; else `bad_words`).
+   - **Readability & consistency:** Rejects `color` vs opaque `bg` contrast `< 3.0` (`low_contrast`). All `caption` primitives in one Scene AND across the whole Project MUST share the same `props.preset` (`mixed_caption_presets`).
+
+2. **Entrance Motion (`motion` optional property on top-level primitives and `group` children):**
+   - Available entrance presets: `slide-snap` (`['preset', 'direction']`, optional `'up' | 'down' | 'left' | 'right'`), `spring-scale` (`['preset']`), `pop` (`['preset']`).
+   - **Anti-clutter:** Never mix more than 1 non-`pop` entrance preset inside the same Scene (`excess_motion_clutter`).
+
+3. **Camera & Callout Framing:**
+   - `callout` primitive (`callout-pill`): required `title`, `x`, `y`, `w`, `color`, `accent`, `bg`; optional `subtitle`, `badge`, `h`. Rejects contrast `< 3.0` (`low_contrast`).
+   - `punch-in` motion: valid ONLY on `kind === 'image'` (`bad_motion_target`); optional `zoom` in `(1, 1.5]` and `focusX`/`focusY` in `[0, 1]`.
+   - `trimStart`: optional `image.props.trimStart` (`>= 0`). Disallowed non-zero on still images (`bad_trim_start`); on video assets `asset_too_short` enforces `asset.duration >= trimStart + (to - from)`.
+
+- **Preset Priority Hierarchy:** Always obey **`Locked user choice > Optional user override > Automatic AI selection`**. Check `.dome/review.json` `presetSelection` (`mode`, `effectiveCaption`, `effectiveMotion`, `effectiveFraming`, `brandAccent`, `brandText`, `brandBg`) and the prompt first: if locked or overridden by the user, follow the user's exact choice; otherwise select deterministically from the 5 Project signals (brief/script, `assets.json` media roles, brand palette with contrast fallback, aspect ratio, and Whisper speech cadence).
+
 ## Tier 2 escape-hatch Scenes (`.js` / `.mjs` / `.html`) & Sandbox
 
 ### Code-split policy (`<= 2` Tier 2 cap)

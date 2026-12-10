@@ -1,34 +1,61 @@
 {
   "version": 1,
-  "id": "kinetic-close",
-  "duration": 2.5,
+  "id": "scene-3-close",
+  "duration": 3.5,
   "size": { "w": 1080, "h": 1920 },
   "primitives": [
     {
-      "id": "close-1",
-      "kind": "group",
+      "id": "bg",
+      "kind": "rect",
       "from": 0,
-      "to": 1.2,
+      "to": 3.5,
+      "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#12100e" }
+    },
+    {
+      "id": "kinetic-cap-3",
+      "kind": "caption",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "spring-scale" },
       "props": {
-        "children": [
-          { "id": "c1-bg", "kind": "rect", "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#1c1814" } },
-          { "id": "c1-t1", "kind": "text", "props": { "text": "FRAME", "x": 110, "y": 540, "size": 124, "color": "#f4efe6" } },
-          { "id": "c1-t2", "kind": "text", "props": { "text": "ACCURATE.", "x": 110, "y": 700, "size": 112, "color": "#f0a726" } }
+        "preset": "kinetic-stack",
+        "x": 96,
+        "y": 540,
+        "w": 780,
+        "size": 58,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#1b1713",
+        "align": "center",
+        "words": [
+          { "word": "a", "start": 0.20, "end": 0.45 },
+          { "word": "road", "start": 0.45, "end": 0.85, "emphasis": true },
+          { "word": "either", "start": 0.85, "end": 1.35 },
+          { "word": "to", "start": 1.35, "end": 1.65 },
+          { "word": "safety", "start": 1.65, "end": 2.35, "emphasis": true },
+          { "word": "or", "start": 2.35, "end": 2.65 },
+          { "word": "to", "start": 2.65, "end": 2.95 },
+          { "word": "ruin.", "start": 2.95, "end": 3.45, "emphasis": true }
         ]
       }
     },
     {
-      "id": "close-2",
-      "kind": "group",
-      "from": 1.2,
-      "to": 2.5,
+      "id": "close-callout",
+      "kind": "callout",
+      "from": 0.3,
+      "to": 3.5,
+      "motion": { "preset": "pop" },
       "props": {
-        "children": [
-          { "id": "c2-bg", "kind": "rect", "props": { "x": 0, "y": 0, "w": 1080, "h": 1920, "fill": "#12100e" } },
-          { "id": "c2-pill", "kind": "rect", "props": { "x": 110, "y": 600, "w": 710, "h": 210, "fill": "#f0a726" } },
-          { "id": "c2-word", "kind": "text", "props": { "text": "EXPORT MP4", "x": 152, "y": 656, "size": 94, "color": "#12100e" } },
-          { "id": "c2-sub", "kind": "text", "props": { "text": "DOME · SAFE ZONE 9:16", "x": 110, "y": 870, "size": 36, "color": "#d4ccc0" } }
-        ]
+        "badge": "OUTRO",
+        "title": "DOME Kinetic Preset",
+        "subtitle": "9:16 safe-zone locked · zero video clutter",
+        "x": 96,
+        "y": 1160,
+        "w": 780,
+        "h": 200,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#241e18"
       }
     }
   ]

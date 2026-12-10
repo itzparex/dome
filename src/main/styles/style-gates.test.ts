@@ -396,4 +396,59 @@ describe('validateStyleSources', () => {
       ])
     })
   })
+
+  it('recognizes Tier 1 caption and callout primitives as captions for kinetic-typography and aroll-broll-captions', () => {
+    const kineticWithCaption = validateStyleSources({
+      project: baseProject({
+        style: 'kinetic-typography',
+        scenes: ['s1.json'],
+        audio: [{ file: 'vo-kinetic.wav', start: 0, volume: 1 }],
+      }),
+      manifest: manifestOf([audioEntry('vo-kinetic.wav', 'voiceover')]),
+      tier1Scenes: new Map([
+        [
+          's1.json',
+          jsonScene([
+            {
+              id: 'cap',
+              kind: 'caption',
+              from: 0,
+              to: 3,
+              props: {
+                preset: 'kinetic-stack',
+                words: [{ word: 'SHIP', start: 0, end: 1.5 }],
+                x: 90,
+                y: 600,
+                w: 800,
+                size: 64,
+                color: '#f4efe6',
+                accent: '#f0a726',
+              },
+            },
+          ]),
+        ],
+      ]),
+    })
+    expect(kineticWithCaption).toEqual([])
+
+    const arollWithCallout = validateStyleSources({
+      project: baseProject({
+        style: 'aroll-broll-captions',
+        footage: 'aroll.mp4',
+        scenes: ['s1.json'],
+        audio: [{ file: 'vo-host.wav', start: 0, volume: 1 }],
+      }),
+      manifest: manifestOf([audioEntry('vo-host.wav', 'voiceover'), videoEntry('aroll.mp4'), imageEntry('insert.png')]),
+      tier1Scenes: new Map([
+        [
+          's1.json',
+          jsonScene([
+            { id: 'ins', kind: 'image', from: 0, to: 3, props: { src: 'insert.png', x: 90, y: 300, w: 600, h: 400 } },
+            { id: 'call', kind: 'callout', from: 0, to: 3, props: { title: 'TAKEAWAY', x: 90, y: 1200, w: 800, color: '#fff', accent: '#f0a726', bg: '#12100e' } },
+          ]),
+        ],
+      ]),
+    })
+    expect(arollWithCallout).toEqual([])
+  })
 })

@@ -36,15 +36,35 @@ const boundedCaption = (value: string) => {
 }
 
 function reviewPlanSection(plan: LockedReviewSummary): string {
-  const { knobs, size } = plan
+  const { knobs, size, presetSelection } = plan
   const header = `Locked review plan (.dome/review.json): style=${safeLine(knobs.style)}, format=${safeLine(knobs.aspect)} (${size.w}x${size.h} @ ${knobs.fps} fps), safeZone=${knobs.safeZone ? 'on' : 'off'}, pacing=${safeLine(plan.selectedVariant)} (${safeLine(plan.variantLabel)}), total=${plan.totalDurationSec.toFixed(1)}s.`
   const knobLine = `Review knobs: captionY=${knobs.captionY}%, captionScale=${knobs.captionScale}%, crossfadeSec=${knobs.crossfadeSec}s, musicVolume=${knobs.musicVolume}%.`
+  const presetLines: string[] = []
+  if (presetSelection) {
+    const modeBanner =
+      presetSelection.mode === 'locked' ||
+      (knobs.captionPreset && knobs.captionPreset !== 'auto') ||
+      (knobs.motionPreset && knobs.motionPreset !== 'auto') ||
+      (knobs.framingPreset && knobs.framingPreset !== 'auto')
+        ? 'LOCKED USER PRESET'
+        : 'AUTO-SELECTED PRESET'
+    presetLines.push(
+      `${modeBanner}: caption=${safeLine(presetSelection.effectiveCaption)}, motion=${safeLine(presetSelection.effectiveMotion)}, framing=${safeLine(presetSelection.effectiveFraming)}, accent=${safeLine(presetSelection.brandAccent)}, text=${safeLine(presetSelection.brandText)}, bg=${safeLine(presetSelection.brandBg)}.`,
+    )
+    presetLines.push(`Preset selection note: ${boundedCaption(presetSelection.reason)}`)
+  }
   const beatLines = plan.beats.map((b) => {
     const asset = b.assetFile ? `${safeLine(b.assetFile)} @ ${b.timestampSec.toFixed(1)}s` : 'typography'
     const caption = boundedCaption(b.captionExcerpt)
     return `- ${safeLine(b.id)} (${safeLine(b.file)}, ${b.tier}, ${b.durationSec.toFixed(1)}s / ${b.frames}F, solo ${b.soloDurationSec.toFixed(1)}s): asset=${asset}, caption="${caption}"`
   })
-  return [header, knobLine, 'Scene beat schedule (follow this order; keep Tier 1 .json default and at most 2 Tier 2 scenes):', ...beatLines].join('\n')
+  return [
+    header,
+    knobLine,
+    ...presetLines,
+    'Scene beat schedule (follow this order; keep Tier 1 .json default and at most 2 Tier 2 scenes):',
+    ...beatLines,
+  ].join('\n')
 }
 
 /**

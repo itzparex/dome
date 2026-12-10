@@ -461,3 +461,216 @@ describe('mountTier1Scene', () => {
     )
   })
 })
+
+describe('Wave 8 Tier 1 stateless analytic presets (caption, callout, motion, punch-in, trimStart)', () => {
+  const words = [
+    { word: 'Ship', start: 0.0, end: 0.7 },
+    { word: 'real', start: 0.7, end: 1.3 },
+    { word: 'frames', start: 1.3, end: 2.1, emphasis: true },
+    { word: 'fast.', start: 2.1, end: 3.0 },
+  ]
+
+  function richMockCanvas(width = 1080, height = 1920) {
+    const calls: Array<{ op: string; [k: string]: unknown }> = []
+    const ctx: Canvas2DContext = {
+      fillStyle: '#000000',
+      strokeStyle: '#000000',
+      lineWidth: 1,
+      globalAlpha: 1,
+      font: '',
+      textBaseline: 'alphabetic',
+      textAlign: 'start',
+      clearRect: (x, y, w, h) => void calls.push({ op: 'clearRect', args: [x, y, w, h] }),
+      save: () => void calls.push({ op: 'save' }),
+      restore: () => void calls.push({ op: 'restore' }),
+      scale: (x, y) => void calls.push({ op: 'scale', args: [x, y] }),
+      translate: (x, y) => void calls.push({ op: 'translate', args: [x, y] }),
+      beginPath: () => void calls.push({ op: 'beginPath' }),
+      rect: (x, y, w, h) => void calls.push({ op: 'rect', args: [x, y, w, h] }),
+      clip: () => void calls.push({ op: 'clip' }),
+      roundRect: (x, y, w, h, r) => void calls.push({ op: 'roundRect', args: [x, y, w, h, r] }),
+      fill: () => void calls.push({ op: 'fill', fillStyle: ctx.fillStyle }),
+      fillRect: (x, y, w, h) => void calls.push({ op: 'fillRect', fillStyle: ctx.fillStyle, args: [x, y, w, h] }),
+      fillText: (text, x, y, maxWidth) =>
+        void calls.push({
+          op: 'fillText',
+          text,
+          fillStyle: ctx.fillStyle,
+          font: ctx.font,
+          textAlign: ctx.textAlign,
+          alpha: ctx.globalAlpha,
+          args: [text, x, y, maxWidth],
+        }),
+      measureText: (text) => ({ width: text.length * 20 }) as TextMetrics,
+      drawImage: (image, x, y, w, h) => void calls.push({ op: 'drawImage', image, args: [x, y, w, h] }),
+    }
+    return {
+      canvas: { width, height, getContext: (id: '2d') => (id === '2d' ? ctx : null) } as CanvasLike,
+      calls,
+      ctx,
+    }
+  }
+
+  it('renders all 6 caption presets and callout deterministically regardless of seek order (C3) and wraps within w', async () => {
+    for (const preset of ['pop', 'highlight', 'karaoke', 'kinetic-stack', 'keyword-emphasis', 'editorial'] as const) {
+      const scene: Scene = {
+        version: 1,
+        id: `cap-${preset}`,
+        duration: 3,
+        size: { w: 1080, h: 1920 },
+        primitives: [
+          {
+            id: 'call',
+            kind: 'callout',
+            from: 0,
+            to: 3,
+            motion: { preset: 'slide-snap', direction: 'left' },
+            props: {
+              title: 'KEY TAKEAWAY',
+              subtitle: 'Analytic canvas layout',
+              badge: 'STEP 01',
+              x: 90,
+              y: 280,
+              w: 800,
+              color: '#f4efe6',
+              accent: '#f0a726',
+              bg: '#1c1814',
+            },
+          },
+          {
+            id: 'cap',
+            kind: 'caption',
+            from: 0,
+            to: 3,
+            motion: { preset: 'pop' },
+            props: {
+              preset,
+              words,
+              x: 90,
+              y: 1180,
+              w: 800,
+              size: 48,
+              color: '#f4efe6',
+              accent: '#f0a726',
+              bg: 'rgba(21, 18, 15, 0.94)',
+              align: 'center',
+            },
+          },
+        ],
+      }
+
+      const { canvas, calls } = richMockCanvas(1080, 1920)
+      const player = createTier1Player(canvas, scene, { media: [] })
+      await player.ready
+
+      // Seek in non-monotonic order [2.1, 0, 1.4, 2.1] -> identical call trace for t=2.1!
+      await player.renderAt(2.1)
+      const first21 = JSON.stringify(calls)
+      calls.length = 0
+      await player.renderAt(0)
+      const textsAt0 = calls.filter((c) => c.op === 'fillText').map((c) => String(c.text))
+      expect(textsAt0.some((t) => t.includes('KEY TAKEAWAY'))).toBe(true)
+      expect(textsAt0.some((t) => t.includes('STEP 01'))).toBe(true)
+      expect(textsAt0.some((t) => /Ship|real|frames|fast/.test(t))).toBe(true)
+
+      // Every caption/callout fillText x stays within [90, 890]
+      for (const c of calls.filter((x) => x.op === 'fillText')) {
+        const [, tx] = c.args as [string, number, number]
+        expect(tx, `${preset} text x=${tx}`).toBeGreaterThanOrEqual(90)
+        expect(tx, `${preset} text x=${tx}`).toBeLessThanOrEqual(890)
+      }
+
+      calls.length = 0
+      await player.renderAt(1.4)
+      calls.length = 0
+      await player.renderAt(2.1)
+      expect(JSON.stringify(calls)).toBe(first21)
+      player.close()
+    }
+  })
+
+  it('still renders caption & callout safely on a minimal fakeCanvas without roundRect/measureText/translate/clip', async () => {
+    const scene: Scene = {
+      version: 1,
+      id: 'minimal-fallback',
+      duration: 3,
+      size: { w: 1080, h: 1920 },
+      primitives: [
+        {
+          id: 'call',
+          kind: 'callout',
+          from: 0,
+          to: 3,
+          motion: { preset: 'spring-scale' },
+          props: { title: 'Hello', x: 90, y: 300, w: 600, color: '#ffffff', accent: '#f0a726', bg: '#12100e' },
+        },
+        {
+          id: 'cap',
+          kind: 'caption',
+          from: 0,
+          to: 3,
+          props: { preset: 'highlight', words, x: 90, y: 1200, w: 800, size: 44, color: '#ffffff', accent: '#f0a726', bg: '#12100e' },
+        },
+      ],
+    }
+    const { canvas, calls } = fakeCanvas(1080, 1920)
+    const player = createTier1Player(canvas, scene, { media: [] })
+    await player.ready
+    await player.renderAt(1.0)
+    expect(calls.some((c) => c.op === 'fillRect')).toBe(true)
+    expect(calls.some((c) => c.op === 'fillText')).toBe(true)
+    player.close()
+  })
+
+  it('applies image trimStart to video.frameAt and clips punch-in zoom centered on (focusX, focusY)', async () => {
+    const framePic = { tag: 'trimmed-frame' } as unknown as HTMLCanvasElement
+    const frameAt = vi.fn(async (_t: number) => framePic)
+    const videoStub: Video = {
+      ready: Promise.resolve(),
+      duration: 20,
+      width: 1920,
+      height: 1080,
+      frameAt,
+      close: vi.fn(),
+    }
+    const manifest: Manifest = { media: [clip('long.mp4', 20)] }
+    const scene: Scene = {
+      version: 1,
+      id: 'trim-punch',
+      duration: 4,
+      size: { w: 1080, h: 1920 },
+      primitives: [
+        { id: 'lead', kind: 'rect', from: 0, to: 1, props: { x: 0, y: 0, w: 1080, h: 1920, fill: '#12100e' } },
+        {
+          id: 'vid',
+          kind: 'image',
+          from: 1,
+          to: 4,
+          props: { src: 'long.mp4', x: 100, y: 200, w: 800, h: 600, trimStart: 12.5 },
+          motion: { preset: 'punch-in', zoom: 1.4, focusX: 0.25, focusY: 0.5 },
+        },
+      ],
+    }
+    const { canvas, calls } = richMockCanvas(1080, 1920)
+    const player = createTier1Player(canvas, scene, manifest, {
+      baseHref: 'dome://app/index.html',
+      loadVideo: () => videoStub,
+    })
+    await player.ready
+
+    // At t = 2.5 (activeFrom = 1 -> local 1.5s, well past ramp), frameAt must receive 12.5 + 1.5 = 14.0
+    await player.renderAt(2.5)
+    expect(frameAt).toHaveBeenCalledWith(14.0)
+    expect(calls.some((c) => c.op === 'clip')).toBe(true)
+    expect(calls).toContainEqual({ op: 'rect', args: [100, 200, 800, 600] })
+    const draw = calls.find((c) => c.op === 'drawImage')
+    expect(draw).toBeDefined()
+    const [dx, dy, dw, dh] = draw!.args as [number, number, number, number]
+    expect(dw).toBeCloseTo(800 * 1.4, 2)
+    expect(dh).toBeCloseTo(600 * 1.4, 2)
+    // Fixed focal point (100 + 800*0.25, 200 + 600*0.5) = (300, 500): dx + dw*0.25 === 300, dy + dh*0.5 === 500
+    expect(dx + dw * 0.25).toBeCloseTo(300, 2)
+    expect(dy + dh * 0.5).toBeCloseTo(500, 2)
+    player.close()
+  })
+})

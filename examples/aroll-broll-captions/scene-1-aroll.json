@@ -1,45 +1,53 @@
 {
   "version": 1,
-  "id": "aroll-hook",
-  "duration": 3,
+  "id": "scene-1-aroll",
+  "duration": 3.1,
   "size": { "w": 1080, "h": 1920 },
   "primitives": [
     {
-      "id": "top-tag",
-      "kind": "group",
+      "id": "speaker-callout",
+      "kind": "callout",
       "from": 0,
-      "to": 3,
+      "to": 3.1,
+      "motion": { "preset": "slide-snap", "direction": "left" },
       "props": {
-        "children": [
-          { "id": "tag-bg", "kind": "rect", "props": { "x": 90, "y": 270, "w": 300, "h": 64, "fill": "rgba(21, 18, 15, 0.94)" } },
-          { "id": "tag-dot", "kind": "rect", "props": { "x": 112, "y": 292, "w": 18, "h": 18, "fill": "#f0a726" } },
-          { "id": "tag-txt", "kind": "text", "props": { "text": "A-ROLL · HOST", "x": 146, "y": 284, "size": 30, "color": "#f4efe6" } }
-        ]
+        "badge": "HOST A-ROLL",
+        "title": "Five Constant Factors",
+        "subtitle": "Sun Tzu — The Art of War (PD narration)",
+        "x": 96,
+        "y": 270,
+        "w": 780,
+        "h": 200,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#15120f"
       }
     },
     {
-      "id": "cap-1",
-      "kind": "group",
+      "id": "aroll-cap-1",
+      "kind": "caption",
       "from": 0,
-      "to": 1.5,
+      "to": 3.1,
+      "motion": { "preset": "pop" },
       "props": {
-        "children": [
-          { "id": "cap-1-bg", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 800, "h": 160, "fill": "rgba(21, 18, 15, 0.94)" } },
-          { "id": "cap-1-bar", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 12, "h": 160, "fill": "#f0a726" } },
-          { "id": "cap-1-txt", "kind": "text", "props": { "text": "Record one honest take.", "x": 128, "y": 1252, "size": 48, "color": "#f4efe6" } }
-        ]
-      }
-    },
-    {
-      "id": "cap-2",
-      "kind": "group",
-      "from": 1.5,
-      "to": 3,
-      "props": {
-        "children": [
-          { "id": "cap-2-bg", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 800, "h": 160, "fill": "rgba(21, 18, 15, 0.94)" } },
-          { "id": "cap-2-bar", "kind": "rect", "props": { "x": 90, "y": 1200, "w": 12, "h": 160, "fill": "#f0a726" } },
-          { "id": "cap-2-txt", "kind": "text", "props": { "text": "Cut to B-roll proof.", "x": 128, "y": 1252, "size": 48, "color": "#f0a726" } }
+        "preset": "karaoke",
+        "x": 96,
+        "y": 1130,
+        "w": 780,
+        "size": 46,
+        "color": "#f4efe6",
+        "accent": "#f0a726",
+        "bg": "#15120f",
+        "align": "center",
+        "words": [
+          { "word": "Hence,", "start": 0.0, "end": 0.46, "emphasis": true },
+          { "word": "it", "start": 0.64, "end": 0.82 },
+          { "word": "is", "start": 0.82, "end": 1.00 },
+          { "word": "a", "start": 1.00, "end": 1.09 },
+          { "word": "subject", "start": 1.09, "end": 1.73, "emphasis": true },
+          { "word": "of", "start": 1.73, "end": 1.91 },
+          { "word": "inquiry", "start": 1.91, "end": 2.55, "emphasis": true },
+          { "word": "which", "start": 2.55, "end": 3.05 }
         ]
       }
     }

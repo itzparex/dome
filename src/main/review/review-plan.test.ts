@@ -110,6 +110,9 @@ describe('inspectReviewGate and saveReviewGate', () => {
       captionScale: 100,
       crossfadeSec: 0.4,
       musicVolume: 25,
+      captionPreset: 'auto',
+      motionPreset: 'auto',
+      framingPreset: 'auto',
     })
 
     // Corrupt media recorded cleanly without crashing inspection
@@ -279,5 +282,56 @@ describe('inspectReviewGate and saveReviewGate', () => {
     const after = await inspectReviewGate(dir)
     expect(after.warnings.some((w) => w.includes('must stay inside the Project folder'))).toBe(true)
     expect(after.frames.videos).toHaveLength(0)
+  }, 60_000)
+
+  it('computes 5-signal presetSelection, accepts optional overrides, keeps old .dome/review.json compatible, and persists locked choices', async () => {
+    const dir = makeTempDir()
+    writeFileSync(join(dir, 'script.txt'), 'Product dashboard walkthrough demo showing clear metrics.')
+    writeFileSync(join(dir, 'brand.json'), JSON.stringify({ accent: '#22d3ee', text: '#ffffff', bg: '#0f172a' }))
+    const screen = join(dir, 'screen-demo.mp4')
+    makeMedia(['-f', 'lavfi', '-i', 'color=c=#334155:size=320x180:rate=30:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast'], screen)
+
+    const initial = await inspectReviewGate(dir)
+    expect(initial.knobs.captionPreset).toBe('auto')
+    expect(initial.knobs.motionPreset).toBe('auto')
+    expect(initial.knobs.framingPreset).toBe('auto')
+    expect(initial.presetSelection.mode).toBe('auto')
+    expect(initial.presetSelection.effectiveCaption).toBe('highlight')
+    expect(initial.presetSelection.brandAccent).toBe('#22d3ee')
+    expect(initial.presetSelection.reason.length).toBeGreaterThan(15)
+
+    // Optional override beats automatic selection during preview
+    const overridden = await inspectReviewGate(dir, {
+      draftKnobs: { captionPreset: 'editorial', motionPreset: 'spring-scale', framingPreset: 'callout-pill' },
+    })
+    expect(overridden.presetSelection.mode).toBe('override')
+    expect(overridden.presetSelection.effectiveCaption).toBe('editorial')
+    expect(overridden.presetSelection.effectiveMotion).toBe('spring-scale')
+    expect(overridden.presetSelection.effectiveFraming).toBe('callout-pill')
+
+    // Locking persists user preset selection to .dome/review.json & LockedReviewSummary
+    const saved = await saveReviewGate(dir, {
+      selectedVariant: 'snappy',
+      knobs: overridden.knobs,
+      locked: true,
+    })
+    expect(saved.presetSelection?.mode).toBe('locked')
+    expect(saved.presetSelection?.effectiveCaption).toBe('editorial')
+    const summary = await readLockedReviewSummary(dir)
+    expect(summary?.presetSelection?.mode).toBe('locked')
+    expect(summary?.presetSelection?.effectiveCaption).toBe('editorial')
+    expect(summary?.presetSelection?.effectiveMotion).toBe('spring-scale')
+    expect(summary?.presetSelection?.effectiveFraming).toBe('callout-pill')
+
+    // Legacy .dome/review.json lacking preset knob fields still loads without error
+    const legacy = JSON.parse(readFileSync(join(dir, '.dome', 'review.json'), 'utf8'))
+    delete legacy.knobs.captionPreset
+    delete legacy.knobs.motionPreset
+    delete legacy.knobs.framingPreset
+    delete legacy.presetSelection
+    writeFileSync(join(dir, '.dome', 'review.json'), JSON.stringify(legacy))
+    const backCompat = await inspectReviewGate(dir)
+    expect(backCompat.knobs.captionPreset).toBe('auto')
+    expect(backCompat.presetSelection.mode).toBe('locked')
   }, 60_000)
 })

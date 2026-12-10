@@ -143,6 +143,10 @@ function validateStyleGatesOnDisk() {
         recordVisual(p.props.src)
       } else if (p.kind === 'text' && typeof p.props?.text === 'string' && p.props.text.trim().length > 0) {
         hasCaptions = true
+      } else if (p.kind === 'caption' && Array.isArray(p.props?.words) && p.props.words.length > 0) {
+        hasCaptions = true
+      } else if (p.kind === 'callout' && typeof p.props?.title === 'string' && p.props.title.trim().length > 0) {
+        hasCaptions = true
       } else if (p.kind === 'group' && Array.isArray(p.props?.children)) {
         walkPrimitives(p.props.children)
       }
@@ -230,7 +234,10 @@ function checkDurationRules(total, index) {
   return errors
 }
 
-function checkJsonPrimitives(list, prefix, errors) {
+const CAPTION_PRESETS = ['pop', 'highlight', 'karaoke', 'kinetic-stack', 'keyword-emphasis', 'editorial']
+const projectCaptionPresets = []
+
+function checkJsonPrimitives(list, prefix, errors, sceneFile) {
   for (const [pi, p] of list.entries()) {
     if (!p || typeof p !== 'object' || Array.isArray(p)) {
       errors.push(`${prefix}[${pi}] must be an object`)
@@ -246,18 +253,32 @@ function checkJsonPrimitives(list, prefix, errors) {
           errors.push(`${prefix}[${pi}].props.src "${src}" is missing`)
         }
       }
+    } else if (p.kind === 'caption') {
+      const preset = p.props?.preset
+      if (typeof preset !== 'string' || !CAPTION_PRESETS.includes(preset)) {
+        errors.push(`${prefix}[${pi}].props.preset must be one of ${CAPTION_PRESETS.join(', ')}`)
+      } else {
+        projectCaptionPresets.push({ sceneFile, path: `${prefix}[${pi}].props.preset`, preset })
+      }
+      if (!Array.isArray(p.props?.words) || p.props.words.length === 0) {
+        errors.push(`${prefix}[${pi}].props.words must be a non-empty array`)
+      }
+    } else if (p.kind === 'callout') {
+      if (typeof p.props?.title !== 'string' || !p.props.title.trim()) {
+        errors.push(`${prefix}[${pi}].props.title must be non-empty text`)
+      }
     } else if (p.kind === 'group') {
       const children = p.props?.children
       if (!Array.isArray(children) || children.length === 0) {
         errors.push(`${prefix}[${pi}].props.children must be a non-empty array`)
       } else {
-        checkJsonPrimitives(children, `${prefix}[${pi}].props.children`, errors)
+        checkJsonPrimitives(children, `${prefix}[${pi}].props.children`, errors, sceneFile)
       }
     }
   }
 }
 
-function checkJsonScene(jsonPath, index) {
+function checkJsonScene(jsonPath, index, sceneFile) {
   let scene
   try {
     scene = JSON.parse(readFileSync(jsonPath, 'utf8'))
@@ -280,7 +301,7 @@ function checkJsonScene(jsonPath, index) {
   if (!Array.isArray(scene.primitives) || scene.primitives.length === 0) {
     errors.push('primitives must list at least one primitive')
   } else {
-    checkJsonPrimitives(scene.primitives, 'primitives', errors)
+    checkJsonPrimitives(scene.primitives, 'primitives', errors, sceneFile)
   }
   return errors
 }
@@ -586,7 +607,7 @@ for (const [i, file] of scenes.entries()) {
     : !existsSync(path)
       ? [`${file} is missing`]
       : isJson
-        ? checkJsonScene(path, i)
+        ? checkJsonScene(path, i, file)
         : browser
           ? await checkScene(browser, path, join(out, `scene-${i + 1}`), i, isModule)
           : stillCheck(exe, path, isModule)
@@ -600,6 +621,17 @@ for (const a of Array.isArray(project.audio) ? project.audio : []) {
   const file = a?.file
   const problem = outside(file) ? 'must be a file inside the Project folder' : !existsSync(join(dir, file)) ? 'is missing' : null
   if (problem) failed++, console.log(`FAIL audio ${file}\n  ${file} ${problem}`)
+}
+if (projectCaptionPresets.length > 1) {
+  const first = projectCaptionPresets[0]
+  const conflicts = projectCaptionPresets.filter((c) => c.preset !== first.preset)
+  if (conflicts.length) {
+    failed++
+    console.log('FAIL project.json')
+    for (const c of conflicts) {
+      console.log(`  [mixed_caption_presets] Project mixes caption presets ("${first.preset}" in ${first.sceneFile} vs "${c.preset}" in ${c.sceneFile})`)
+    }
+  }
 }
 const styleErrors = validateStyleGatesOnDisk()
 if (styleErrors.length) {
