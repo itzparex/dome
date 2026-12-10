@@ -57,7 +57,7 @@ header h1 b { color: var(--accent); font-weight: inherit; }
 header h1 svg { height: 0.78em; width: auto; margin-right: 0.35em; vertical-align: -0.05em; }
 header h1 .dome { fill: var(--brand-dome); }
 header h1 .play { fill: var(--brand-play); }
-header #export-status { margin-left: auto; color: var(--muted); }
+header #export-status { margin-left: auto; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 header > :not(#export-status, #project) { flex-shrink: 0; white-space: nowrap; } /* a long status wraps, the controls never do */
 /* The header is the window's title bar (frameless window): it drags the window, its controls do not. */
 header { -webkit-app-region: drag; user-select: none; }
@@ -582,7 +582,7 @@ main:has(> .timeline[hidden]) { grid-template-rows: minmax(0, 1fr); } /* no empt
   padding: 4px 6px;
 }
 .strips > div[aria-current] { border-color: var(--accent); }
-.strips span, .lanes span { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border-radius: 4px; font: 500 10px/var(--lead-label) var(--mono); letter-spacing: var(--track-mono); color: var(--text); background: color-mix(in srgb, var(--bg) 70%, transparent); white-space: nowrap; }
+.strips span, .lanes span { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border-radius: 4px; font: 500 10px/var(--lead-label) var(--mono); letter-spacing: var(--track-mono); color: var(--text); background: color-mix(in srgb, var(--bg) 88%, transparent); white-space: nowrap; }
 .strips .badge, .lanes .badge { flex: none; margin-left: auto; border: 1px solid var(--frame); color: var(--muted); }
 /* Audio lanes: one row per Audio file under the Scene strips. The row clips a file that runs past the video's end. */
 /* The name sits on a row of its own above the waveform, so it never hides the sound's start (#45). */

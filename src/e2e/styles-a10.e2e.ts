@@ -133,6 +133,7 @@ for (const spec of STYLE_SPECS) {
       const { app, page } = await launch({ project: tempDir, onLaunch: answerSave(outMp4) })
       try {
         await expect.poll(() => hasNonBlankCanvasPreview(page), { timeout: 15_000 }).toBe(true)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
         await page.screenshot({ path: appProofPath })
         expect(existsSync(appProofPath)).toBe(true)
         expect(statSync(appProofPath).size).toBeGreaterThan(0)

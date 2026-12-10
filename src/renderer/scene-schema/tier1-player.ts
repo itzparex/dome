@@ -282,11 +282,11 @@ function withEntranceMotion(
   if (motion.preset === 'pop') {
     const e = cubicEaseOut(localT / 0.22)
     scale = 0.86 + 0.14 * e
-    alpha = 0.25 + 0.75 * e
+    alpha = 0.78 + 0.22 * e
   } else if (motion.preset === 'spring-scale') {
     const u = clamp01(localT / 0.42)
     scale = 0.82 + 0.18 * analyticSpring(u)
-    alpha = Math.min(1, 0.25 + 0.75 * cubicEaseOut(u * 1.4))
+    alpha = Math.min(1, 0.78 + 0.22 * cubicEaseOut(u * 1.4))
   } else if (motion.preset === 'slide-snap') {
     const e = cubicEaseOut(localT / 0.28)
     const dist = 56
@@ -295,7 +295,7 @@ function withEntranceMotion(
     else if (dir === 'down') dy = -(1 - e) * dist
     else if (dir === 'left') dx = (1 - e) * dist
     else dx = -(1 - e) * dist
-    alpha = 0.25 + 0.75 * e
+    alpha = 0.78 + 0.22 * e
   }
 
   const cx = bounds.x + bounds.w / 2
@@ -515,8 +515,23 @@ function drawCaptionPrimitive(
         if (isActiveWord) {
           const span = Math.max(0.05, wordObj.end - wordObj.start)
           const prog = clamp01((clampedT - wordObj.start) / span)
+          const barY = lineY + size + 4
           ctx.fillStyle = accent
-          ctx.fillRect(cursorX, lineY + size + 4, Math.max(4, clampedW * prog), 5)
+          const prevAlpha = typeof ctx.globalAlpha === 'number' ? ctx.globalAlpha : undefined
+          ctx.save()
+          try {
+            if (prevAlpha !== undefined) {
+              ctx.globalAlpha = prevAlpha * 0.28
+            }
+            ctx.fillRect(cursorX, barY, clampedW, 5)
+          } finally {
+            if (prevAlpha !== undefined) ctx.globalAlpha = prevAlpha
+            ctx.restore()
+          }
+          const barW = Math.round(clampedW * prog)
+          if (barW > 0) {
+            ctx.fillRect(cursorX, barY, barW, 5)
+          }
           fill = accent
         } else if (clampedT >= wordObj.end) {
           fill = accent

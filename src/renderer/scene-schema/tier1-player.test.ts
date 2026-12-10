@@ -490,7 +490,7 @@ describe('Wave 8 Tier 1 stateless analytic presets (caption, callout, motion, pu
       clip: () => void calls.push({ op: 'clip' }),
       roundRect: (x, y, w, h, r) => void calls.push({ op: 'roundRect', args: [x, y, w, h, r] }),
       fill: () => void calls.push({ op: 'fill', fillStyle: ctx.fillStyle }),
-      fillRect: (x, y, w, h) => void calls.push({ op: 'fillRect', fillStyle: ctx.fillStyle, args: [x, y, w, h] }),
+      fillRect: (x, y, w, h) => void calls.push({ op: 'fillRect', fillStyle: ctx.fillStyle, alpha: ctx.globalAlpha, args: [x, y, w, h] }),
       fillText: (text, x, y, maxWidth) =>
         void calls.push({
           op: 'fillText',
@@ -672,5 +672,120 @@ describe('Wave 8 Tier 1 stateless analytic presets (caption, callout, motion, pu
     expect(dx + dw * 0.25).toBeCloseTo(300, 2)
     expect(dy + dh * 0.5).toBeCloseTo(500, 2)
     player.close()
+  })
+
+  it('draws a full-word translucent track for karaoke without a stray 4px dot at prog === 0 while keeping C3 seek determinism', async () => {
+    const karaokeWords = [
+      { word: 'Hello', start: 0.0, end: 1.0 },
+      { word: 'world', start: 1.0, end: 2.0 },
+    ]
+    const scene: Scene = {
+      version: 1,
+      id: 'karaoke-track',
+      duration: 2,
+      size: { w: 1080, h: 1920 },
+      primitives: [
+        {
+          id: 'cap',
+          kind: 'caption',
+          from: 0,
+          to: 2,
+          props: {
+            preset: 'karaoke',
+            words: karaokeWords,
+            x: 100,
+            y: 1200,
+            w: 600,
+            size: 48,
+            color: '#f4efe6',
+            accent: '#f0a726',
+            bg: '#15120f',
+            align: 'center',
+          },
+        },
+      ],
+    }
+
+    const { canvas, calls } = richMockCanvas(1080, 1920)
+    const player = createTier1Player(canvas, scene, { media: [] })
+    await player.ready
+
+    // Seek t = 0 (prog === 0): full-word translucent track (100px = 'Hello'.length * 20), zero stray 4px rect, globalAlpha restored for text
+    await player.renderAt(0)
+    const rectsAt0 = calls.filter((c) => c.op === 'fillRect')
+    expect(rectsAt0).toHaveLength(1)
+    expect(rectsAt0[0].alpha).toBeCloseTo(0.28, 5)
+    expect((rectsAt0[0].args as [number, number, number, number])[2]).toBe(100)
+    expect((rectsAt0[0].args as [number, number, number, number])[3]).toBe(5)
+    expect(calls.filter((c) => c.op === 'fillText').every((c) => c.alpha === 1)).toBe(true)
+
+    // Seek t = 0.5 (prog === 0.5): translucent track + 50px foreground progress fill, then re-seek C3 match
+    calls.length = 0
+    await player.renderAt(0.5)
+    const first05 = JSON.stringify(calls)
+    const rectsAt05 = calls.filter((c) => c.op === 'fillRect')
+    expect(rectsAt05).toHaveLength(2)
+    expect(rectsAt05[0].alpha).toBeCloseTo(0.28, 5)
+    expect((rectsAt05[0].args as [number, number, number, number])[2]).toBe(100)
+    expect(rectsAt05[1].alpha).toBeCloseTo(1, 5)
+    expect((rectsAt05[1].args as [number, number, number, number])[2]).toBe(50)
+
+    calls.length = 0
+    await player.renderAt(0)
+    calls.length = 0
+    await player.renderAt(0.5)
+    expect(JSON.stringify(calls)).toBe(first05)
+    player.close()
+
+    // Composes track alpha cleanly inside entrance motion (0.78 * 0.28 at t=0, restored to 0.78 for word text)
+    const motionScene: Scene = {
+      ...scene,
+      id: 'karaoke-motion',
+      primitives: [{ ...scene.primitives[0], motion: { preset: 'pop' } }],
+    }
+    const { canvas: mc, calls: mCalls } = richMockCanvas(1080, 1920)
+    const mPlayer = createTier1Player(mc, motionScene, { media: [] })
+    await mPlayer.ready
+    await mPlayer.renderAt(0)
+    const mRects = mCalls.filter((c) => c.op === 'fillRect')
+    expect(mRects).toHaveLength(1)
+    expect(mRects[0].alpha).toBeCloseTo(0.78 * 0.28, 5)
+    expect(mCalls.filter((c) => c.op === 'fillText').every((c) => Math.abs(Number(c.alpha) - 0.78) < 1e-5)).toBe(true)
+    mPlayer.close()
+  })
+
+  it('keeps entrance motion opacity floor at 0.78 at frame 0 for pop, spring-scale, and slide-snap', async () => {
+    for (const preset of ['pop', 'spring-scale', 'slide-snap'] as const) {
+      const scene: Scene = {
+        version: 1,
+        id: `alpha-${preset}`,
+        duration: 2,
+        size: { w: 1080, h: 1920 },
+        primitives: [
+          {
+            id: 'headline',
+            kind: 'text',
+            from: 0,
+            to: 2,
+            motion: preset === 'slide-snap' ? { preset, direction: 'up' } : { preset },
+            props: { text: 'Bright', x: 100, y: 200, size: 64, color: '#f4efe6' },
+          },
+        ],
+      }
+      const { canvas, calls } = richMockCanvas(1080, 1920)
+      const player = createTier1Player(canvas, scene, { media: [] })
+      await player.ready
+
+      await player.renderAt(0)
+      const textAt0 = calls.find((c) => c.op === 'fillText')
+      expect(textAt0, preset).toBeDefined()
+      expect(Number(textAt0!.alpha), preset).toBeCloseTo(0.78, 5)
+
+      calls.length = 0
+      await player.renderAt(1)
+      const textAt1 = calls.find((c) => c.op === 'fillText')
+      expect(Number(textAt1!.alpha), preset).toBeCloseTo(1, 5)
+      player.close()
+    }
   })
 })
