@@ -303,6 +303,17 @@ describe('SKILL.md — Tier 1 Composable Preset Catalog & Priority Hierarchy', (
   })
 })
 
+describe('SKILL.md — Multi-recording slice-footage helper (C1 / ADR 0009)', () => {
+  it('documents slice-footage.mjs for multi-recording long projects so FFmpeg handles heavy decode/trim before Tier 1 overlays', () => {
+    expect(skill).toContain('slice-footage.mjs')
+    expect(skill).toContain('--project')
+    expect(skill).toContain('--spec')
+    expect(skill).toContain('footage-base.mp4')
+    expect(skill).toContain('ADR 0009')
+    expect(skill).toMatch(/VFR|multi-recording|multi-clip/i)
+  })
+})
+
 describe('ADR 0010 pause invariant', () => {
   it('keeps Layer 2/3 paths out of SKILL.md and fix-notes.md', () => {
     const pausedRefs = ['~/.dome/playbooks', '~/.dome/lessons', '.dome/plan.json']
