@@ -201,7 +201,14 @@ export function detectVideoFramePremultipliedAlpha(
   makeProbeCanvas?: () => CanvasImageSource | null,
 ): Promise<boolean> {
   if (createFrame === defaultCreateFrame && makeProbeCanvas === undefined) {
-    return (defaultPremultipliedProbe ??= probePremultipliedAlpha(defaultCreateFrame))
+    if (!defaultPremultipliedProbe) {
+      const pending = probePremultipliedAlpha(defaultCreateFrame).catch((err) => {
+        if (defaultPremultipliedProbe === pending) defaultPremultipliedProbe = null
+        throw err
+      })
+      defaultPremultipliedProbe = pending
+    }
+    return defaultPremultipliedProbe
   }
   return probePremultipliedAlpha(createFrame, makeProbeCanvas)
 }

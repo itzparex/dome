@@ -1040,48 +1040,79 @@ describe('detectVideoFramePremultipliedAlpha', () => {
     await expect(detectVideoFramePremultipliedAlpha()).resolves.toBe(false)
 
     // Verify default probe runs only once per module session when OffscreenCanvas + VideoFrame are present.
-    vi.resetModules()
-    const closeSpy = vi.fn()
-    let frameConstructs = 0
-    class FakeOffscreenCanvas {
-      constructor(public width: number, public height: number) {}
-      getContext() {
-        return {
-          fillStyle: '',
-          clearRect: () => {},
-          fillRect: () => {},
-        }
-      }
-    }
-    class FakeVideoFrame {
-      format = 'RGBA'
-      codedWidth = 2
-      codedHeight = 2
-      constructor() {
-        frameConstructs += 1
-      }
-      allocationSize() {
-        return 16
-      }
-      async copyTo(dest: Uint8Array) {
-        dest.set([0, 128, 0, 128], 0)
-        return [{ offset: 0, stride: 8 }]
-      }
-      close() {
-        closeSpy()
-      }
-    }
-    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas)
-    vi.stubGlobal('VideoFrame', FakeVideoFrame)
-    try {
-      const freshMod = await import('./capture-overlay')
-      await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
-      await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
-      expect(frameConstructs).toBe(1)
-      expect(closeSpy).toHaveBeenCalledTimes(1)
-    } finally {
-      vi.unstubAllGlobals()
-      vi.resetModules()
-    }
+    await withStubbedProbeGlobals(
+      () => [0, 128, 0, 128],
+      async (freshMod, stats) => {
+        await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
+        await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
+        expect(stats.constructs).toBe(1)
+        expect(stats.closes).toBe(1)
+      },
+    )
+  })
+
+  it('clears memoized default probe on transient rejection so subsequent calls retry and cache success', async () => {
+    let fail = true
+    await withStubbedProbeGlobals(
+      () => {
+        if (fail) throw new Error('transient GPU reset')
+        return [0, 128, 0, 128]
+      },
+      async (freshMod, stats) => {
+        const p1 = freshMod.detectVideoFramePremultipliedAlpha()
+        const p2 = freshMod.detectVideoFramePremultipliedAlpha()
+        expect(p1).toBe(p2)
+        await expect(p1).rejects.toThrow('transient GPU reset')
+        expect(stats.constructs).toBe(1)
+        expect(stats.closes).toBe(1)
+
+        fail = false
+        await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
+        await expect(freshMod.detectVideoFramePremultipliedAlpha()).resolves.toBe(true)
+        expect(stats.constructs).toBe(2)
+        expect(stats.closes).toBe(2)
+      },
+    )
   })
 })
+
+async function withStubbedProbeGlobals(
+  getPixel: () => [number, number, number, number],
+  run: (mod: typeof import('./capture-overlay'), stats: { constructs: number; closes: number }) => Promise<void>,
+): Promise<void> {
+  vi.resetModules()
+  const stats = { constructs: 0, closes: 0 }
+  class FakeOffscreenCanvas {
+    constructor(public width: number, public height: number) {}
+    getContext() {
+      return { fillStyle: '', clearRect: () => {}, fillRect: () => {} }
+    }
+  }
+  class FakeVideoFrame {
+    format = 'RGBA'
+    codedWidth = 2
+    codedHeight = 2
+    constructor() {
+      stats.constructs += 1
+    }
+    allocationSize() {
+      return 16
+    }
+    async copyTo(dest: Uint8Array) {
+      dest.set(getPixel(), 0)
+      return [{ offset: 0, stride: 8 }]
+    }
+    close() {
+      stats.closes += 1
+    }
+  }
+  vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas)
+  vi.stubGlobal('VideoFrame', FakeVideoFrame)
+  try {
+    const freshMod = await import('./capture-overlay')
+    await run(freshMod, stats)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  }
+}
