@@ -36,6 +36,11 @@ export type CaptureOverlayOptions = {
   createFrame?: VideoFrameFactory
 }
 
+export type CaptureOverlayResult = {
+  frames: number
+  captureMs: number
+}
+
 type BufferState = {
   rawBuf: Uint8Array
   rowBytes: number
@@ -235,7 +240,7 @@ export async function captureOverlay({
   signal,
   onProgress,
   createFrame = defaultCreateFrame,
-}: CaptureOverlayOptions): Promise<void> {
+}: CaptureOverlayOptions): Promise<CaptureOverlayResult> {
   assertPositiveDimensions(width, height)
   if (expectedPixFmt !== 'bgra' && expectedPixFmt !== 'rgba') {
     throw new Error(`Unsupported expected pixel format ${JSON.stringify(expectedPixFmt)}`)
@@ -249,17 +254,31 @@ export async function captureOverlay({
   const capture = (canvas: CanvasImageSource, tightBuf: Uint8Array, copyIntoTight: boolean) =>
     captureFrameFromCanvas(canvas, width, height, expectedPixFmt, createFrame, signal, state, tightBuf, copyIntoTight)
 
+  let captureMs = 0
+
   if (!plan) {
+    let frames = 0
+    let frameStart = 0
+    const timedScenes = scenes.map((s) => ({
+      ...s,
+      renderAt: (t: number) => {
+        frameStart = performance.now()
+        return s.renderAt(t)
+      },
+    }))
     await drawEachFrame({
-      scenes,
+      scenes: timedScenes,
       fps,
       signal,
       onProgress,
       add: async (scene) => {
-        await sink.writeFrame(await capture(scene.canvas, tightA, false))
+        const chunk = await capture(scene.canvas, tightA, false)
+        captureMs += performance.now() - frameStart
+        frames += 1
+        await sink.writeFrame(chunk)
       },
     })
-    return
+    return { frames, captureMs }
   }
 
   const tightB = new Uint8Array(frameBytes)
@@ -279,19 +298,25 @@ export async function captureOverlay({
     const soloEnd = plan.counts[i]! - outOverlap
 
     for (let f = soloStart; f < soloEnd; f++) {
-      await sink.writeFrame(await renderAndCapture(scene, f / fps, tightA, false))
+      const t0 = performance.now()
+      const chunk = await renderAndCapture(scene, f / fps, tightA, false)
+      captureMs += performance.now() - t0
+      await sink.writeFrame(chunk)
       onProgress(++emitted / plan.totalOutputFrames)
     }
 
     if (outOverlap > 0) {
       const nextScene = scenes[i + 1]!
       for (let k = 0; k < outOverlap; k++) {
+        const t0 = performance.now()
         const bufA = await renderAndCapture(scene, (soloEnd + k) / fps, tightA, true)
         const bufB = await renderAndCapture(nextScene, k / fps, tightB, false)
         blendPremultiplied(bufA, bufB, outBuf, (k + 0.5) / outOverlap)
+        captureMs += performance.now() - t0
         await sink.writeFrame(outBuf)
         onProgress(++emitted / plan.totalOutputFrames)
       }
     }
   }
+  return { frames: emitted, captureMs }
 }

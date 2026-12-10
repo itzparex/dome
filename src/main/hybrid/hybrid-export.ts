@@ -9,7 +9,7 @@ import { parseProject, type Audio, type Project, type Size, type Transition } fr
 import { fileUnder, staysUnder } from '../file-under'
 import { audioInputs } from '../mix'
 import { validateProjectExport } from '../orchestration/export-preflight'
-import { markLanded, ownLanded } from '../owned-writes'
+import { markLanded, ownLanded, writeOwned } from '../owned-writes'
 import { buildHybridArgs } from './hybrid-graph'
 import { mapPixelFormat, type HybridPixFmt } from './pixel-format'
 
@@ -34,10 +34,31 @@ export type HybridExportBeginResult = {
   fps: 30 | 60
 }
 
+export type HybridExportFinishStats = {
+  captureMs?: number
+}
+
+export type HybridExportTimings = {
+  mode: HybridExportMode
+  width: number
+  height: number
+  fps: 30 | 60
+  frames: number
+  durationSec: number
+  pixFmt: HybridPixFmt
+  captureMs: number
+  encodeMs: number
+  finalizeMs: number
+  ffmpegWallMs: number
+  totalMs: number
+  extrapolated60sMs: number
+}
+
 export type HybridExportFinishResult = {
   target: string
   frames: number
   bytes: number
+  timings: HybridExportTimings
 }
 
 export type HybridExporterDeps = {
@@ -53,7 +74,7 @@ export type HybridExporter = {
   exporting(): boolean
   begin(req: unknown): Promise<HybridExportBeginResult | null>
   writeFrame(chunk: unknown): Promise<void>
-  finish(): Promise<HybridExportFinishResult>
+  finish(clientStats?: unknown): Promise<HybridExportFinishResult>
   abort(): Promise<void>
 }
 
@@ -67,11 +88,14 @@ const DEFAULT_KILL_TIMEOUT_MS = 2000
 
 type HybridJob = {
   mode: HybridExportMode
+  root: string
   target: string
   scratch: string
   scratchOut: string
   width: number
   height: number
+  fps: 30 | 60
+  pixFmt: HybridPixFmt
   frameBytes: number
   child: ChildProcess
   stdin: Writable
@@ -88,7 +112,26 @@ type HybridJob = {
   throttlingDisabled: boolean
   frames: number
   bytes: number
+  beginAtMs: number
+  ffmpegSpawnAtMs: number
+  ffmpegClosedAtMs: number | null
+  pipeWriteMs: number
   scratchCleanup?: Promise<void>
+}
+
+const round2 = (n: number): number => Math.round(n * 100) / 100
+
+function parseClientStats(clientStats: unknown): number {
+  if (clientStats === undefined) return 0
+  if (typeof clientStats !== 'object' || clientStats === null || Array.isArray(clientStats)) {
+    throw new Error('Invalid hybrid export finish stats: expected an object')
+  }
+  const captureMs = (clientStats as Record<string, unknown>).captureMs
+  if (captureMs === undefined) return 0
+  if (typeof captureMs !== 'number' || !Number.isFinite(captureMs) || captureMs < 0) {
+    throw new Error(`Invalid hybrid export captureMs ${JSON.stringify(captureMs)}: expected a finite number >= 0`)
+  }
+  return captureMs
 }
 
 const isPositiveEvenInt = (n: unknown): n is number =>
@@ -373,6 +416,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
   }
 
   async function begin(rawReq: unknown): Promise<HybridExportBeginResult | null> {
+    const beginAtMs = performance.now()
     if (starting || job !== null) {
       throw new Error('A hybrid Export is already in progress')
     }
@@ -494,6 +538,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
       deps.setBackgroundThrottling?.(false)
       throttleState.throttlingDisabled = true
 
+      const ffmpegSpawnAtMs = performance.now()
       const child = spawnFn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
       spawnedChild = child
       if (!child.stdin) {
@@ -518,11 +563,14 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
 
       const nextJob: HybridJob = {
         mode,
+        root,
         target,
         scratch,
         scratchOut,
         width: req.width,
         height: req.height,
+        fps,
+        pixFmt,
         frameBytes: req.width * req.height * 4,
         child,
         stdin: child.stdin,
@@ -539,6 +587,10 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         throttlingDisabled: true,
         frames: 0,
         bytes: 0,
+        beginAtMs,
+        ffmpegSpawnAtMs,
+        ffmpegClosedAtMs: null,
+        pipeWriteMs: 0,
       }
 
       // Attach persistent stdin/child lifecycle listeners before awaiting spawn so no close/error window exists.
@@ -546,10 +598,12 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         nextJob.stdinError ??= err
       })
       child.on('error', (err: Error) => {
+        nextJob.ffmpegClosedAtMs ??= performance.now()
         nextJob.processError ??= err
         resolveClose()
       })
       child.on('close', (code, signal) => {
+        nextJob.ffmpegClosedAtMs ??= performance.now()
         nextJob.exited = true
         nextJob.exitCode = code
         nextJob.exitSignal = signal
@@ -608,6 +662,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
       throw buildFailureError(current)
     }
 
+    const pipeWriteStartMs = performance.now()
     const ok = current.stdin.write(chunk)
     if (current.aborted) {
       throw new Error('Hybrid Export aborted')
@@ -618,11 +673,12 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
     if (!ok) {
       await awaitDrain(current)
     }
+    current.pipeWriteMs += performance.now() - pipeWriteStartMs
     current.frames += 1
     current.bytes += chunk.byteLength
   }
 
-  async function finish(): Promise<HybridExportFinishResult> {
+  async function finish(clientStats?: unknown): Promise<HybridExportFinishResult> {
     if (!job) {
       throw new Error('No hybrid Export in progress')
     }
@@ -633,6 +689,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
     if (current.aborted) {
       throw new Error('Hybrid Export aborted')
     }
+    const rawCaptureMs = parseClientStats(clientStats)
     current.finishing = true
 
     try {
@@ -642,6 +699,7 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
       if (current.processError || current.stdinError) {
         throw buildFailureError(current)
       }
+      const finalizeStartMs = performance.now()
       if (!current.stdin.destroyed && !current.stdin.writableEnded) {
         current.stdin.end()
       }
@@ -667,8 +725,38 @@ export function createHybridExporter(deps: HybridExporterDeps): HybridExporter {
         if (current.mode === 'export') ownLanded(current.target)
         return Promise.reject(err)
       })
+      const landedAtMs = performance.now()
 
-      return { target: current.target, frames: current.frames, bytes: current.bytes }
+      const finalizeMs = round2(landedAtMs - finalizeStartMs)
+      const encodeMs = round2(current.pipeWriteMs + finalizeMs)
+      const ffmpegWallMs = round2(Math.max(0, (current.ffmpegClosedAtMs ?? landedAtMs) - current.ffmpegSpawnAtMs))
+      const totalMs = round2(landedAtMs - current.beginAtMs)
+      const durationSec = current.frames / current.fps
+      const extrapolated60sMs = Math.round((totalMs / durationSec) * 60)
+      const timings: HybridExportTimings = {
+        mode: current.mode,
+        width: current.width,
+        height: current.height,
+        fps: current.fps,
+        frames: current.frames,
+        durationSec,
+        pixFmt: current.pixFmt,
+        captureMs: round2(rawCaptureMs),
+        encodeMs,
+        finalizeMs,
+        ffmpegWallMs,
+        totalMs,
+        extrapolated60sMs,
+      }
+
+      const timingsPath = join(current.root, '.dome-cache', 'hybrid', 'last-timings.json')
+      await assertContainedUnderCache(current.root, timingsPath)
+      await mkdir(dirname(timingsPath), { recursive: true })
+      await assertContainedUnderCache(current.root, timingsPath)
+      await writeOwned(timingsPath, JSON.stringify(timings, null, 2) + '\n')
+      console.info('[dome:hybrid-timing]', JSON.stringify(timings))
+
+      return { target: current.target, frames: current.frames, bytes: current.bytes, timings }
     } catch (err) {
       if (job === current) {
         job = null
@@ -701,7 +789,7 @@ export function handleHybridExport(
   const exporter = 'begin' in depsOrExporter ? depsOrExporter : createHybridExporter(depsOrExporter)
   register('hybrid-export:begin', (_e, req: unknown) => exporter.begin(req))
   register('hybrid-export:write', (_e, chunk: unknown) => exporter.writeFrame(chunk))
-  register('hybrid-export:finish', () => exporter.finish())
+  register('hybrid-export:finish', (_e, clientStats?: unknown) => exporter.finish(clientStats))
   register('hybrid-export:abort', () => exporter.abort())
   return exporter
 }

@@ -5,6 +5,7 @@ import type {
   HybridExportBeginRequest,
   HybridExportBeginResult,
   HybridExportFinishResult,
+  HybridExportFinishStats,
 } from '../main/hybrid/hybrid-export'
 import type { Settings, Theme } from '../main/settings'
 import type { Checks, Media } from '../main/setup-checks'
@@ -127,7 +128,8 @@ const bridge = {
     begin: (req: HybridExportBeginRequest): Promise<HybridExportBeginResult | null> =>
       ipcRenderer.invoke('hybrid-export:begin', req),
     writeFrame: (chunk: Uint8Array): Promise<void> => ipcRenderer.invoke('hybrid-export:write', chunk),
-    finish: (): Promise<HybridExportFinishResult> => ipcRenderer.invoke('hybrid-export:finish'),
+    finish: (stats?: HybridExportFinishStats): Promise<HybridExportFinishResult> =>
+      ipcRenderer.invoke('hybrid-export:finish', stats),
     abort: (): Promise<void> => ipcRenderer.invoke('hybrid-export:abort'),
   },
   review: {
