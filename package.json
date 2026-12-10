@@ -51,6 +51,7 @@
       "out/**",
       "skills/dome/**",
       "resources/logo/**",
+      "resources/sample-project/**",
       "LICENSE"
     ],
     "win": {

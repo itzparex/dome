@@ -21,6 +21,7 @@ import { watchProject } from './watch-project'
 import { exporting, handleExport } from './export'
 import { handleHybridExport, type HybridExporter } from './hybrid/hybrid-export'
 import { addRecent, removeRecent } from './recent-projects'
+import { materializeSampleProject, sampleProjectPath } from './sample-project'
 import { ownNotesWrite, writeNoteImage, writeNotes } from './notes-files'
 import { ownLanded, ownTemp, ownWrite } from './owned-writes'
 import { copyIn, deleteScene, listFiles, readDrop, writeAudio } from './project-files'
@@ -399,6 +400,7 @@ async function serveScene(req: Request): Promise<Response> {
 // install-mac.sh puts it in /Applications unquarantined. Warn in Setup if users hit it.
 // out/main/ -> repo root: the installer keeps that layout, unpacked (package-files.test.ts), like the icon.
 const SKILL_FROM = join(__dirname, '../../skills/dome')
+const SAMPLE_FROM = join(__dirname, '../../resources/sample-project')
 const skillTo = () => join(homedir(), '.claude', 'skills', 'dome') // per call: USERPROFILE / HOME decide it
 // Until every check passes no Project opens, here as well as in the page (the launch one waits in onPass).
 let passed = false
@@ -684,6 +686,18 @@ app.whenReady().then(() => {
   handle('project:choose', async () => {
     const pick = await dialog.showOpenDialog(win, { title: 'Open a Project folder', properties: ['openDirectory'] })
     if (!pick.canceled && pick.filePaths[0]) return openProject(win, pick.filePaths[0])
+  })
+  handle('project:open-sample', () => {
+    if (!passed) return 'Install what the Setup window lists first'
+    if (exporting() || isHybridExporting()) return 'Cancel the Export before opening another Project'
+    const target = sampleProjectPath(app.getPath('userData'))
+    if (projectDir === target) stopWatch()
+    try {
+      const dir = materializeSampleProject(SAMPLE_FROM, app.getPath('userData'))
+      return openProject(win, dir)
+    } catch (e) {
+      return (e as Error).message
+    }
   })
   // The keyboard's way to add Files: the same copy as a drop.
   handle('files:choose', async () => {

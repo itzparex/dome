@@ -146,6 +146,8 @@ iframe.export { position: fixed; top: 0; left: 0; border: 0; visibility: hidden;
 :is(#projects, #settings-recent) button:focus-visible { background: var(--panel); outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
 #projects summary:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 #projects #open-folder { color: var(--accent); }
+#projects :is(#open-folder, #open-sample) { white-space: nowrap; }
+#projects button:disabled { opacity: 0.4; cursor: default; }
 #projects:not([open]) .menu { display: none; } /* a closed <details> does not hide an absolutely positioned child */
 #recent { display: grid; }
 #recent:not(:empty) { border-top: 1.5px solid var(--frame); margin-top: 4px; padding-top: 4px; }
@@ -161,9 +163,9 @@ iframe.export { position: fixed; top: 0; left: 0; border: 0; visibility: hidden;
 .error .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--control-gap); margin-top: 8px; }
 .error .primary { justify-self: center; margin-top: 8px; }
 .error .actions .primary { margin-top: 0; }
-.error .handoff { display: flex; align-items: center; gap: var(--control-gap); height: var(--control-h); padding: 0 var(--control-pad-x); border: 1.5px solid var(--frame); border-radius: 999px; background: var(--panel); color: var(--text); font: 600 var(--control-font)/var(--lead-label) var(--sans); cursor: pointer; }
-.error .handoff:hover { background: var(--panel-2); border-color: var(--accent); color: var(--accent); }
-.error .handoff:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+:is(.error .handoff, .error .secondary) { display: flex; align-items: center; gap: var(--control-gap); height: var(--control-h); padding: 0 var(--control-pad-x); border: 1.5px solid var(--frame); border-radius: 999px; background: var(--panel); color: var(--text); font: 600 var(--control-font)/var(--lead-label) var(--sans); cursor: pointer; }
+:is(.error .handoff, .error .secondary):hover { background: var(--panel-2); border-color: var(--accent); color: var(--accent); }
+:is(.error .handoff, .error .secondary):focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 
 .primary {
   align-self: center;

@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "id": "scene-1-hook",
+  "duration": 3.5,
+  "size": { "w": 1920, "h": 1080 },
+  "primitives": [
+    {
+      "id": "bg",
+      "kind": "rect",
+      "from": 0,
+      "to": 3.5,
+      "props": { "x": 0, "y": 0, "w": 1920, "h": 1080, "fill": "#0f172a" }
+    },
+    {
+      "id": "eyebrow",
+      "kind": "text",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "pop" },
+      "props": { "text": "SCREEN SHARE PROMO", "x": 120, "y": 110, "size": 32, "color": "#38bdf8" }
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "slide-snap", "direction": "up" },
+      "props": { "text": "Real UI capture, synced live", "x": 120, "y": 170, "size": 84, "color": "#f8fafc" }
+    },
+    {
+      "id": "hero-card",
+      "kind": "image",
+      "from": 0,
+      "to": 3.5,
+      "motion": { "preset": "pop" },
+      "props": { "src": "dashboard-card.png", "x": 120, "y": 310, "w": 840, "h": 472 }
+    },
+    {
+      "id": "feature-callout",
+      "kind": "callout",
+      "from": 0.2,
+      "to": 3.5,
+      "motion": { "preset": "slide-snap", "direction": "right" },
+      "props": {
+        "badge": "01  LIVE DEMO",
+        "title": "Crisp Product Walkthrough",
+        "subtitle": "Frame-exact trimStart + animated punch-in zoom",
+        "x": 1020,
+        "y": 360,
+        "w": 780,
+        "h": 260,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#1e293b"
+      }
+    },
+    {
+      "id": "vo-captions-1",
+      "kind": "caption",
+      "from": 0,
+      "to": 3.5,
+      "props": {
+        "preset": "highlight",
+        "x": 160,
+        "y": 850,
+        "w": 1600,
+        "size": 52,
+        "color": "#f8fafc",
+        "accent": "#38bdf8",
+        "bg": "#020617",
+        "align": "center",
+        "words": [
+          { "word": "And", "start": 0.32, "end": 0.37 },
+          { "word": "so", "start": 0.37, "end": 0.53 },
+          { "word": "my", "start": 0.69, "end": 0.85 },
+          { "word": "fellow", "start": 0.85, "end": 1.59, "emphasis": true },
+          { "word": "Americans,", "start": 1.59, "end": 2.40, "emphasis": true },
+          { "word": "ask", "start": 2.85, "end": 3.45, "emphasis": true }
+        ]
+      }
+    }
+  ]
+}

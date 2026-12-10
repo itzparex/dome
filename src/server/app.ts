@@ -15,6 +15,7 @@ import { ownLanded, ownTemp, ownWrite } from '../main/owned-writes'
 import { copyIn, deleteScene, listFiles, writeAudio } from '../main/project-files'
 import { isDomeCachePath } from '../main/proxies/proxies'
 import { addRecent, removeRecent } from '../main/recent-projects'
+import { materializeSampleProject, sampleProjectPath } from '../main/sample-project'
 import { inspectReviewGate, saveReviewGate, type ReviewKnobs } from '../main/review/review-plan'
 import {
   injectSceneBootstrap,
@@ -74,6 +75,7 @@ export const mimeType = (file: string) => MIME[extname(file).toLowerCase()] ?? '
 export type DomeServerOptions = {
   rendererDir: string
   skillFrom: string
+  sampleFrom?: string
   logoDir: string
   version: string
   isPackaged?: boolean
@@ -222,6 +224,7 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
   if (process.platform !== 'win32') process.env.PATH = withInstallDirs(process.env.PATH ?? '', homedir())
 
   const dataDir = ensureDir(opts.dataDir ?? userDataDir())
+  const sampleFrom = opts.sampleFrom ?? join(opts.skillFrom, '../../resources/sample-project')
   const recentFile = () => join(dataDir, 'recent-projects.json')
   const sessionFile = () => join(dataDir, 'session.json')
   const settingsFile = () => join(dataDir, 'settings.json')
@@ -435,6 +438,19 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
         if (!picked.supported) return sendJson(res, 200, { needPrompt: true })
         if (!picked.path) return sendJson(res, 200, {})
         return sendJson(res, 200, openProject(picked.path))
+      }
+
+      if (method === 'POST' && path === '/api/project/open-sample') {
+        if (!passed) return sendJson(res, 200, { error: 'Install what the Setup window lists first' })
+        if (webExport.exporting()) return sendJson(res, 200, { error: 'Cancel the Export before opening another Project' })
+        const target = sampleProjectPath(dataDir)
+        if (projectDir === target) stopWatch()
+        try {
+          const dir = materializeSampleProject(sampleFrom, dataDir)
+          return sendJson(res, 200, openProject(dir))
+        } catch (e) {
+          return sendJson(res, 200, { error: (e as Error).message })
+        }
       }
 
       if (method === 'POST' && path === '/api/project/open') {

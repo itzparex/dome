@@ -1524,7 +1524,9 @@ async function switchProject(open: () => Promise<string | undefined>) {
   if (problem) exportStatus.textContent = problem
 }
 const chooseProject = () => switchProject(dome.project.choose)
+const openSampleProject = () => switchProject(dome.project.openSample)
 $('open-folder').addEventListener('click', chooseProject)
+$('open-sample').addEventListener('click', openSampleProject)
 window.addEventListener('dragover', (e) => e.preventDefault()) // without it a drop navigates the window to the file
 // A drop anywhere: one folder opens as a Project, files are copied into the open one (the Files panel says what happened).
 window.addEventListener('drop', async (e) => {
@@ -1591,6 +1593,7 @@ let checked = false
 const ready = wireSetup().then(() => {
   checked = true
   ;($('open-folder') as HTMLButtonElement).disabled = false
+  ;($('open-sample') as HTMLButtonElement).disabled = false
 })
 const state = ready.then(() => dome.project.state())
 // Settings works even when the Project state cannot be read: the encoder status matters most then.
@@ -1674,11 +1677,26 @@ state
     if (project === SET_UP) return showSetUp(current!, openReview, syncReviewSummary)
     if (project) return openProject(current!, project, { session, skill }, activeSceneOrigin, syncReviewSummary).catch((e) => showError(errorText(e), 'Project error'))
     if (project === null) {
-      showError('Open a Project folder, or drop one on the window.', 'No Project')
-      const open = Object.assign(document.createElement('button'), { className: 'primary', innerHTML: icon('folder-open') + 'Open folder' })
+      showError('Open a Project folder, drop one on the window, or try the built-in Sample Project.', 'No Project')
+      const actions = Object.assign(document.createElement('div'), { className: 'actions' })
+      const open = Object.assign(document.createElement('button'), {
+        id: 'welcome-open-folder',
+        className: 'primary',
+        innerHTML: icon('folder-open') + 'Open folder',
+      })
       open.addEventListener('click', chooseProject)
-      const warning = Object.assign(document.createElement('p'), { className: 'model-warning', textContent: $('connect-warning').textContent }) // its one copy, in index.html
-      stage.querySelector('.error')!.append(open, warning)
+      const sample = Object.assign(document.createElement('button'), {
+        id: 'welcome-open-sample',
+        className: 'secondary',
+        innerHTML: icon('video') + 'Open sample Project',
+      })
+      sample.addEventListener('click', openSampleProject)
+      actions.append(open, sample)
+      const warning = Object.assign(document.createElement('p'), {
+        className: 'model-warning',
+        textContent: $('connect-warning').textContent,
+      }) // its one copy, in index.html
+      stage.querySelector('.error')!.append(actions, warning)
     }
   })
   .catch((e) => showError(errorText(e), 'Project error'))

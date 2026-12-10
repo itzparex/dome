@@ -38,6 +38,7 @@ const bridge = {
       ipcRenderer.invoke('project:state'),
     // Both resolve to an error message, or undefined once the window is reloading into the new Project.
     choose: (): Promise<string | undefined> => ipcRenderer.invoke('project:choose'),
+    openSample: (): Promise<string | undefined> => ipcRenderer.invoke('project:open-sample'),
     // No call takes a free path: Scenes share this page's origin and must not point the file server at any folder.
     // Only a real OS drop gives a File a disk path, so a Scene cannot forge one.
     // One folder opens as a Project (mayOpen: no Export runs); files are copied into the open one. Resolves to a message.

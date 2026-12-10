@@ -151,12 +151,28 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
         }
         return res && res.error ? res.error : undefined;
       },
+      openSample: async () => {
+        const res = await api('POST', '/api/project/open-sample');
+        if (res && res.reloaded) {
+          location.reload();
+          return undefined;
+        }
+        return res && res.error ? res.error : undefined;
+      },
       drop: async (files, _mayOpen) => {
         if (!files || !files.length) return 'Drop files to copy them into the open Project';
         return uploadFiles(files);
       },
       openRecent: async (dir) => {
         const res = await api('POST', '/api/project/open-recent', { dir });
+        if (res && res.reloaded) {
+          location.reload();
+          return undefined;
+        }
+        return res && res.error ? res.error : undefined;
+      },
+      openSample: async () => {
+        const res = await api('POST', '/api/project/open-sample');
         if (res && res.reloaded) {
           location.reload();
           return undefined;
