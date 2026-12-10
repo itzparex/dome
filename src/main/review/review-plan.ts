@@ -556,7 +556,11 @@ async function probeSingleMedia(root: string, file: string): Promise<VideoMedia 
   }
 }
 
-async function readSpriteForVideo(root: string, file: string): Promise<{ key: string; sprite: SpriteMetadata } | null> {
+async function readSpriteForVideo(
+  root: string,
+  file: string,
+  warnings: string[],
+): Promise<{ key: string; sprite: SpriteMetadata } | null> {
   const srcPath = fileUnder(root, '/' + file.split('/').map(encodeURIComponent).join('/'))
   if (!srcPath) return null
   const st = await stat(srcPath).catch(() => null)
@@ -565,17 +569,21 @@ async function readSpriteForVideo(root: string, file: string): Promise<{ key: st
   const proxyPath = join(root, '.dome-cache', 'proxies', `${key}.mp4`)
   const spriteImg = join(root, '.dome-cache', 'sprites', `${key}.jpg`)
   const spriteMeta = join(root, '.dome-cache', 'sprites', `${key}.json`)
-  const [pSt, iSt, rawMeta] = await Promise.all([
-    stat(proxyPath).catch(() => null),
-    stat(spriteImg).catch(() => null),
-    readFile(spriteMeta, 'utf8').catch(() => null),
-  ])
-  if (!pSt?.isFile() || pSt.size <= 0 || !iSt?.isFile() || iSt.size <= 0 || !rawMeta) return null
   try {
+    await assertPathInsideRoot(root, proxyPath, `.dome-cache/proxies/${key}.mp4`)
+    await assertPathInsideRoot(root, spriteImg, `.dome-cache/sprites/${key}.jpg`)
+    await assertPathInsideRoot(root, spriteMeta, `.dome-cache/sprites/${key}.json`)
+    const [pSt, iSt, rawMeta] = await Promise.all([
+      stat(proxyPath).catch(() => null),
+      stat(spriteImg).catch(() => null),
+      readFile(spriteMeta, 'utf8').catch(() => null),
+    ])
+    if (!pSt?.isFile() || pSt.size <= 0 || !iSt?.isFile() || iSt.size <= 0 || !rawMeta) return null
     const sprite = JSON.parse(rawMeta) as SpriteMetadata
     if (sprite.key !== key || sprite.file !== file) return null
     return { key, sprite }
-  } catch {
+  } catch (e) {
+    warnings.push(`Preview sprite rejected for ${file}: ${(e as Error).message}`)
     return null
   }
 }
@@ -710,9 +718,11 @@ async function collectFrames(
 
   for (const entry of manifest.media) {
     if (entry.kind === 'video') {
-      const spriteInfo = await readSpriteForVideo(root, entry.file)
+      const spriteInfo = await readSpriteForVideo(root, entry.file, warnings)
       if (!spriteInfo) {
-        warnings.push(`Preview sprite unavailable for ${entry.file}`)
+        if (!warnings.some((w) => w.includes(entry.file))) {
+          warnings.push(`Preview sprite unavailable for ${entry.file}`)
+        }
         continue
       }
       videos.push({

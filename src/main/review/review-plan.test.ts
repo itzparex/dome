@@ -260,4 +260,24 @@ describe('inspectReviewGate and saveReviewGate', () => {
     await expect(readLockedReviewSummary(dir)).rejects.toThrow(/must stay inside the Project folder/)
     expect(existsSync(join(outside, 'review.json'))).toBe(false)
   })
+
+  it('rejects an escaping sprite symlink in .dome-cache/sprites without reading outside the Project folder', async () => {
+    const dir = makeTempDir()
+    const outside = makeTempDir('dome-outside-sprite-')
+    const videoPath = join(dir, 'clip.mp4')
+    makeMedia(['-f', 'lavfi', '-i', 'color=c=#d9534f:size=320x180:rate=30:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast'], videoPath)
+
+    // Populate legitimate cache first, then swap sprite JSON with an escaping symlink.
+    const ok = await inspectReviewGate(dir)
+    const key = ok.frames.videos[0].sprite.key
+    const metaPath = join(dir, '.dome-cache', 'sprites', `${key}.json`)
+    const outsideMeta = join(outside, 'evil.json')
+    writeFileSync(outsideMeta, readFileSync(metaPath, 'utf8'))
+    rmSync(metaPath)
+    symlinkSync(outsideMeta, metaPath)
+
+    const after = await inspectReviewGate(dir)
+    expect(after.warnings.some((w) => w.includes('must stay inside the Project folder'))).toBe(true)
+    expect(after.frames.videos).toHaveLength(0)
+  }, 60_000)
 })

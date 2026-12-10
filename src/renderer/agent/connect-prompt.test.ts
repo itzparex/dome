@@ -149,3 +149,17 @@ it('keeps output identical when reviewPlan is null/undefined and appends locked 
   expect(withPlan).toContain('Welcome to?DOME')
   expect(withPlan.replace(at.skill, '')).not.toMatch(/claude|skill/i)
 })
+
+it('bounds long captionExcerpt fields to 160 characters plus ellipsis in locked review prompts', () => {
+  const longBeat = {
+    ...lockedPlan.beats[0],
+    captionExcerpt: 'a'.repeat(159) + '\u{1f600}'.repeat(10),
+  }
+  const prompt = connectPrompt({
+    ...at,
+    state: 'set-up',
+    reviewPlan: { ...lockedPlan, beats: [longBeat] },
+  })
+  expect(prompt).toContain(`caption="${'a'.repeat(159)}\u{1f600}..."`)
+  expect(prompt).not.toContain('\u{1f600}\u{1f600}')
+})

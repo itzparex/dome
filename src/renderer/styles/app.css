@@ -261,10 +261,11 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 #review-preview { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .review-section { display: grid; gap: 6px; }
 #review-frames { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px; scrollbar-width: thin; scrollbar-color: var(--frame) transparent; }
-.review-frame-btn { flex: none; display: grid; justify-items: center; gap: 4px; padding: 6px; border: 1.5px solid var(--frame); border-radius: 10px; background: var(--panel-2); color: var(--text); cursor: pointer; }
+.review-frame-btn { flex: none; min-width: 86px; display: grid; justify-items: center; gap: 3px; padding: 6px; border: 1.5px solid var(--frame); border-radius: 10px; background: var(--panel-2); color: var(--text); cursor: pointer; }
 .review-frame-btn[aria-pressed='true'] { border-color: var(--accent); }
 .review-frame-btn .review-thumb { display: block; width: 64px; height: 64px; border-radius: 6px; background: var(--bg); }
-.review-frame-btn .eyebrow { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: var(--track-mono); }
+.review-frame-btn .review-frame-ts { color: var(--accent); text-transform: none; letter-spacing: var(--track-mono); }
+.review-frame-btn .review-frame-file { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font: 500 11px/var(--lead-label) var(--mono); letter-spacing: var(--track-mono); }
 #review-variants { display: flex; width: 100%; padding: 2px; border: 1.5px solid var(--frame); border-radius: 10px; background: var(--bg); }
 #review-variants label { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 8px; border-radius: 7px; color: var(--muted); cursor: pointer; }
 #review-variants label:hover { color: var(--text); }

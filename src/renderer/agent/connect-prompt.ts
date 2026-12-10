@@ -28,7 +28,12 @@ const sceneText = (error: string) => {
 const readFirst = (skill: string) =>
   `I'm using DOME. Read the DOME instructions at \`${oneLine(skill)}\` first, over any older copy you have installed`
 
+const MAX_CAPTION_CHARS = 160
 const safeLine = (value: string) => oneLine(value).replace(/\p{Cf}/gu, '?')
+const boundedCaption = (value: string) => {
+  const chars = [...safeLine(value)]
+  return chars.length > MAX_CAPTION_CHARS ? chars.slice(0, MAX_CAPTION_CHARS).join('') + '...' : chars.join('')
+}
 
 function reviewPlanSection(plan: LockedReviewSummary): string {
   const { knobs, size } = plan
@@ -36,7 +41,7 @@ function reviewPlanSection(plan: LockedReviewSummary): string {
   const knobLine = `Review knobs: captionY=${knobs.captionY}%, captionScale=${knobs.captionScale}%, crossfadeSec=${knobs.crossfadeSec}s, musicVolume=${knobs.musicVolume}%.`
   const beatLines = plan.beats.map((b) => {
     const asset = b.assetFile ? `${safeLine(b.assetFile)} @ ${b.timestampSec.toFixed(1)}s` : 'typography'
-    const caption = safeLine(b.captionExcerpt)
+    const caption = boundedCaption(b.captionExcerpt)
     return `- ${safeLine(b.id)} (${safeLine(b.file)}, ${b.tier}, ${b.durationSec.toFixed(1)}s / ${b.frames}F, solo ${b.soloDurationSec.toFixed(1)}s): asset=${asset}, caption="${caption}"`
   })
   return [header, knobLine, 'Scene beat schedule (follow this order; keep Tier 1 .json default and at most 2 Tier 2 scenes):', ...beatLines].join('\n')

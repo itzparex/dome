@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch } from './launch'
 import { wav } from './wav'
 
-const PROOF_DIR = '/Users/itzparex/.gemini/antigravity-cli/brain/d7d9624c-d7a6-438f-bead-ae9e12bd2fe7/scratch/wave7-proof'
+const customProofDir = process.env.DOME_PROOF_DIR?.trim()
+const proofDir = customProofDir || mkdtempSync(join(tmpdir(), 'dome-a9-proof-'))
 
 const makeMedia = (args: string[], out: string) =>
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out], {
@@ -108,7 +109,7 @@ test('Review Gate previews actual frames, switches 3 pacing variants, updates ca
     }),
   )
 
-  mkdirSync(PROOF_DIR, { recursive: true })
+  mkdirSync(proofDir, { recursive: true })
   let { app, page } = await launch({ project: dir, userData })
   try {
     await page.setViewportSize({ width: 1280, height: 860 })
@@ -159,14 +160,18 @@ test('Review Gate previews actual frames, switches 3 pacing variants, updates ca
 
     await page.locator('#review-variants input[value="balanced"]').locator('..').click()
     await expect(page.locator('#review-beats .review-beat-btn')).toHaveCount(3)
-    await page.screenshot({ path: join(PROOF_DIR, 'a9-review-gate-balanced.png') })
+    const balancedShot = join(proofDir, 'a9-review-gate-balanced.png')
+    await page.screenshot({ path: balancedShot })
+    expect(statSync(balancedShot).size).toBeGreaterThan(0)
 
     // Switch across all 3 pacing variants and verify beat schedule + preview repaint
     const balancedSum = await previewChecksum(page)
     await page.locator('#review-variants input[value="snappy"]').locator('..').click()
     await expect(page.locator('#review-beats .review-beat-btn')).toHaveCount(4)
     await expect.poll(() => previewChecksum(page)).not.toBe(balancedSum)
-    await page.screenshot({ path: join(PROOF_DIR, 'a9-review-gate-snappy.png') })
+    const snappyShot = join(proofDir, 'a9-review-gate-snappy.png')
+    await page.screenshot({ path: snappyShot })
+    expect(statSync(snappyShot).size).toBeGreaterThan(0)
 
     const snappySum = await previewChecksum(page)
     await page.locator('#review-variants input[value="editorial"]').locator('..').click()
@@ -256,5 +261,6 @@ test('Review Gate previews actual frames, switches 3 pacing variants, updates ca
   } finally {
     await app.close().catch(() => {})
     rmSync(root, { recursive: true, force: true, maxRetries: 10 })
+    if (!customProofDir) rmSync(proofDir, { recursive: true, force: true, maxRetries: 10 })
   }
 })

@@ -485,8 +485,16 @@ export function wireReviewGate(opts: {
             tctx.drawImage(img, sx, sy, sw, sh, 0, 0, thumb.width, thumb.height)
           }
         }
-        const label = Object.assign(document.createElement('span'), { className: 'eyebrow', textContent: s.label })
-        btn.append(thumb, label)
+        const ts = Object.assign(document.createElement('span'), {
+          className: 'eyebrow review-frame-ts',
+          textContent: s.kind === 'video' ? `${s.timestampSec.toFixed(1)}s` : 'Still',
+        })
+        const fileLabel = Object.assign(document.createElement('span'), {
+          className: 'review-frame-file',
+          textContent: s.sourceFile,
+          title: s.label,
+        })
+        btn.append(thumb, ts, fileLabel)
         btn.addEventListener('click', () => {
           selectedSampleId = s.id
           renderFrameThumbs()
