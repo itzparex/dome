@@ -372,7 +372,9 @@ function probeAssetFallback(realPath, kindHint) {
       if (!match) {
         info = { kind: null, duration: null }
       } else {
-        const d = Number(parsed?.format?.duration ?? match.duration)
+        const fmtDur = Number(parsed?.format?.duration)
+        const streamDur = Number(match.duration)
+        const d = Number.isFinite(fmtDur) && fmtDur > 0 ? fmtDur : Number.isFinite(streamDur) && streamDur > 0 ? streamDur : Number.NaN
         info = { kind: kindHint, duration: Number.isFinite(d) && d > 0 ? d : null }
       }
     } catch {
@@ -434,17 +436,21 @@ function checkVolumedetectSilence(realPath) {
       ['-hide_banner', '-i', realPath, '-af', 'volumedetect', '-f', 'null', '-'],
       { encoding: 'utf8', timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
     )
+    if (r.error) return `volumedetect failed: ${r.error.message}`
     const combined = `${r.stderr ?? ''}\n${r.stdout ?? ''}`
+    if (r.status !== 0) {
+      return `volumedetect failed: ${combined.trim() || `ffmpeg exited with status ${r.status}`}`
+    }
     const match = /max_volume:\s*([-\d.]+|-inf)\s*dB/i.exec(combined)
-    if (!match) return null
+    if (!match) return 'volumedetect produced no max_volume reading'
     const raw = match[1].toLowerCase()
     const peakDb = raw === '-inf' ? Number.NEGATIVE_INFINITY : Number(raw)
     if (!Number.isFinite(peakDb) || peakDb <= SILENT_DB_THRESHOLD) {
       return `max_volume ${match[1]} dB <= ${SILENT_DB_THRESHOLD} dB`
     }
     return null
-  } catch {
-    return null
+  } catch (err) {
+    return `volumedetect failed: ${err instanceof Error ? err.message : String(err)}`
   }
 }
 
@@ -1652,7 +1658,13 @@ await browser?.close()
 
 for (const a of Array.isArray(project.audio) ? project.audio : []) {
   const file = a?.file
-  const problem = outside(file) ? 'must be a file inside the Project folder' : !existsSync(join(dir, file)) ? 'is missing' : null
+  const problem = outside(file)
+    ? 'must be a file inside the Project folder'
+    : !existsSync(join(dir, file))
+      ? 'is missing'
+      : !resolveInsideFile(file)
+        ? 'must be a file inside the Project folder'
+        : null
   if (problem) failed++, console.log(`FAIL audio ${file}\n  ${file} ${problem}`)
 }
 

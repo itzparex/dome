@@ -3,7 +3,7 @@
 // contrast, and segments Whisper word timings strictly at phrase boundaries with xfade clock sync.
 // Standalone: pure Node built-ins + sibling ./scene-frames.mjs only (zero npm or src/ imports).
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { basename, join, resolve, sep } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const { frameCount, sceneLength, soloSceneLength } = await import('./scene-frames.mjs')
@@ -448,9 +448,74 @@ function segmentSilentDuration(totalSec, fps, crossfadeSec, targetBeatSec) {
   return durs
 }
 
-function segmentSpeechWords(words, totalAudioEnd, fps, crossfadeSec, targetBeatSec) {
+function segmentTailWithLeadingCrossfade(rem, fps, crossfadeSec, targetBeatSec) {
+  const c = crossfadeSec
+  const minSpanFor = (ovIn, ovOut) => round3(2.0 + (ovIn + ovOut) / 2)
+  const maxSpanFor = (ovIn, ovOut) => round3(6.0 - (ovIn + ovOut) / 2)
+
+  const feasibleKs = []
+  const maxPossibleK = Math.max(1, Math.floor(rem / Math.max(1.5, 2.0 + c * 0.5)) + 2)
+  for (let k = 1; k <= maxPossibleK; k++) {
+    let minSum = 0
+    let maxSum = 0
+    for (let m = 0; m < k; m++) {
+      const ovIn = c
+      const ovOut = m < k - 1 ? c : 0
+      minSum += minSpanFor(ovIn, ovOut)
+      maxSum += maxSpanFor(ovIn, ovOut)
+    }
+    if (rem >= minSum - 1e-6 && rem <= maxSum + 1e-6) {
+      feasibleKs.push(k)
+    }
+  }
+  if (feasibleKs.length === 0) return null
+
+  const bestK = feasibleKs.reduce((best, k) => {
+    const est = Math.max(1, Math.round((rem + k * c) / targetBeatSec))
+    const dK = Math.abs(k - est)
+    const dBest = Math.abs(best - est)
+    if (dK !== dBest) return dK < dBest ? k : best
+    return k > best ? k : best
+  }, feasibleKs[0])
+
+  const buildForK = (k) => {
+    const ovIns = Array.from({ length: k }, () => c)
+    const ovOuts = Array.from({ length: k }, (_, m) => (m < k - 1 ? c : 0))
+    const minSpans = ovIns.map((ovIn, m) => minSpanFor(ovIn, ovOuts[m]))
+    const maxSpans = ovIns.map((ovIn, m) => maxSpanFor(ovIn, ovOuts[m]))
+    const weights = Array.from({ length: k }, (_, m) => PACING_VARIATION[(m + 1) % PACING_VARIATION.length])
+    const sumW = weights.reduce((a, b) => a + b, 0)
+    const spans = weights.map((w, m) => clamp(round3((rem * w) / sumW), minSpans[m], maxSpans[m]))
+
+    let diff = round3(rem - spans.reduce((a, b) => a + b, 0))
+    for (let pass = 0; pass < k * 3 && Math.abs(diff) > 0.0005; pass++) {
+      const idx = pass % k
+      const next = clamp(round3(spans[idx] + diff), minSpans[idx], maxSpans[idx])
+      diff = round3(diff - (next - spans[idx]))
+      spans[idx] = next
+    }
+    if (Math.abs(diff) > 0.002) return null
+
+    const out = []
+    for (let m = 0; m < k; m++) {
+      const ovIn = ovIns[m]
+      const ovOut = ovOuts[m]
+      const dur = round3(spans[m] + (ovIn + ovOut) / 2)
+      if (!sceneLength(dur, fps).ok || !soloSceneLength(dur, ovIn, ovOut, fps).ok) {
+        return null
+      }
+      out.push({ span: spans[m], duration: dur, overlapIn: ovIn, overlapOut: ovOut })
+    }
+    return out
+  }
+
+  return buildForK(bestK) ?? feasibleKs.map(buildForK).find(Boolean) ?? null
+}
+
+function segmentSpeechWords(words, totalAudioEnd, fps, crossfadeSec, targetBeatSec, hasTail = false) {
   const W = words.length
-  const tailEnd = round3(Math.max(words[W - 1].end + 0.25, totalAudioEnd || 0, 2.0))
+  const minLastTail = hasTail ? 2.0 + crossfadeSec / 2 : 2.0
+  const tailEnd = round3(Math.max(words[W - 1].end + 0.25, totalAudioEnd || 0, minLastTail))
   const boundaries = Array.from({ length: W + 1 }, (_, idx) => {
     if (idx === 0) return 0
     if (idx === W) return tailEnd
@@ -477,9 +542,9 @@ function segmentSpeechWords(words, totalAudioEnd, fps, crossfadeSec, targetBeatS
     if (!state) continue
     for (let j = i + 1; j <= W; j++) {
       if (j < W && !Number.isFinite(penalties[j])) continue
-      const isSingle = i === 0 && j === W
+      const isSingle = i === 0 && j === W && !hasTail
       const ovIn = isSingle ? 0 : i === 0 ? 0 : crossfadeSec
-      const ovOut = isSingle ? 0 : j === W ? 0 : crossfadeSec
+      const ovOut = isSingle ? 0 : j < W || hasTail ? crossfadeSec : 0
       const dur = round3(boundaries[j] - boundaries[i] + (ovIn + ovOut) / 2)
       if (dur > maxStepSpan + 0.1) break
       if (!sceneLength(dur, fps).ok) continue
@@ -505,7 +570,8 @@ function segmentSpeechWords(words, totalAudioEnd, fps, crossfadeSec, targetBeatS
   }
 
   if (!dp[W]) {
-    // Fallback: single clamped scene or split without crossfade if total length cannot accommodate overlaps
+    if (hasTail) return null
+    // Fallback: single clamped scene if total length cannot accommodate overlaps
     const safeDur = clamp(tailEnd, 2.0, 6.0)
     return [{ startIdx: 0, endIdx: W, boundaryStart: 0, boundaryEnd: safeDur, duration: safeDur, overlapIn: 0, overlapOut: 0 }]
   }
@@ -521,8 +587,9 @@ function segmentSpeechWords(words, totalAudioEnd, fps, crossfadeSec, targetBeatS
 
   const n = indices.length
   return indices.map(([startIdx, endIdx], idx) => {
-    const ovIn = n > 1 && idx > 0 ? crossfadeSec : 0
-    const ovOut = n > 1 && idx < n - 1 ? crossfadeSec : 0
+    const isSingle = n === 1 && !hasTail
+    const ovIn = isSingle ? 0 : idx > 0 ? crossfadeSec : 0
+    const ovOut = isSingle ? 0 : idx < n - 1 || hasTail ? crossfadeSec : 0
     const bStart = boundaries[startIdx]
     const bEnd = boundaries[endIdx]
     const duration = round3(bEnd - bStart + (ovIn + ovOut) / 2)
@@ -620,26 +687,36 @@ export async function planProjectBeats({
   let segments
   if (words.length > 0) {
     const speechEnd = words[words.length - 1].end
-    const audioTarget = mediaDur > speechEnd && mediaDur <= speechEnd + 2.0 ? mediaDur : speechEnd + 0.25
-    segments = segmentSpeechWords(words, audioTarget, fps, baseCrossfade, targetBeatSec)
-    // Append silent tail beats only if declared audio significantly exceeds spoken words
-    if (mediaDur > speechEnd + 2.5) {
-      const rem = mediaDur - (segments[segments.length - 1].boundaryEnd)
-      if (rem >= 2.0) {
-        const tailDurs = segmentSilentDuration(rem, fps, 0, targetBeatSec)
-        for (const d of tailDurs) {
-          const prevEnd = segments[segments.length - 1].boundaryEnd
-          segments.push({
-            startIdx: words.length,
-            endIdx: words.length,
-            boundaryStart: prevEnd,
-            boundaryEnd: round3(prevEnd + d),
-            duration: d,
-            overlapIn: 0,
-            overlapOut: 0,
-          })
+    const speechTailAnchor = round3(Math.max(speechEnd + 0.25, 2.0 + baseCrossfade / 2))
+    const wantsTail = mediaDur > speechEnd + 2.5 && mediaDur - speechTailAnchor >= 2.0 + baseCrossfade / 2
+    let plannedWithTail = null
+    if (wantsTail) {
+      const speechSegs = segmentSpeechWords(words, speechTailAnchor, fps, baseCrossfade, targetBeatSec, true)
+      if (speechSegs) {
+        const rem = round3(mediaDur - speechSegs[speechSegs.length - 1].boundaryEnd)
+        const tailBeats = rem >= 2.0 + baseCrossfade / 2 ? segmentTailWithLeadingCrossfade(rem, fps, baseCrossfade, targetBeatSec) : null
+        if (tailBeats) {
+          for (const tb of tailBeats) {
+            const prevEnd = speechSegs[speechSegs.length - 1].boundaryEnd
+            speechSegs.push({
+              startIdx: words.length,
+              endIdx: words.length,
+              boundaryStart: prevEnd,
+              boundaryEnd: round3(prevEnd + tb.span),
+              duration: tb.duration,
+              overlapIn: tb.overlapIn,
+              overlapOut: tb.overlapOut,
+            })
+          }
+          plannedWithTail = speechSegs
         }
       }
+    }
+    if (plannedWithTail) {
+      segments = plannedWithTail
+    } else {
+      const audioTarget = mediaDur > speechEnd && mediaDur <= speechEnd + 2.0 ? mediaDur : speechEnd + 0.25
+      segments = segmentSpeechWords(words, audioTarget, fps, baseCrossfade, targetBeatSec, false)
     }
   } else {
     const silentDurs = segmentSilentDuration(mediaDur, fps, baseCrossfade, targetBeatSec)
@@ -719,7 +796,7 @@ export async function planProjectBeats({
   const totalDurationSec = scenes.length > 0 ? scenes[scenes.length - 1].sceneTimelineEnd : 0
   const transitions =
     scenes.length > 1 && effectiveCrossfade > 0
-      ? Array.from({ length: scenes.length - 1 }, () => ({ kind: 'crossfade', duration: effectiveCrossfade }))
+      ? Array.from({ length: scenes.length - 1 }, (_, i) => ({ kind: 'crossfade', duration: scenes[i].overlapOut }))
       : []
 
   return {

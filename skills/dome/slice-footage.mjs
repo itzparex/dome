@@ -331,7 +331,7 @@ function loadAndValidateSpec(rawSpec, overrides = {}) {
 
   const look = overrides.look !== undefined ? overrides.look : spec.look
   if (look !== undefined) {
-    if (typeof look !== 'string' || !(look in LOOK_FILTERS)) {
+    if (typeof look !== 'string' || !Object.hasOwn(LOOK_FILTERS, look)) {
       throw new Error(`Invalid look ${JSON.stringify(look)}: expected one of ${Object.keys(LOOK_FILTERS).join(', ')}`)
     }
   }
@@ -758,11 +758,12 @@ export async function mixDuckedAudio({ projectDir, musicFile, voFile, duration, 
 
   const filterParts = [
     `[0:a]${STEREO_PAN},atrim=0:${durStr},asetpts=PTS-STARTPTS,volume=0.35,afade=t=in:st=0:d=${fadeIn}:curve=tri,afade=t=out:st=${fadeOutStart}:d=${fadeOut}:curve=tri[music_bed]`,
-    `[1:a]${STEREO_PAN},${CLEAN_SPEECH_CHAIN}${cleanVoInfo ? ',asplit=3[vo_clean][vo_sc][vo_mix]' : ',asplit=2[vo_sc][vo_mix]'}`,
-    `[vo_sc]apad,atrim=0:${durStr},asetpts=PTS-STARTPTS[vo_sc_pad]`,
-    `[vo_mix]apad,atrim=0:${durStr},asetpts=PTS-STARTPTS[vo_mix_pad]`,
+    cleanVoInfo
+      ? `[1:a]${STEREO_PAN},${CLEAN_SPEECH_CHAIN},asplit=2[vo_clean][vo_norm_src]`
+      : `[1:a]${STEREO_PAN},${CLEAN_SPEECH_CHAIN}[vo_norm_src]`,
+    `[vo_norm_src]apad,atrim=0:${durStr},asetpts=PTS-STARTPTS,asplit=2[vo_sc_pad][vo_mix_pad]`,
     `[music_bed][vo_sc_pad]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=300:makeup=1[music_ducked]`,
-    `[music_ducked][vo_mix_pad]amix=inputs=2:duration=first:normalize=0,atrim=0:${durStr},alimiter=limit=0.95[mix]`,
+    `[music_ducked][vo_mix_pad]amix=inputs=2:duration=longest:normalize=0,atrim=0:${durStr},alimiter=limit=0.95[mix]`,
   ]
 
   const ffmpegArgs = [

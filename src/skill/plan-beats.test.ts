@@ -438,4 +438,61 @@ describe('plan-beats.mjs — Phrase-Boundary Cut Segmentation, xfade clock, CPS,
       expect(Math.max(...durs) - Math.min(...durs)).toBeGreaterThan(0.15)
     }
   })
+
+  it('keeps soloSceneLength >= 2s, transitions aligned, and totalDurationSec exact when trailing media exceeds speechEnd + 2.5s under crossfade', async () => {
+    const { mod } = await importStandalonePlanBeats()
+    const proj = makeTemp('dome-plan-tail-xfade-')
+    mkdirSync(join(proj, '.dome-cache', 'whisper'), { recursive: true })
+
+    const words: PlannedWord[] = [
+      { word: 'First', start: 0.15, end: 0.65 },
+      { word: 'spoken', start: 0.67, end: 1.25 },
+      { word: 'beat.', start: 1.27, end: 2.15 },
+      // Pause >= 0.18s
+      { word: 'Second', start: 2.45, end: 3.10 },
+      { word: 'spoken', start: 3.12, end: 3.90 },
+      { word: 'phrase', start: 3.92, end: 4.45 },
+      { word: 'ends.', start: 4.47, end: 5.00 },
+    ]
+    writeFileSync(
+      join(proj, '.dome-cache', 'whisper', 'vo.json'),
+      JSON.stringify({ version: 2, file: 'vo.wav', words }),
+    )
+    writeFileSync(
+      join(proj, 'assets.json'),
+      JSON.stringify({
+        version: 1,
+        media: [{ file: 'vo.wav', kind: 'audio', role: 'voiceover', duration: 10.0 }],
+        missing: [],
+      }),
+    )
+
+    const plan = await mod.planProjectBeats({
+      projectDir: proj,
+      fps: 30,
+      crossfadeSec: 0.4,
+      targetBeatSec: 2.5,
+    })
+
+    expect(plan.scenes.length).toBeGreaterThanOrEqual(3)
+    expect(plan.transitions).toHaveLength(plan.scenes.length - 1)
+    expect(plan.totalDurationSec).toBeCloseTo(plan.scenes[plan.scenes.length - 1].sceneTimelineEnd, 3)
+
+    let expectedStart = 0
+    for (let i = 0; i < plan.scenes.length; i++) {
+      const s = plan.scenes[i]
+      const expectedIn = i > 0 ? plan.transitions[i - 1].duration : 0
+      const expectedOut = i < plan.scenes.length - 1 ? plan.transitions[i].duration : 0
+      expect(s.overlapIn).toBe(expectedIn)
+      expect(s.overlapOut).toBe(expectedOut)
+      expect(s.sceneTimelineStart).toBeCloseTo(expectedStart, 3)
+      expectedStart = s.sceneTimelineStart + s.duration - expectedOut
+
+      expect(frameCount(s.duration, plan.fps)).toBeGreaterThanOrEqual(60)
+      expect(frameCount(s.duration, plan.fps)).toBeLessThanOrEqual(180)
+      const solo = s.duration - expectedIn - expectedOut
+      expect(frameCount(solo, plan.fps)).toBeGreaterThanOrEqual(60)
+      expect(s.soloFrames).toBeGreaterThanOrEqual(60)
+    }
+  })
 })

@@ -298,6 +298,34 @@ describe('check-scenes.mjs — Tier 1 Verifier parity (100% browserless for .jso
     expect(res.out).toMatch(/unwired_voiceover/)
     expect(res.out).toMatch(/silent_audio/)
   })
+
+  it('catches escaping audio symlink even without project.style and fails closed when volumedetect cannot read wired audio', () => {
+    const { root, script } = setupStandaloneChecker()
+    const dir = makeTemp('dome-parity-audio-hygiene-')
+    const outside = makeTemp('dome-parity-audio-outside-')
+    const outsideWav = join(outside, 'secret.wav')
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'pcm_s16le'], outsideWav)
+
+    // Escaping symlink in project.audio without project.style
+    execFileSync('ln', ['-s', outsideWav, join(dir, 'escape.wav')])
+    // Corrupt/unreadable .wav wired in project.audio without assets.json (volumedetect fails)
+    writeFileSync(join(dir, 'corrupt.wav'), 'not a real wav file')
+    writeProject(
+      dir,
+      { 's1.json': makeJsonScene() },
+      {
+        audio: [
+          { file: 'escape.wav', start: 0, volume: 1 },
+          { file: 'corrupt.wav', start: 0, volume: 1 },
+        ],
+      },
+    )
+
+    const res = runChecker(script, dir, root)
+    expect(res.code).toBe(1)
+    expect(res.out).toMatch(/FAIL audio escape\.wav\r?\n {2}.*inside the Project folder/)
+    expect(res.out).toMatch(/FAIL project\.json[\s\S]*silent_audio.*corrupt\.wav/)
+  })
 })
 
 describe('check-scenes.mjs — 7 Anti-Slop Craft Warnings & --strict-craft', () => {

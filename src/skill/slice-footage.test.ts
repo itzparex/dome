@@ -345,13 +345,15 @@ describe('slice-footage.mjs — non-destructive safety, look presets, reframe mo
       }),
     ).rejects.toThrow(/overwrite|input|collision/i)
 
-    // Unknown look / reframe fail closed
-    await expect(
-      sliceProjectFootage({
-        projectDir: dir,
-        spec: { slices: [{ file: 'raw.mp4', start: 0, duration: 1 }], look: 'neon-slop' as LookPreset },
-      }),
-    ).rejects.toThrow(/look/i)
+    // Unknown look / reframe (including Object prototype property names) fail closed
+    for (const badLook of ['neon-slop', 'toString', 'constructor']) {
+      await expect(
+        sliceProjectFootage({
+          projectDir: dir,
+          spec: { slices: [{ file: 'raw.mp4', start: 0, duration: 1 }], look: badLook as LookPreset },
+        }),
+      ).rejects.toThrow(/Invalid look/i)
+    }
     await expect(
       sliceProjectFootage({
         projectDir: dir,
@@ -587,5 +589,41 @@ describe('slice-footage.mjs — non-destructive safety, look presets, reframe mo
     // Inputs untouched
     expect(readFileSync(musicPath).equals(musicBefore)).toBe(true)
     expect(readFileSync(voPath).equals(voBefore)).toBe(true)
+  }, 60_000)
+
+  it('mixDuckedAudio preserves exact requested duration when voFile is longer than duration (with and without cleanVoOut)', async () => {
+    const { mixDuckedAudio } = await loadSliceModule()
+    const dir = makeTemp('dome-slice-duck-longvo-')
+
+    const musicPath = join(dir, 'music-short.wav')
+    const voPath = join(dir, 'vo-long.wav')
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000:duration=2.0', '-c:a', 'pcm_s16le', musicPath])
+    ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=5.0', '-c:a', 'pcm_s16le', voPath])
+
+    const wavMix = await mixDuckedAudio({
+      projectDir: dir,
+      musicFile: 'music-short.wav',
+      voFile: 'vo-long.wav',
+      duration: 3.5,
+      out: 'mix-no-clean.wav',
+    })
+    expect(wavMix.duration).toBeGreaterThanOrEqual(3.45)
+    expect(wavMix.duration).toBeLessThanOrEqual(3.60)
+    expect(Number(ffprobe(wavMix.outPath).format.duration)).toBeGreaterThanOrEqual(3.45)
+    expect(Number(ffprobe(wavMix.outPath).format.duration)).toBeLessThanOrEqual(3.60)
+
+    const m4aMix = await mixDuckedAudio({
+      projectDir: dir,
+      musicFile: 'music-short.wav',
+      voFile: 'vo-long.wav',
+      duration: 3.5,
+      out: 'mix-with-clean.m4a',
+      cleanVoOut: 'vo-clean-out.wav',
+    })
+    expect(m4aMix.duration).toBeGreaterThanOrEqual(3.45)
+    expect(m4aMix.duration).toBeLessThanOrEqual(3.60)
+    expect(Number(ffprobe(m4aMix.outPath).format.duration)).toBeGreaterThanOrEqual(3.45)
+    expect(Number(ffprobe(m4aMix.outPath).format.duration)).toBeLessThanOrEqual(3.60)
+    expect(Number(ffprobe(m4aMix.cleanVoPath!).format.duration)).toBeGreaterThanOrEqual(4.9)
   }, 60_000)
 })
