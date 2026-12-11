@@ -35,10 +35,10 @@ test('the Guide opens by itself on the first launch only; the header button open
     // pairs Send with Copy Prompt, so each step asserts its whole name list, not one label.
     const steps = guide().locator('ol > li')
     const STEP_NAMES = [
-      ['Open folder'],
-      ['Connect your agent', 'Hand off'],
+      ['Open folder', 'Open sample Project'],
+      ['Review', 'Connect your agent', 'Hand off'],
       ['Scenes'],
-      ['Note'],
+      ['Challenge', 'Note', 'Pencil'],
       ['Send', 'Copy Prompt'],
       ['Export'],
     ]
