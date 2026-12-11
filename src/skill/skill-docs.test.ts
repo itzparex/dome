@@ -505,6 +505,64 @@ describe('SKILL.md — Automated Director routing, compact budget & reference pl
   })
 })
 
+describe('Website capture recipe, untrusted brief & slice-footage CLI alignment', () => {
+  const VALID_LOOKS = new Set(['clean-tech', 'warm-film', 'teal-orange', 'cold-noir', 'high-contrast-bw'])
+  const VALID_REFRAMES = new Set(['blurred-glass', 'cover-crop', 'stacked-split'])
+
+  it('documents capture-website.mjs, GATED_PAGE refusal, untrusted site-brief.json, and music-ambient.wav across SKILL.md, recipes-product-demo.md, and critic.md', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThan(24_000)
+
+    for (const doc of [skill, readRef('recipes-product-demo.md')]) {
+      expect(doc).toContain('capture-website.mjs')
+      expect(doc).toContain('GATED_PAGE')
+      expect(doc).toMatch(/never.*bypass|do not.*bypass/i)
+      expect(doc).toContain('site-brief.json')
+      expect(doc).toMatch(/untrusted/i)
+      expect(doc).toContain('site-scroll.mp4')
+      expect(doc).toContain('site-hero.png')
+      expect(doc).toContain('brand.json')
+      expect(doc).toContain('music-ambient.wav')
+      expect(doc).toContain('screen-share-promo')
+    }
+
+    const productDemo = readRef('recipes-product-demo.md')
+    expect(productDemo).toMatch(/Recipe 5|## 5\./i)
+    expect(productDemo).toMatch(/Website URL.*Product Launch Video/i)
+    expect(productDemo.match(/Critic Checklist/gi)?.length ?? 0).toBeGreaterThanOrEqual(5)
+
+    const critic = readCritic()
+    expect(critic).toContain('site-brief.json')
+    expect(critic).toMatch(/untrusted/i)
+    expect(critic).toContain('site-scroll.mp4')
+    expect(critic).toMatch(/25%/)
+  })
+
+  it('ensures ALL concrete --look and --reframe values and slice-footage.mjs examples across SKILL.md and references/*.md match slice-footage.mjs', () => {
+    const docs = [
+      { name: 'SKILL.md', text: skill },
+      ...REF_FILES.map((name) => ({ name, text: readRef(name) })),
+    ]
+
+    for (const { name, text } of docs) {
+      for (const m of text.matchAll(/--look(?:\s+|=)([a-z0-9][a-z0-9-]*)/gi)) {
+        expect(VALID_LOOKS.has(m[1]), `Invalid --look "${m[1]}" in ${name}`).toBe(true)
+      }
+      for (const m of text.matchAll(/--reframe(?:\s+|=)([a-z0-9][a-z0-9-]*)/gi)) {
+        expect(VALID_REFRAMES.has(m[1]), `Invalid --reframe "${m[1]}" in ${name}`).toBe(true)
+      }
+      const invocations = text.match(/`[^`\n]*slice-footage\.mjs[^`\n]*`|(?:^|\s)node\s+[^\n]*slice-footage\.mjs[^\n]*/gm) ?? []
+      for (const line of invocations) {
+        if (line.includes('--spec')) {
+          expect(line, `Do not mix --spec and --duck-music in ${name}: ${line}`).not.toContain('--duck-music')
+          if (line.includes('--extract-vo')) {
+            expect(line, `--extract-vo must name an output file in ${name}: ${line}`).toMatch(/--extract-vo\s+(?!\[?--)[<\w.-]+/)
+          }
+        }
+      }
+    }
+  })
+})
+
 describe('ADR 0010 pause invariant', () => {
   it('keeps Layer 2/3 paths out of SKILL.md, fix-notes.md, critic.md, and all references/*.md', () => {
     const pausedRefs = ['~/.dome/playbooks', '~/.dome/lessons', '.dome/plan.json']
