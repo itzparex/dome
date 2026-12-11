@@ -12,7 +12,8 @@ Pick the single recipe matching the folder's brief and `assets.json`. On `9:16` 
   - **Tier 2 (`<= 2` slots):** Optional speaker face punch-in `.mjs` hook (`1.2x` scale on `init.openVideo`) or bespoke hero `Animated Counter` / `Waveform Visualizer`.
 - **Pre-build Pipeline:**
   ```sh
-  node <this skill folder>/slice-footage.mjs --project <dir> --spec <spec.json> --look warm-film --extract-vo --duck-music --out aroll-clean.mp4
+  node <this skill folder>/slice-footage.mjs --project <dir> --spec <spec.json> --look warm-film --extract-vo vo-aroll.m4a --out aroll-clean.mp4
+  node <this skill folder>/slice-footage.mjs --project <dir> --duck-music <music> --vo vo-aroll.m4a --duration <sec> --out music-ducked.m4a
   node <this skill folder>/plan-beats.mjs --project <dir>
   ```
 - **Critic Checklist (Founder Talking-Head + B-Roll):**
@@ -30,7 +31,8 @@ Pick the single recipe matching the folder's brief and `assets.json`. On `9:16` 
   - **`stacked-split`:** Stacks two `16:9` crops vertically (e.g., speaker face crop in upper zone `y 260..760` + product UI/slides in lower zone `y 790..1300`) with caption band anchored at `y 1310..1410` inside safe zone.
 - **Pre-build Pipeline:**
   ```sh
-  node <this skill folder>/slice-footage.mjs --project <dir> --spec <spec.json> --reframe blurred-glass --look crisp-ui --extract-vo --duck-music --out footage-base.mp4
+  node <this skill folder>/slice-footage.mjs --project <dir> --spec <spec.json> --reframe blurred-glass --look clean-tech --extract-vo vo-out.m4a --out footage-base.mp4
+  node <this skill folder>/slice-footage.mjs --project <dir> --duck-music <music> --vo vo-out.m4a --duration <sec> --out music-ducked.m4a
   node <this skill folder>/plan-beats.mjs --project <dir>
   ```
   (Swap `--reframe blurred-glass` for `--reframe stacked-split` when dual camera + screen crops are needed.)
@@ -50,7 +52,7 @@ Pick the single recipe matching the folder's brief and `assets.json`. On `9:16` 
   - **Tier 1 `.json` (majority):** Multi-interval `[from, to]` statement cards + unified `kinetic-stack`, `keyword-emphasis`, or `editorial` captions timed from Whisper `words[]`; keep contrast `>= 4.5` (`#12100e` / `#f4efe6` / `#f0a726` or `#0f172a` / `#f8fafc` / `#38bdf8`).
   - **Tier 2 (`<= 1–2` slots):** `Waveform Visualizer` (`.mjs`) synced to spoken energy envelope + optional speaker quote card.
 - **Pre-build Pipeline:**
-  Run `plan-beats.mjs --project <dir>` for phrase-synced beat lengths; if extracting VO from a video for `kinetic-typography`, run `slice-footage.mjs --extract-vo` and wire only the resulting `vo-*.wav` in `project.json` (do NOT wire video files). Use `--duck-music` when pairing with a music bed.
+  Run `plan-beats.mjs --project <dir>` for phrase-synced beat lengths; if extracting VO from a video for `kinetic-typography`, run `slice-footage.mjs --project <dir> --spec <spec.json> --extract-vo vo-clip.wav --out temp-clip.mp4` and wire only the resulting `vo-clip.wav` in `project.json` (do NOT wire video files). When pairing with a music bed, run `slice-footage.mjs --project <dir> --duck-music <music> --vo vo-clip.wav --duration <sec> --out music-ducked.m4a`.
 - **Critic Checklist (Podcast / Voice Quote & Kinetic Manifesto):**
   1. Does `project.json` pass `style_source_gate` cleanly (`kinetic-typography` has zero video/`footage`; `aroll-broll-captions` has VO + video + `>= 2` visuals)?
   2. Do stacked manifesto/caption phrases stay `<= 15–18 CPS` with `>= 25%` negative space (`Visual Breathing Quota`) and zero silent frozen captions?
@@ -65,7 +67,7 @@ Pick the single recipe matching the folder's brief and `assets.json`. On `9:16` 
   - **Tier 1 `.json` (2–3 Scenes):** Setup hook (`callout` context), Breakdown stat rows (`[from, to]` staggered `slide-snap`), Brand CTA close (`spring-scale`).
   - **Tier 2 (`1` slot):** `Animated Counter` (`.mjs` from `tier2-hero-patterns.md`) rolling up to the milestone headline (`10,000+`, `$1M ARR`, `99.9%`) with an `EVENTS` beat hit at settle.
 - **Pre-build Pipeline:**
-  Run `plan-beats.mjs --project <dir>` for tight beat intervals and `slice-footage.mjs --duck-music` (plus `--look` if backing footage exists).
+  Run `plan-beats.mjs --project <dir>` for tight beat intervals and `slice-footage.mjs --project <dir> --duck-music <music> --vo <vo> --duration <sec> --out music-ducked.m4a` (plus `--spec <spec.json> --look clean-tech` if backing footage exists).
 - **Critic Checklist (Milestone / Victory Stat Card):**
   1. Does the Tier 2 `Animated Counter` finish easing at least `0.6 s` before `duration` so the final number sits crisp on the `end` still (`(frameCount - 1) / fps`)?
   2. Are Tier 2 slots restricted to the hero counter (`<= 2` cap) while setup and CTA stay Tier 1 `.json`?
