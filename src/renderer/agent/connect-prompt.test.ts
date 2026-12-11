@@ -13,9 +13,10 @@ Before any work, read C:\\Users\\me\\AppData\\Roaming\\dome\\session.json and co
 Then write .dome/agent.json in the Project so DOME shows you as connected.
 `
 
-it('in Set-up state asks the format, safe zone and fps before the video', () => {
+it('in Set-up state inspects the folder and builds Scenes automatically unless no brief exists', () => {
   expect(connectPrompt({ ...at, state: 'set-up' })).toBe(
-    head + 'Ask me the format (9:16, 16:9, 1:1), safe zone on or off, and 30 or 60 fps, then ask what the video is about and build the Scenes.',
+    head +
+      'Inspect this folder, brief, assets.json, and .dome/review.json first: infer or use the locked format (9:16, 16:9, 1:1), safe zone, and 30 or 60 fps, then build the Scenes automatically (ask me first only if the folder has no brief or topic).',
   )
 })
 

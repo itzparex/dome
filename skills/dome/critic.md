@@ -14,13 +14,13 @@ Review an existing DOME Project (`project.json`, ordered Scenes, media, and cach
 
 1. **Inspect & render stills outside the Project folder.**
    Read `project.json`, `assets.json` (if present), every Scene file, `notes.json` (if present), `.dome/review.json` (if present), and any `.dome-cache/whisper/<sha256>.json` transcripts. Never hand-edit `assets.json` or `.dome-cache/`.
-   Create a fresh temporary stills directory **outside the Project folder** (`mktemp -d` on macOS/Linux, `%TEMP%\dome-critic-stills` on Windows) and run DOME's deterministic checker:
+   Create a fresh temporary stills directory **outside the Project folder** (`mktemp -d` on macOS/Linux, `%TEMP%\dome-critic-stills` on Windows) and run DOME's deterministic checker with strict craft diagnostics enabled:
 
    ```sh
-   node "<this skill folder>/check-scenes.mjs" "<project folder>" "<external temp stills folder>" [--at=<t>,<t>...]
+   node "<this skill folder>/check-scenes.mjs" "<project folder>" "<external temp stills folder>" [--at=<t>,<t>...] [--strict-craft]
    ```
 
-   Pass `--at=` timestamps for key animated beats, caption swaps, or transitions. Keeping the stills directory outside the Project folder ensures temporary PNGs never trigger DOME reloads or saves.
+   Pass `--at=` timestamps for key animated beats, caption swaps, or transitions, and inspect any `[craft:*]` findings alongside schema/render results. Keeping the stills directory outside the Project folder ensures temporary PNGs never trigger DOME reloads or saves.
 
 2. **Measure objective signals.**
    Report exact measured figures across the cut and per Scene:
@@ -38,7 +38,18 @@ Review an existing DOME Project (`project.json`, ordered Scenes, media, and cach
    - **Cross-scene continuity:** Check palette, caption preset consistency (`mixed_caption_presets`), font scale, margins, and transition flow from Scene to Scene.
    - **Motion emphasis:** Check that entrance/punch-in motion highlights key moments cleanly without `excess_motion_clutter` (`<= 1` non-`pop` entrance preset per Scene) or jitter.
 
-4. **Deliver the ranked Top 3–5 punch list & wait.**
+4. **Audit the 7 Anti-Slop Craft Laws & matching recipe checklist.**
+   Evaluate the cut explicitly against `references/director-anatomy.md` (7 Anti-Slop Craft Laws) and any `[craft:*]` warnings surfaced by `check-scenes.mjs --strict-craft`:
+   - **`Adjacency Anti-Clone`:** Flag `clone-stamp` layout repeats where two consecutive Scenes reuse identical geometry/card placement.
+   - **`Single-Focal-Text`:** Flag `double-text` collisions (static `text`/`callout` repeating the active `caption` words) or overlapping text/callout boxes.
+   - **`Phrase-Boundary Cut`:** Flag mid-word or mid-clause Scene cuts and speech clipped inside crossfade transition overlaps.
+   - **`Tight Caption Lifecycle`:** Flag frozen silent captions lingering over `> 0.8 s` of silence, overly dense lines (`> 18 CPS`), or missing Whisper alignment.
+   - **`Editorial Mini-Bible` (`Visual Breathing Quota`):** Flag palette drift across Scenes, mixed `caption.preset` usage, `< 3.0` WCAG contrast (`low_contrast`), or cramped layouts lacking `>= 25%` breathing space.
+   - **`Anti-Metronome & Dynamic Mix`:** Flag flat un-ducked music beds competing with voiceover (`--duck-music` needed) or monotonous uniform Scene lengths (`3.0, 3.0, 3.0...`).
+   - **`Hero-Only Tier 2`:** Flag wasted Tier 2 `.js`/`.mjs`/`.html` slots spent on simple static/text cards that belong in Tier 1 `.json`.
+   - **Recipe Critic Checklist:** When the Project fits a pattern in `references/recipes-product-demo.md` or `references/recipes-social-voice.md`, run that recipe's 3-item **Critic Checklist** and include any failures in the punch list.
+
+5. **Deliver the ranked Top 3–5 punch list & wait.**
    Summarize the measured checks and inspected stills, then present a ranked **Top 3–5** punch list (highest impact first, max 5 items) with these columns/fields for every item:
    - **Severity** (`High` / `Medium` / `Low`)
    - **Scene/Timestamp** (Scene file and Project/Scene timestamp or Frame range)

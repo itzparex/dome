@@ -8,10 +8,19 @@ import { PROJECT_STYLES } from '../renderer/viewer/project'
 const SKILL_PATH = resolve('skills/dome/SKILL.md')
 const FIX_NOTES_PATH = resolve('skills/dome/fix-notes.md')
 const CRITIC_PATH = resolve('skills/dome/critic.md')
+const REF_DIR = resolve('skills/dome/references')
+const REF_FILES = [
+  'director-anatomy.md',
+  'recipes-product-demo.md',
+  'recipes-social-voice.md',
+  'tier2-hero-patterns.md',
+] as const
 
 const skill = readFileSync(SKILL_PATH, 'utf8')
 const fixNotes = readFileSync(FIX_NOTES_PATH, 'utf8')
 const readCritic = () => readFileSync(CRITIC_PATH, 'utf8')
+const refPath = (name: (typeof REF_FILES)[number]) => resolve(REF_DIR, name)
+const readRef = (name: (typeof REF_FILES)[number]) => readFileSync(refPath(name), 'utf8')
 
 describe('SKILL.md — prompt & checker compatibility invariants', () => {
   it('retains the Connect handshake steps (session.json, .dome/agent.json, deleting .dome/claude.json)', () => {
@@ -373,14 +382,142 @@ describe('SKILL.md + critic.md — read-only critic workflow', () => {
   })
 })
 
+describe('SKILL.md — Automated Director routing, compact budget & reference playbooks', () => {
+  it('stays under 32,000 UTF-8 bytes to prevent CLI truncation and routes to all modular references and helpers', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThan(32_000)
+
+    for (const ref of REF_FILES) {
+      expect(skill).toContain(`<this skill folder>/references/${ref}`)
+    }
+    expect(skill).toContain('plan-beats.mjs')
+    expect(skill).toContain('slice-footage.mjs')
+    for (const flag of ['--look', '--reframe', '--extract-vo', '--duck-music']) {
+      expect(skill).toContain(flag)
+    }
+    expect(skill).toContain('check-scenes.mjs')
+    expect(skill).toContain('--strict-craft')
+    expect(skill).toContain('[craft:*]')
+  })
+
+  it('encodes the Automated Director priority hierarchy and minimal ask-only-when-blocked gate', () => {
+    expect(skill).toMatch(/\.dome\/review\.json.*Locked.*>.*prompt\/brief.*>.*auto-inference/i)
+    expect(skill).toMatch(/no brief or topic/i)
+    expect(skill).toContain('session.json')
+    expect(skill).toContain('style_source_gate')
+    expect(skill).toMatch(/Major/i)
+  })
+
+  it('ships all 4 concise reference playbooks (< 12,000 bytes each) with complete anatomy, recipes, and hero patterns', () => {
+    for (const ref of REF_FILES) {
+      expect(existsSync(refPath(ref)), `${ref} must exist`).toBe(true)
+      expect(Buffer.byteLength(readRef(ref), 'utf8')).toBeLessThan(12_000)
+    }
+
+    const anatomy = readRef('director-anatomy.md')
+    expect(anatomy).toMatch(/Editorial Mini-Bible/i)
+    expect(anatomy).toMatch(/WCAG[\s\S]*>=\s*3\.0/)
+    expect(anatomy).toMatch(/single `caption\.preset`/i)
+    expect(anatomy).toMatch(/type scale/i)
+    for (const part of [
+      'Hook',
+      'Setup/Problem',
+      'Body/Demo',
+      'Proof/Comparison',
+      'Transitions & Rhythm',
+      'Caption & Typography',
+      'Color Looks & Dynamic Audio',
+      'Payoff & CTA',
+    ]) {
+      expect(anatomy).toContain(part)
+    }
+    for (const law of [
+      'Phrase-Boundary Cut',
+      'Single-Focal-Text',
+      'Adjacency Anti-Clone',
+      'Tight Caption Lifecycle',
+      'Visual Breathing Quota',
+      'Hero-Only Tier 2',
+      'Anti-Metronome & Dynamic Mix',
+    ]) {
+      expect(anatomy).toContain(law)
+    }
+
+    const productDemo = readRef('recipes-product-demo.md')
+    for (const recipe of [
+      'SaaS / Product Launch',
+      'Before vs. After Breakdown',
+      'Step-by-Step Walkthrough',
+      "Changelog / What's New Drop",
+    ]) {
+      expect(productDemo).toContain(recipe)
+    }
+    expect(productDemo).toContain('screen-share-promo')
+    expect(productDemo).toContain('kinetic-typography')
+    expect(productDemo).toContain('slice-footage.mjs')
+    expect(productDemo).toMatch(/Tier 1/i)
+    expect(productDemo).toMatch(/Tier 2/i)
+    expect(productDemo.match(/Critic Checklist/gi)?.length ?? 0).toBeGreaterThanOrEqual(4)
+
+    const socialVoice = readRef('recipes-social-voice.md')
+    for (const recipe of [
+      'Founder Talking-Head + B-Roll',
+      '16:9 → 9:16 Smart Vertical Reframe',
+      'Podcast / Voice Quote & Kinetic Manifesto',
+      'Milestone / Victory Stat Card',
+    ]) {
+      expect(socialVoice).toContain(recipe)
+    }
+    expect(socialVoice).toContain('blurred-glass')
+    expect(socialVoice).toContain('stacked-split')
+    expect(socialVoice).toContain('aroll-broll-captions')
+    expect(socialVoice).toContain('kinetic-typography')
+    expect(socialVoice.match(/Critic Checklist/gi)?.length ?? 0).toBeGreaterThanOrEqual(4)
+
+    const heroPatterns = readRef('tier2-hero-patterns.md')
+    for (const pattern of [
+      'Animated Counter',
+      'Before/After Diagonal Wipe',
+      'three.js',
+      '3D Tilted Browser Card',
+      'Waveform Visualizer',
+    ]) {
+      expect(heroPatterns).toContain(pattern)
+    }
+    expect(heroPatterns).toContain('renderFrame(ctx, state)')
+    expect(heroPatterns).toContain('dome-scene://scene')
+    expect(heroPatterns).toMatch(/<=\s*2/)
+  })
+
+  it('audits all 7 Anti-Slop Craft Laws, recipe checklists, and --strict-craft in critic.md', () => {
+    const critic = readCritic()
+    expect(critic).toMatch(/7 Anti-Slop Craft Laws/i)
+    expect(critic).toMatch(/clone-stamp/i)
+    expect(critic).toMatch(/double-text/i)
+    expect(critic).toMatch(/mid-word/i)
+    expect(critic).toMatch(/frozen silent caption/i)
+    expect(critic).toMatch(/palette drift/i)
+    expect(critic).toMatch(/un-ducked music/i)
+    expect(critic).toMatch(/wasted Tier 2/i)
+    expect(critic).toContain('--strict-craft')
+    expect(critic).toMatch(/recipes-product-demo\.md/)
+    expect(critic).toMatch(/recipes-social-voice\.md/)
+    expect(critic).toMatch(/Critic Checklist/i)
+  })
+})
+
 describe('ADR 0010 pause invariant', () => {
-  it('keeps Layer 2/3 paths out of SKILL.md, fix-notes.md, and critic.md', () => {
+  it('keeps Layer 2/3 paths out of SKILL.md, fix-notes.md, critic.md, and all references/*.md', () => {
     const pausedRefs = ['~/.dome/playbooks', '~/.dome/lessons', '.dome/plan.json']
     for (const ref of pausedRefs) {
       expect(skill).not.toContain(ref)
       expect(fixNotes).not.toContain(ref)
       if (existsSync(CRITIC_PATH)) {
         expect(readCritic()).not.toContain(ref)
+      }
+      for (const name of REF_FILES) {
+        if (existsSync(refPath(name))) {
+          expect(readRef(name)).not.toContain(ref)
+        }
       }
     }
   })

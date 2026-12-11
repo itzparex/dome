@@ -3,7 +3,7 @@ import type { LockedReviewSummary } from '../../main/review/review-plan'
 import { HANDSHAKE } from './status'
 
 const NEXT = {
-  'set-up': 'Ask me the format (9:16, 16:9, 1:1), safe zone on or off, and 30 or 60 fps, then ask what the video is about and build the Scenes.',
+  'set-up': 'Inspect this folder, brief, assets.json, and .dome/review.json first: infer or use the locked format (9:16, 16:9, 1:1), safe zone, and 30 or 60 fps, then build the Scenes automatically (ask me first only if the folder has no brief or topic).',
   ready: 'project.json is set. Ask me what to work on in the video.',
   error: 'project.json has an error, shown in DOME. Fix it first, then ask me what to work on in the video.',
 }
