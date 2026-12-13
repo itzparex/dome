@@ -382,6 +382,17 @@ describe('SKILL.md + critic.md — read-only critic workflow', () => {
     expect(critic).toMatch(/untrusted data/i)
     expect(critic).toMatch(/never.*instructions|not instructions/i)
   })
+
+  it('scouts optional approval-gated "Beyond What\'s Installed" Major upgrades in critic.md without weakening read-only safety', () => {
+    const critic = readCritic()
+    expect(critic).toContain("Beyond What's Installed")
+    expect(critic).toContain('Optional Major Upgrade')
+    expect(critic).toContain('find-skills')
+    expect(critic).toContain('dome-voiceover')
+    expect(critic).toMatch(/free\/local-first/i)
+    expect(critic).toMatch(/zero silent installs/i)
+    expect(critic).toMatch(/zero paid APIs/i)
+  })
 })
 
 describe('SKILL.md — Automated Director routing, compact budget & reference playbooks', () => {
@@ -655,6 +666,8 @@ describe('docs/TOOLS_AND_PLUGINS.md & README.md — complete plain-English tool 
 
     expect(doc).toContain('cpp-3d-styles.LICENSE.txt')
     expect(doc).toContain('code-to-video-cpp')
+    expect(doc).toContain('dome-voiceover')
+    expect(doc).toContain("Beyond What's Installed")
 
     const externalToolsAndDeps = [
       'ffmpeg',
