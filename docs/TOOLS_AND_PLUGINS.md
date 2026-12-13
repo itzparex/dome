@@ -90,6 +90,12 @@ DOME works with six terminal AI coding agents. You only need **at least one** in
 - **How it improves your video:** Gives access to 630 deterministic procedural visual styles (rain reflections, metallic bevels, architectural unfolds) as clean B-roll, while core studio palettes, Three.js lighting finishes, and staging checks live directly inside DOME's offline skills.
 - **How to install or verify:** Installed optionally at `~/.agents/skills/code-to-video-cpp` (`SKILL.md`, `scripts/styles.py`, `LICENSE`); verify with `python3 ~/.agents/skills/code-to-video-cpp/scripts/styles.py find "wet night reflections"`.
 
+### 10. `dome-voiceover` (Optional Standalone Neural Voiceover & Whisper Sync Skill)
+- **Role / License:** Optional standalone voiceover & audio-ducking skill (`~/.agents/skills/dome-voiceover`, symlinked at `~/.claude/skills/dome-voiceover`). Uses free neural TTS via `uv run --with edge-tts` (with macOS `say` offline fallback), local `whisper-cli` + `ggml-base.en.bin` word-timestamp extraction, and `ffmpeg` sidechain music ducking.
+- **How DOME uses it:** When a Project has no recorded voiceover and you ask your agent for narration, `scripts/generate-vo.mjs` generates `vo-narration.m4a`, outputs exact Whisper word timings via `--timings-out` for Scene captions, and builds a separate ducked `music-ducked.m4a` bed wired cleanly into `project.json`.
+- **How it improves your video:** Turns silent screen-share or website promos into narrated videos with word-accurate captions and automatically ducked background music—at zero API cost.
+- **How to install or verify:** Installed optionally at `~/.agents/skills/dome-voiceover` (`SKILL.md`, `scripts/generate-vo.mjs`); verify files with `ls ~/.agents/skills/dome-voiceover/SKILL.md ~/.agents/skills/dome-voiceover/scripts/generate-vo.mjs`.
+
 ---
 
 ## B. Bundled Libraries & Vendor Packages
@@ -136,8 +142,8 @@ This is the complete inventory of every file inside `skills/dome/` (copied to `~
    - **How DOME uses it:** The entry playbook your AI agent reads first to connect (`session.json` + `.dome/agent.json`), choose aspect ratio/style, stay inside `<= 2` Tier 2 slots, follow the strictly closed Tier 1 `.json` schema, and run `check-scenes.mjs`.
    - **How it improves your video:** Keeps the whole Project deterministic, fast, and aligned with DOME's exporter.
 2. **`critic.md`** — *Read-Only Video Critic Playbook (Markdown).*
-   - **How DOME uses it:** Instructs your agent how to audit an existing Project without modifying files—rendering start/mid/end stills outside the Project, measuring caption reading speed (CPS), checking Whisper timing sync, applying the 7 Anti-Slop Craft Laws + `[3D Taste & Legibility]` + `[Fixed-Anchor Cut Test]` + `[Single Motion-Proof & Key-Light Check]`, and delivering a Top 3–5 punch list for approval.
-   - **How it improves your video:** Catches visual overlaps, flat pacing, ungrounded ambient-only 3D, shifting comparison anchors, bad audio balance, and forced 3D before you export.
+   - **How DOME uses it:** Instructs your agent how to audit an existing Project without modifying files—rendering start/mid/end stills outside the Project, measuring caption reading speed (CPS), checking Whisper timing sync, applying the 7 Anti-Slop Craft Laws + `[3D Taste & Legibility]` + `[Fixed-Anchor Cut Test]` + `[Single Motion-Proof & Key-Light Check]`, and delivering a Top 3–5 punch list plus up to 1–2 optional **"Beyond What's Installed"** `Major` upgrade ideas (`find-skills`, `dome-voiceover`, free external CLIs, or standalone 3D/C++/WebGL pre-renders) strictly gated on your approval.
+   - **How it improves your video:** Catches visual overlaps, flat pacing, ungrounded ambient-only 3D, shifting comparison anchors, bad audio balance, and forced 3D—and spots high-impact upgrades even outside already-installed tools—before you export.
 3. **`fix-notes.md`** — *Pinned Notes Repair Guide (Markdown).*
    - **How DOME uses it:** Guides your agent when you pin Notes (`notes.json`) on Frames in DOME—teaching it how to read `notes/note-<n>.png`, preserve Scene filenames, verify fixes, and run `mark-done.mjs`.
    - **How it improves your video:** Turns visual pins into exact, verified Scene edits without breaking other timestamps.
