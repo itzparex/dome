@@ -1,4 +1,4 @@
-import { findTier2LimitViolation } from '../../main/scene-sandbox'
+import { findTier2LimitViolation } from '../../shared/scene-sandbox-rules'
 
 export const PROJECT_STYLES = ['screen-share-promo', 'kinetic-typography', 'aroll-broll-captions'] as const
 export type ProjectStyle = (typeof PROJECT_STYLES)[number]

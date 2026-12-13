@@ -7,29 +7,34 @@ import {
   type CaptionPresetChoice,
   type FramingPresetChoice,
   type MotionPresetChoice,
-  type PresetSelectionSummary,
 } from '../../main/presets/preset-selector'
 import type {
-  LockedReviewSummary,
-  PacingVariant,
-  PacingVariantId,
-  ReviewAspect,
-  ReviewBeat,
   ReviewFrameSample,
   ReviewInspection,
-  ReviewKnobs,
   ReviewSavedRecord,
-  ReviewStyle,
 } from '../../main/review/review-plan'
+import {
+  PACING_VARIANTS,
+  REVIEW_ASPECTS,
+  REVIEW_STYLES,
+  type LockedReviewSummary,
+  type PacingVariant,
+  type PacingVariantId,
+  type PresetSelectionSummary,
+  type ReviewAspect,
+  type ReviewBeat,
+  type ReviewKnobs,
+  type ReviewStyle,
+} from '../../shared/review-contracts'
 import { dome } from '../bridge'
 import { $, errorText } from '../dom'
 import { icon } from '../icons'
 import { isTrustedUiEvent } from '../security/trusted-ui'
 import { frameCount } from '../viewer/project-time'
 
-const REVIEW_STYLE_SET = new Set<ReviewStyle>(['screen-share-promo', 'kinetic-typography', 'aroll-broll-captions'])
-const PACING_VARIANT_SET = new Set<PacingVariantId>(['snappy', 'balanced', 'editorial'])
-const REVIEW_ASPECT_SET = new Set<ReviewAspect>(['9:16', '16:9', '1:1'])
+const REVIEW_STYLE_SET = new Set<ReviewStyle>(REVIEW_STYLES)
+const PACING_VARIANT_SET = new Set<PacingVariantId>(PACING_VARIANTS)
+const REVIEW_ASPECT_SET = new Set<ReviewAspect>(REVIEW_ASPECTS)
 const CAPTION_PRESET_SET = new Set<CaptionPresetChoice>(CAPTION_PRESET_CHOICES)
 const MOTION_PRESET_SET = new Set<MotionPresetChoice>(MOTION_PRESET_CHOICES)
 const FRAMING_PRESET_SET = new Set<FramingPresetChoice>(FRAMING_PRESET_CHOICES)

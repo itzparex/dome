@@ -1,7 +1,7 @@
 import { LAST_SCENE, parseProject, type Audio, type Project, type Size } from './viewer/project'
 import { openScene, type SceneWindow } from './viewer/scene'
 import { mountSandboxedScene, type SandboxedSceneHandle } from './viewer/sandbox-scene'
-import { SCENE_ORIGIN } from '../main/scene-sandbox'
+import { SCENE_ORIGIN } from '../shared/scene-sandbox-rules'
 import { createTransport } from './viewer/transport'
 import { frameAt, frameCount } from './viewer/project-time'
 import { sceneLayout } from './viewer/scene-layout'
@@ -252,12 +252,12 @@ async function openProject(
   let layout = sceneLayout([], project.fps)
   let shown: Slot | undefined // the Scene page on screen
   let draws = 0 // bumped per draw, so a slow async draw never shows its page over a later one
-  const win = (slot: Slot) => slot.frame.contentWindow as unknown as SceneWindow
+  const win = (slot: Slot) => slot.frame.contentWindow as unknown as SceneWindow | null
   // The Scene's output canvas (host mirror for sandboxed Tier 2, or iframe canvas#c for Tier 1). null when the page has none.
   const canvasOf = (slot: Slot) =>
     slot.sandbox?.canvas ?? (slot.frame.contentDocument?.getElementById('c') as HTMLCanvasElement | null) ?? null
   const drawSlot = (slot: Slot, sceneTime: number) =>
-    slot.sandbox ? slot.sandbox.renderAt(sceneTime) : win(slot).renderAt?.(sceneTime)
+    slot.sandbox ? slot.sandbox.renderAt(sceneTime) : win(slot)?.renderAt?.(sceneTime)
   const slotAt = (t: number) => {
     const at = layout.locate(t)
     return { ...at, slot: slots.get(at.file)! }

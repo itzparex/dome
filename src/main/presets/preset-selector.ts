@@ -1,3 +1,5 @@
+import { analyzeDirectorSignals } from '../../shared/director-intelligence'
+import type { DirectorInsights, PresetSelectionSummary } from '../../shared/review-contracts'
 import {
   CAPTION_PRESETS,
   CAPTION_PRESET_CHOICES,
@@ -22,6 +24,7 @@ export {
   type CaptionPresetChoice,
   type FramingPresetChoice,
   type MotionPresetChoice,
+  type PresetSelectionSummary,
 }
 
 export type FramingPresetEffect = FramingPreset
@@ -49,6 +52,7 @@ export type PresetSignalsInput = {
   aspect?: '9:16' | '16:9' | '1:1' | { w: number; h: number }
   cadence?: { wordsPerSec?: number; pauseDensity?: number } | null
   styleId?: string
+  targetDurationSec?: number
 }
 
 export type AutoPresetProfile = {
@@ -61,18 +65,7 @@ export type AutoPresetProfile = {
   signalsUsed: string[]
   fallbacks: string[]
   reason: string
-}
-
-export type PresetSelectionSummary = {
-  mode: 'auto' | 'override' | 'locked'
-  effectiveCaption: CaptionPreset
-  effectiveMotion: EntrancePreset | 'none'
-  effectiveFraming: FramingPresetEffect
-  brandAccent: string
-  brandText: string
-  brandBg: string
-  signalsUsed: string[]
-  reason: string
+  directorInsights?: DirectorInsights
 }
 
 const DEFAULT_ACCENT = '#38bdf8'
@@ -198,6 +191,12 @@ export function selectPresetProfile(signals?: PresetSignalsInput | null): AutoPr
     typeof signals?.cadence?.pauseDensity === 'number' && Number.isFinite(signals.cadence.pauseDensity)
       ? Math.max(0, Math.min(1, signals.cadence.pauseDensity))
       : null
+  const targetDurationSec =
+    typeof signals?.targetDurationSec === 'number' &&
+    Number.isFinite(signals.targetDurationSec) &&
+    signals.targetDurationSec > 0
+      ? signals.targetDurationSec
+      : null
 
   const signalsUsed: string[] = []
   const fallbacks: string[] = []
@@ -221,6 +220,23 @@ export function selectPresetProfile(signals?: PresetSignalsInput | null): AutoPr
 
   // Inspect footage roles from asset names/kinds
   const assetDescriptors = assets.map((a) => `${a.file ?? ''} ${a.path ?? ''} ${a.kind ?? ''} ${a.role ?? ''}`.toLowerCase())
+  const director = analyzeDirectorSignals({
+    briefText: brief,
+    assetDescriptors,
+    aspect,
+    wordsPerSec: wps,
+    pauseDensity,
+    targetDurationSec,
+  })
+  const directorInsights: DirectorInsights = {
+    intent: director.intent,
+    intentLabel: director.intentLabel,
+    estimatedCps: director.estimatedCps,
+    cpsRisk: director.cpsRisk,
+    hybridFootage: director.hybridFootage,
+    coachingTip: director.coachingTip,
+  }
+
   const hasScreenRole = assetDescriptors.some((d) =>
     /\b(screen|demo|ui|dashboard|walkthrough|app|product|screencast)\b/.test(d),
   )
@@ -254,6 +270,11 @@ export function selectPresetProfile(signals?: PresetSignalsInput | null): AutoPr
   if (hasTalkingRole || hasBrollRole) scores.talking += 3
   if (assets.length > 0 && !hasVideoAsset) scores.kinetic += 2
 
+  scores.screen += director.scoreBoosts.screen
+  scores.talking += director.scoreBoosts.talking
+  scores.kinetic += director.scoreBoosts.kinetic
+  scores.editorial += director.scoreBoosts.editorial
+
   // Determine dominant family deterministically
   let caption: CaptionPreset = 'pop'
   let motion: EntrancePreset | 'none' = 'slide-snap'
@@ -276,6 +297,7 @@ export function selectPresetProfile(signals?: PresetSignalsInput | null): AutoPr
       signalsUsed,
       fallbacks,
       reason,
+      directorInsights,
     }
   }
 
@@ -283,7 +305,7 @@ export function selectPresetProfile(signals?: PresetSignalsInput | null): AutoPr
   if (maxScore === 0) {
     caption = aspect === '16:9' ? 'highlight' : 'pop'
     motion = 'slide-snap'
-    framing = hasUiImage ? 'punch-in-callout' : 'punch-in-zoom'
+    framing = hasUiImage || director.hybridFootage ? 'punch-in-callout' : 'punch-in-zoom'
   } else if (scores.screen === maxScore) {
     caption = 'highlight'
     motion = 'slide-snap'
@@ -291,7 +313,7 @@ export function selectPresetProfile(signals?: PresetSignalsInput | null): AutoPr
   } else if (scores.talking === maxScore) {
     caption = 'karaoke'
     motion = 'slide-snap'
-    framing = hasUiImage ? 'punch-in-callout' : 'punch-in-zoom'
+    framing = hasUiImage || director.hybridFootage ? 'punch-in-callout' : 'punch-in-zoom'
   } else if (scores.editorial === maxScore) {
     caption = 'editorial'
     motion = 'pop'
@@ -343,6 +365,7 @@ export function selectPresetProfile(signals?: PresetSignalsInput | null): AutoPr
     signalsUsed,
     fallbacks,
     reason,
+    directorInsights,
   }
 }
 
@@ -394,5 +417,6 @@ export function resolvePresetSelection(
     brandBg: auto.brandBg,
     signalsUsed: auto.signalsUsed,
     reason,
+    ...(auto.directorInsights ? { directorInsights: auto.directorInsights } : {}),
   }
 }

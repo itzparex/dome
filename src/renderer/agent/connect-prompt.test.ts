@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import type { LockedReviewSummary } from '../../main/review/review-plan'
+import { auditReviewBeatsPacing, diagnoseSceneError } from '../../shared/director-intelligence'
+import type { LockedReviewSummary } from '../../shared/review-contracts'
 import { connectPrompt, criticPrompt, fixPrompt, sceneFixPrompt } from './connect-prompt'
 
 const at = {
@@ -226,4 +227,105 @@ it('includes resolved presetSelection hierarchy (LOCKED USER PRESET vs AUTO-SELE
   expect(withLocked).toContain('caption=editorial')
   expect(withLocked).toContain('accent=#f97316')
   expect(withLocked.replace(at.skill, '')).not.toMatch(/claude|skill/i)
+})
+
+it('includes sanitized Director guidance and Pacing preflight lines in connectPrompt when insights or beat warnings apply', () => {
+  const crowdedThreeBeatPlan: LockedReviewSummary = {
+    ...lockedPlan,
+    totalDurationSec: 7.2,
+    transitions: [0.4, 0.4],
+    presetSelection: {
+      mode: 'auto',
+      effectiveCaption: 'highlight',
+      effectiveMotion: 'slide-snap',
+      effectiveFraming: 'punch-in-callout',
+      brandAccent: '#38bdf8',
+      brandText: '#f8fafc',
+      brandBg: '#0f172a',
+      signalsUsed: ['script', 'media files'],
+      reason: 'Picked highlight captions from your script and media files.',
+      directorInsights: {
+        intent: 'conversion-promo',
+        intentLabel: 'Conversion Promo\nInjected',
+        estimatedCps: 21.4,
+        cpsRisk: 'crammed',
+        hybridFootage: true,
+        coachingTip: 'Trim caption copy\u202e and use punch-in callouts.',
+      },
+    },
+    beats: [
+      {
+        ...lockedPlan.beats[0],
+        id: 'beat-1',
+        soloDurationSec: 1.2,
+        captionExcerpt: 'This caption line is far too dense for a tiny solo hold window!',
+      },
+      {
+        ...lockedPlan.beats[1],
+        id: 'beat-2',
+        index: 1,
+        soloDurationSec: 2.2,
+        captionExcerpt: 'Second beat line.',
+      },
+      {
+        ...lockedPlan.beats[1],
+        id: 'beat-3',
+        index: 2,
+        file: 'scene-3.json',
+        soloDurationSec: 2.4,
+        captionExcerpt: 'Third beat call to action.',
+      },
+    ],
+  }
+
+  const prompt = connectPrompt({ ...at, state: 'set-up', reviewPlan: crowdedThreeBeatPlan })
+  expect(prompt).toContain('Director guidance: Conversion Promo?Injected, ~21.4 chars/sec (crammed), hybrid talking + interface footage - Trim caption copy? and use punch-in callouts.')
+  const preflightLines = prompt.split('\n').filter((line) => line.startsWith('Pacing preflight:'))
+  expect(preflightLines).toHaveLength(3)
+  expect(preflightLines[0]).toMatch(/beat-1.*chars\/sec/i)
+  expect(preflightLines[1]).toMatch(/beat-1.*1\.2s.*1\.5s/i)
+  expect(preflightLines[2]).toMatch(/vary layout.*framing/i)
+  expect(prompt.replace(at.skill, '')).not.toMatch(/claude|skill/i)
+
+  // Single beat under 1.5s does not emit multi-beat solo-floor warning; capped at 3 warnings overall
+  const singleShort = auditReviewBeatsPacing([{ ...lockedPlan.beats[0], soloDurationSec: 1.2, captionExcerpt: 'Short' }])
+  expect(singleShort).toEqual([])
+  for (const w of auditReviewBeatsPacing(crowdedThreeBeatPlan.beats)) {
+    expect(w).not.toMatch(/claude|skill/i)
+  }
+})
+
+it('diagnoses real DOME runtime & schema errors in sceneFixPrompt while preserving exact 5-line output for generic errors', () => {
+  const realErrors = [
+    'Scene has no window.renderAt(t)',
+    'Scene has no <canvas id="c">',
+    'Scene canvas is 1920x1080, Project Design size is 1080x1920',
+    'Scene has no window.TOTAL length in seconds',
+    'Scene never became ready or never finished drawing (waited 15s)',
+    'project.json: at most 2 Tier 2 escape-hatch Scenes are allowed per video (found 3: a.js, b.mjs, c.js)',
+    'ReferenceError: renderFrame is not defined',
+    'TypeError: Cannot read properties of null (reading "getContext")',
+    'SyntaxError: Unexpected token }',
+    '[INVALID_SOLID] self-intersection detected',
+    'invalid JSON (Unexpected end of JSON input)',
+    'size [size_mismatch]: scene: size must equal the Project Design size 1080x1920',
+  ]
+
+  for (const err of realErrors) {
+    const hint = diagnoseSceneError(err)
+    expect(hint, err).not.toBeNull()
+    expect(hint!).not.toMatch(/claude|skill/i)
+
+    const prompt = sceneFixPrompt({ ...at, scene: 'scene-1.js', error: err })
+    expect(prompt.split('\n')).toHaveLength(6)
+    expect(prompt).toContain(`\nLikely cause & check: ${hint}`)
+    expect(prompt.replace(at.skill, '')).not.toMatch(/claude|skill/i)
+  }
+
+  for (const genericErr of ['b.html: boom at 0.5s', 'boom...', 'x']) {
+    expect(diagnoseSceneError(genericErr)).toBeNull()
+    const prompt = sceneFixPrompt({ ...at, scene: 'b.html', error: genericErr })
+    expect(prompt.split('\n')).toHaveLength(5)
+    expect(prompt).not.toContain('Likely cause & check:')
+  }
 })

@@ -1,4 +1,4 @@
-import { isBlockedSceneProjectPath, isTier2ModuleFile } from '../../main/scene-sandbox'
+import { isBlockedSceneProjectPath, isTier2ModuleFile } from '../../shared/scene-sandbox-rules'
 import { openVideo, type Video } from '../video/dome-video'
 import { scaleSize, type Size } from './project'
 

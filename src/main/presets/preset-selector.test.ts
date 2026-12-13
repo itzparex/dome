@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { analyzeDirectorSignals } from '../../shared/director-intelligence'
 import { contrastRatio, parseColor } from './preset-catalog'
 import { resolvePresetSelection, selectPresetProfile } from './preset-selector'
 import { readProjectPresetSignals } from '../review/review-plan'
@@ -154,5 +155,128 @@ describe('selectPresetProfile (5-signal auto selector)', () => {
     expect(lockedSel.effectiveMotion).toBe('spring-scale')
     expect(lockedSel.effectiveFraming).toBe('callout-pill')
     expect(lockedSel.reason).toMatch(/locked/i)
+    expect(lockedSel.directorInsights).toEqual(auto.directorInsights)
+  })
+})
+
+describe('director intelligence & intent subtext', () => {
+  const FORBIDDEN_JARGON = /ADR|Tier 1|Tier 2|ReviewKnobs|WCAG|claude|skill/i
+
+  it('classifies all 6 viewer intents from subtext and blends boosts without breaking defaults', () => {
+    const walkthrough = selectPresetProfile({
+      briefText: 'SaaS onboarding workflow changelog: how-to feature tour.',
+      assets: [{ file: 'app-walkthrough.mp4', kind: 'video', role: 'screen' }],
+      aspect: '16:9',
+    })
+    expect(walkthrough.directorInsights?.intent).toBe('product-walkthrough')
+    expect(walkthrough.caption).toBe('highlight')
+    expect(walkthrough.framing).toBe('punch-in-callout')
+
+    const promo = selectPresetProfile({
+      briefText: 'Limited-time launch pricing offer! Sign up now or book your free trial spot.',
+      assets: [{ file: 'launch-clip.mp4', kind: 'video' }],
+      aspect: '9:16',
+      cadence: { wordsPerSec: 2.9, pauseDensity: 0.05 },
+    })
+    expect(promo.directorInsights?.intent).toBe('conversion-promo')
+    expect(['kinetic-stack', 'pop', 'highlight']).toContain(promo.caption)
+    expect(['spring-scale', 'slide-snap']).toContain(promo.motion)
+
+    const story = selectPresetProfile({
+      briefText: 'Behind the scenes founder lesson and customer quote on why we built this.',
+      assets: [
+        { file: 'founder-aroll.mp4', kind: 'video', role: 'aroll' },
+        { file: 'office-broll.mp4', kind: 'video', role: 'broll' },
+      ],
+      aspect: '9:16',
+    })
+    expect(story.directorInsights?.intent).toBe('creator-story')
+    expect(story.caption).toBe('karaoke')
+
+    const statement = selectPresetProfile({
+      briefText: '2026 manifesto: 10x faster releases. Bold announcement teaser.',
+      assets: [{ file: 'vo.wav', kind: 'audio' }],
+      aspect: '9:16',
+    })
+    expect(statement.directorInsights?.intent).toBe('kinetic-statement')
+    expect(statement.caption).toBe('kinetic-stack')
+
+    const editorial = selectPresetProfile({
+      briefText: 'Deep dive architecture research and distributed systems case study.',
+      assets: [{ file: 'vo.wav', kind: 'audio' }],
+      aspect: '16:9',
+      cadence: { wordsPerSec: 1.8, pauseDensity: 0.3 },
+    })
+    expect(editorial.directorInsights?.intent).toBe('editorial-explainer')
+    expect(editorial.caption).toBe('editorial')
+
+    const general = selectPresetProfile({
+      briefText: 'Hello world today.',
+      assets: [{ file: 'clip.mp4', kind: 'video' }],
+    })
+    expect(general.directorInsights?.intent).toBe('general')
+
+    for (const profile of [walkthrough, promo, story, statement, editorial, general]) {
+      expect(profile.reason).not.toMatch(FORBIDDEN_JARGON)
+      expect(profile.directorInsights?.intentLabel).not.toMatch(FORBIDDEN_JARGON)
+      expect(profile.directorInsights?.coachingTip).not.toMatch(FORBIDDEN_JARGON)
+    }
+  })
+
+  it('estimates CPS from wordsPerSec or targetDurationSec and flags tight/crammed reading speeds', () => {
+    const comfortable = analyzeDirectorSignals({
+      briefText: 'Short clear line.',
+      wordsPerSec: 2.1,
+    })
+    expect(comfortable.cpsRisk).toBe('comfortable')
+    expect(comfortable.estimatedCps).toBeLessThanOrEqual(15)
+
+    const tight = analyzeDirectorSignals({
+      wordsPerSec: 2.8,
+    })
+    expect(tight.estimatedCps).toBeCloseTo(16.2, 1)
+    expect(tight.cpsRisk).toBe('tight')
+
+    const crammedFromWps = analyzeDirectorSignals({
+      briefText: 'Comprehensive architectural walkthrough showcasing synchronized pipelines.',
+      wordsPerSec: 2.5,
+    })
+    expect(crammedFromWps.estimatedCps).toBeGreaterThan(18)
+    expect(crammedFromWps.cpsRisk).toBe('crammed')
+    expect(crammedFromWps.coachingTip).toMatch(/trim|split|crammed/i)
+
+    const crammedFromDuration = selectPresetProfile({
+      briefText: 'A'.repeat(95),
+      targetDurationSec: 4,
+    })
+    expect(crammedFromDuration.directorInsights?.estimatedCps).toBeCloseTo(23.8, 1)
+    expect(crammedFromDuration.directorInsights?.cpsRisk).toBe('crammed')
+    expect(crammedFromDuration.directorInsights?.coachingTip).not.toMatch(FORBIDDEN_JARGON)
+
+    const noTiming = analyzeDirectorSignals({ briefText: 'No duration or cadence yet.' })
+    expect(noTiming.estimatedCps).toBeNull()
+    expect(noTiming.cpsRisk).toBe('comfortable')
+  })
+
+  it('detects hybrid talking A-roll + UI/screen footage and selects punch-in-callout cutaways', () => {
+    const hybrid = selectPresetProfile({
+      briefText: 'Founder walks through the live product workflow.',
+      assets: [
+        { file: 'founder-aroll.mp4', kind: 'video', role: 'aroll' },
+        { file: 'dashboard-ui.png', kind: 'image', role: 'ui-card' },
+      ],
+      aspect: '9:16',
+      cadence: { wordsPerSec: 2.4, pauseDensity: 0.1 },
+    })
+    expect(hybrid.directorInsights?.hybridFootage).toBe(true)
+    expect(hybrid.framing).toBe('punch-in-callout')
+    expect(hybrid.directorInsights?.coachingTip).toMatch(/punch-in callout/i)
+    expect(hybrid.directorInsights?.coachingTip).not.toMatch(FORBIDDEN_JARGON)
+
+    const nonHybrid = analyzeDirectorSignals({
+      briefText: 'Talking head story with atmospheric cutaways.',
+      assetDescriptors: ['aroll.mp4 video aroll', 'broll.mp4 video broll'],
+    })
+    expect(nonHybrid.hybridFootage).toBe(false)
   })
 })

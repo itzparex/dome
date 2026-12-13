@@ -26,10 +26,22 @@ import {
   type FramingPresetChoice,
   type MotionPresetChoice,
   type PresetAssetSignal,
-  type PresetSelectionSummary,
   type PresetSignalsInput,
 } from '../presets/preset-selector'
 import { prepareProjectMedia, proxyCacheKey, type SpriteMetadata } from '../proxies/proxies'
+import {
+  PACING_VARIANTS,
+  REVIEW_ASPECTS,
+  REVIEW_STYLES,
+  type LockedReviewSummary,
+  type PacingVariant,
+  type PacingVariantId,
+  type PresetSelectionSummary,
+  type ReviewAspect,
+  type ReviewBeat,
+  type ReviewKnobs,
+  type ReviewStyle,
+} from '../../shared/review-contracts'
 
 export type { MediaBlocker }
 
@@ -37,34 +49,24 @@ export type {
   CaptionPresetChoice,
   FramingPresetChoice,
   MotionPresetChoice,
-  PresetSelectionSummary,
 } from '../presets/preset-selector'
+
+export {
+  PACING_VARIANTS,
+  REVIEW_ASPECTS,
+  REVIEW_STYLES,
+  type LockedReviewSummary,
+  type PacingVariant,
+  type PacingVariantId,
+  type PresetSelectionSummary,
+  type ReviewAspect,
+  type ReviewBeat,
+  type ReviewKnobs,
+  type ReviewStyle,
+}
 import { findTier2LimitViolation, MAX_TIER2_SCENES } from '../scene-sandbox'
 import { whisperCacheKey, WHISPER_CACHE_VERSION } from '../whisper/whisper'
 import type { WhisperWord } from '../whisper/word-timing'
-
-export const REVIEW_STYLES = ['screen-share-promo', 'kinetic-typography', 'aroll-broll-captions'] as const
-export type ReviewStyle = (typeof REVIEW_STYLES)[number]
-
-export const PACING_VARIANTS = ['snappy', 'balanced', 'editorial'] as const
-export type PacingVariantId = (typeof PACING_VARIANTS)[number]
-
-export const REVIEW_ASPECTS = ['9:16', '16:9', '1:1'] as const
-export type ReviewAspect = (typeof REVIEW_ASPECTS)[number]
-
-export type ReviewKnobs = {
-  style: ReviewStyle
-  aspect: ReviewAspect
-  fps: 30 | 60
-  safeZone: boolean
-  captionY: number
-  captionScale: number
-  crossfadeSec: number
-  musicVolume: number
-  captionPreset?: CaptionPresetChoice
-  motionPreset?: MotionPresetChoice
-  framingPreset?: FramingPresetChoice
-}
 
 export type ReviewVideoFrameInfo = {
   file: string
@@ -102,47 +104,6 @@ export type ReviewFrameSample = {
   imageUrl: string
   timestampSec: number
   spriteRect?: { sx: number; sy: number; sw: number; sh: number }
-}
-
-export type ReviewBeat = {
-  id: string
-  index: number
-  file: string
-  tier: 'tier1' | 'tier2'
-  role: string
-  durationSec: number
-  frames: number
-  overlapInSec: number
-  overlapOutSec: number
-  soloDurationSec: number
-  soloFrames: number
-  startSec: number
-  endSec: number
-  assetFile: string | null
-  sampleId: string | null
-  timestampSec: number
-  captionExcerpt: string
-}
-
-export type PacingVariant = {
-  id: PacingVariantId
-  label: string
-  targetBeatSec: number
-  totalDurationSec: number
-  crossfadeSec: number
-  transitions: number[]
-  beats: ReviewBeat[]
-}
-
-export type LockedReviewSummary = {
-  selectedVariant: PacingVariantId
-  variantLabel: string
-  knobs: ReviewKnobs
-  size: { w: number; h: number }
-  totalDurationSec: number
-  transitions: number[]
-  beats: ReviewBeat[]
-  presetSelection?: PresetSelectionSummary
 }
 
 export type ReviewInspection = {

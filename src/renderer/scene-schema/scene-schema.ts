@@ -12,7 +12,7 @@ import {
   type CaptionPreset,
   type MotionDirection,
   type MotionPreset,
-} from '../../main/presets/preset-catalog'
+} from '../../shared/preset-catalog'
 import type { Size } from '../viewer/project'
 // #64 wires to #63's landed producer contract: the manifest is typed against the real MediaEntry union via a
 // type-only import (erased at compile time — no runtime coupling to the main process), so any producer/consumer

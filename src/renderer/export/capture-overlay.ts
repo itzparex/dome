@@ -1,4 +1,4 @@
-import { mapPixelFormat, type HybridPixFmt } from '../../main/hybrid/pixel-format'
+import { mapPixelFormat, type HybridPixFmt } from '../../shared/pixel-format'
 import { parseTransition, type Transition } from '../viewer/project'
 import { frameAt, frameCount } from '../viewer/project-time'
 import { drawEachFrame, type Scene } from './draw-each-frame'

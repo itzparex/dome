@@ -14,18 +14,20 @@ import type { Checks, Media } from '../main/setup-checks'
 import type { UpdateStatus } from '../main/update-status'
 import type { WhisperProgressState } from '../main/whisper/whisper-ipc'
 import type {
+  ReviewFrameSample,
+  ReviewInspection,
+  ReviewSavedRecord,
+  ReviewSaveRequest,
+} from '../main/review/review-plan'
+import type {
   LockedReviewSummary,
   PacingVariant,
   PacingVariantId,
   ReviewAspect,
   ReviewBeat,
-  ReviewFrameSample,
-  ReviewInspection,
   ReviewKnobs,
-  ReviewSavedRecord,
-  ReviewSaveRequest,
   ReviewStyle,
-} from '../main/review/review-plan'
+} from '../shared/review-contracts'
 import type { Audio, Size } from './viewer/project'
 
 export type {

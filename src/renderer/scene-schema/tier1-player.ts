@@ -1,4 +1,4 @@
-import { contrastRatio, parseColor, type CaptionPreset } from '../../main/presets/preset-catalog'
+import { contrastRatio, parseColor, type CaptionPreset } from '../../shared/preset-catalog'
 import { openVideo, type Video } from '../video/dome-video'
 import { scaleSize, type Size } from '../viewer/project'
 import type { SceneWindow } from '../viewer/scene'
