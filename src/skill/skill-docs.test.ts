@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PROXY_SHORT_SIDE } from '../renderer/export/resolution'
 import { validateScene } from '../renderer/scene-schema/scene-schema'
@@ -14,6 +14,7 @@ const REF_FILES = [
   'recipes-product-demo.md',
   'recipes-social-voice.md',
   'tier2-hero-patterns.md',
+  'sculta-3d-recipes.md',
 ] as const
 
 const skill = readFileSync(SKILL_PATH, 'utf8')
@@ -383,12 +384,14 @@ describe('SKILL.md + critic.md — read-only critic workflow', () => {
 })
 
 describe('SKILL.md — Automated Director routing, compact budget & reference playbooks', () => {
-  it('stays under 32,000 UTF-8 bytes to prevent CLI truncation and routes to all modular references and helpers', () => {
-    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThan(32_000)
+  it('stays under 24,000 UTF-8 bytes to prevent CLI truncation and routes to all modular references and helpers', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThan(24_000)
 
     for (const ref of REF_FILES) {
       expect(skill).toContain(`<this skill folder>/references/${ref}`)
     }
+    expect(skill).toContain('render-3d.mjs')
+    expect(skill).toContain('vendor/three-gltf.bundle.js')
     expect(skill).toContain('plan-beats.mjs')
     expect(skill).toContain('slice-footage.mjs')
     for (const flag of ['--look', '--reframe', '--extract-vo', '--duck-music']) {
@@ -486,9 +489,22 @@ describe('SKILL.md — Automated Director routing, compact budget & reference pl
     expect(heroPatterns).toContain('renderFrame(ctx, state)')
     expect(heroPatterns).toContain('dome-scene://scene')
     expect(heroPatterns).toMatch(/<=\s*2/)
+    expect(heroPatterns).toContain('vendor/three-gltf.bundle.js')
+    expect(heroPatterns).toMatch(/render-3d\.mjs[\s\S]*--copy-vendor/)
+    expect(heroPatterns).toContain('sculta-3d-recipes.md')
+
+    const sculta3d = readRef('sculta-3d-recipes.md')
+    expect(sculta3d).toContain('Earn Your 3D')
+    expect(sculta3d).toContain('render-3d.mjs')
+    expect(sculta3d).toContain('three-gltf.bundle.js')
+    expect(sculta3d).toContain('GLTFLoader')
+    expect(sculta3d).toContain('--cutout')
+    expect(sculta3d).toContain('--blueprint')
+    expect(sculta3d).toMatch(/aroll-broll-captions[\s\S]*0% 3D/i)
+    expect(sculta3d).toMatch(/never.*humans|faces/i)
   })
 
-  it('audits all 7 Anti-Slop Craft Laws, recipe checklists, and --strict-craft in critic.md', () => {
+  it('audits all 7 Anti-Slop Craft Laws, recipe checklists, [3D Taste], and --strict-craft in critic.md', () => {
     const critic = readCritic()
     expect(critic).toMatch(/7 Anti-Slop Craft Laws/i)
     expect(critic).toMatch(/clone-stamp/i)
@@ -498,6 +514,9 @@ describe('SKILL.md — Automated Director routing, compact budget & reference pl
     expect(critic).toMatch(/palette drift/i)
     expect(critic).toMatch(/un-ducked music/i)
     expect(critic).toMatch(/wasted Tier 2/i)
+    expect(critic).toContain('[3D Taste')
+    expect(critic).toContain('render-3d.mjs --probe')
+    expect(critic).toContain('sculta lint')
     expect(critic).toContain('--strict-craft')
     expect(critic).toMatch(/recipes-product-demo\.md/)
     expect(critic).toMatch(/recipes-social-voice\.md/)
@@ -578,5 +597,69 @@ describe('ADR 0010 pause invariant', () => {
         }
       }
     }
+  })
+})
+
+describe('docs/TOOLS_AND_PLUGINS.md & README.md — complete plain-English tool & skill catalog', () => {
+  it('links docs/TOOLS_AND_PLUGINS.md from README.md and documents every skills/dome/ file and external tool/dependency', () => {
+    const readme = readFileSync(resolve('README.md'), 'utf8')
+    expect(readme).toContain('docs/TOOLS_AND_PLUGINS.md')
+
+    const docPath = resolve('docs/TOOLS_AND_PLUGINS.md')
+    expect(existsSync(docPath), 'docs/TOOLS_AND_PLUGINS.md must exist').toBe(true)
+    const doc = readFileSync(docPath, 'utf8')
+
+    // Every non-OS file under skills/dome/ must appear in docs/TOOLS_AND_PLUGINS.md
+    const osFiles = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
+    const skillRoot = resolve('skills/dome')
+    const walk = (dir: string, relBase = ''): string[] => {
+      const out: string[] = []
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (osFiles.has(entry.name)) continue
+        const rel = relBase ? `${relBase}/${entry.name}` : entry.name
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) out.push(...walk(full, rel))
+        else if (entry.isFile()) out.push(rel)
+      }
+      return out
+    }
+    const skillFiles = walk(skillRoot)
+    expect(skillFiles.length).toBeGreaterThanOrEqual(17)
+    for (const rel of skillFiles) {
+      expect(
+        doc.includes(rel) || doc.includes(basename(rel)),
+        `docs/TOOLS_AND_PLUGINS.md missing skills/dome/${rel}`,
+      ).toBe(true)
+    }
+
+    const externalToolsAndDeps = [
+      'ffmpeg',
+      'ffprobe',
+      'claude',
+      'agy',
+      'codex',
+      'opencode',
+      'grok',
+      'cursor-agent',
+      'Google Chrome',
+      'Microsoft Edge',
+      'Homebrew',
+      'whisper-cli',
+      'ggml-base.en.bin',
+      'sculta-3d',
+      'mediabunny',
+      'electron-updater',
+      'archivo-black',
+      'geist',
+      'geist-mono',
+    ]
+    for (const item of externalToolsAndDeps) {
+      expect(doc, `docs/TOOLS_AND_PLUGINS.md missing "${item}"`).toContain(item)
+    }
+    expect(doc).toMatch(/how dome uses/i)
+    expect(doc).toMatch(/improves.*video/i)
+    expect(doc).toMatch(/Settings\s*>\s*Setup/i)
+    expect(doc).toContain('Ask Agent')
+    expect(doc).toContain('Copy Prompt')
   })
 })
