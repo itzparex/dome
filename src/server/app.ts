@@ -68,6 +68,8 @@ const MIME: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.txt': 'text/plain; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json; charset=utf-8',
 }
 
 export const mimeType = (file: string) => MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
@@ -553,8 +555,14 @@ export async function startDomeServer(opts: DomeServerOptions, port = 4173, stri
       }
 
       if (method === 'POST' && path === '/api/agent/handoff') {
-        const { target, prompt } = await readJson(req)
-        const result = await doHandoff({ target, prompt, projectDir, copy: copyClip })
+        const { target, prompt, allowNoProject } = await readJson(req)
+        const result = await doHandoff({
+          target,
+          prompt,
+          projectDir,
+          ...(allowNoProject === true && { allowNoProject: true }),
+          copy: copyClip,
+        })
         return sendJson(res, 200, result)
       }
 

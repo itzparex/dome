@@ -347,7 +347,7 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 #encoder > span { padding-block: 10px; }
 #encoder b { display: inline-flex; align-items: center; gap: var(--control-gap); color: var(--muted); font: 500 var(--control-font)/var(--lead-label) var(--mono); text-transform: uppercase; letter-spacing: var(--track-caps); }
 #encoder .no { color: var(--accent); }
-#encoder .ico, #file-list .kind-icon, #setup-list .state .ico, :is(.notes .acts, #setup-list) button .ico, #setup-prompt .ico { width: var(--control-icon-small); height: var(--control-icon-small); }
+#encoder .ico, #file-list .kind-icon, #setup-list .state .ico, :is(.notes .acts, #setup-list) button .ico, #setup-prompt .ico, #optional-copy-prompt .ico { width: var(--control-icon-small); height: var(--control-icon-small); }
 #settings-recent { display: grid; justify-items: end; margin: -2px -8px; }
 #settings-recent button { text-align: right; }
 #settings-recent > span { padding: 0 var(--control-pad-x-small); color: var(--dim); font-size: 13px; line-height: var(--lead-dense); }
@@ -364,7 +364,25 @@ main { min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr)
 .segmented label:has(:checked) { background: var(--panel-2); color: var(--accent); }
 .segmented input { appearance: none; position: absolute; inset: 0; margin: 0; border-radius: inherit; cursor: pointer; }
 .segmented input:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
-#update-action { flex-shrink: 0; white-space: nowrap; } /* a long Update failed line wraps, the button does not */
+#update-action, #whisper-action, #sculta-action { flex-shrink: 0; white-space: nowrap; } /* a long Update failed line wraps, the button does not */
+.settings-body .row-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+#optional-copy-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--control-gap);
+  height: var(--control-h);
+  padding: 0 var(--control-pad-x-small);
+  border: 1.5px solid var(--frame);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: 500 var(--control-font)/var(--lead-label) var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+#optional-copy-prompt:hover:not(:disabled) { background: var(--panel); border-color: var(--accent); color: var(--accent); }
+#optional-copy-prompt:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+#optional-copy-prompt:disabled { opacity: 0.4; cursor: default; }
 #settings-status { margin: 0; padding: 10px 28px; border-top: 1.5px solid var(--frame); color: var(--accent); font-size: 12px; line-height: var(--lead-dense); }
 #settings-status:empty { display: none; }
 

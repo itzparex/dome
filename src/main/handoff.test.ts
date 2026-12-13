@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { handoffArgv, handoffTask, isHandoffTarget } from './handoff'
@@ -36,6 +36,7 @@ it('builds safe OS-specific terminal commands for Claude, Antigravity, Codex, Op
   const [macFile, macArgs] = handoffArgv('mac', 'agy', "/tmp/my's project", '/tmp/p.txt')
   expect(macFile).toBe('/usr/bin/osascript')
   expect(macArgs.join(' ')).toContain(`cd '/tmp/my'\\\\''s project' && agy -i \\"$(cat '/tmp/p.txt')\\"`)
+  expect(macArgs.join(' ')).toContain('$HOME/.npm-global/bin')
 
   const [winFile, winArgs] = handoffArgv('win', 'agy', 'D:\\My Video', 'C:\\Temp\\p.txt', { SystemRoot: 'C:\\Windows' })
   expect(winFile).toBe('C:\\Windows\\System32\\cmd.exe')
@@ -125,4 +126,67 @@ it('resolves auto to the first installed agent, falls back to clipboard when mis
   await expect(handoffTask({ target: 'evil', prompt: 'x', projectDir: project, copy: () => {} })).rejects.toThrow('Unknown AI agent target')
   await expect(handoffTask({ target: 'gemini', prompt: 'x', projectDir: project, copy: () => {} })).rejects.toThrow('Unknown AI agent target')
   await expect(handoffTask({ target: 'agy', prompt: '', projectDir: project, copy: () => {} })).rejects.toThrow('Nothing to hand off')
+})
+
+it('rejects handoff without an open Project unless allowNoProject is true, falling back to fallbackDir or homedir()', async () => {
+  const temp = dir()
+  const fallback = dir()
+  const { calls, spawn } = fakeSpawn({ exit: 0 })
+
+  await expect(
+    handoffTask({
+      target: 'agy',
+      prompt: 'Install optional tools',
+      projectDir: null,
+      copy: () => {},
+      os: 'mac',
+      find: (a) => (a === 'agy' ? '/usr/local/bin/agy' : null),
+      spawn,
+      tempDir: temp,
+    }),
+  ).rejects.toThrow('Open a Project folder before handing off to an AI agent')
+
+  await expect(
+    handoffTask({
+      target: 'agy',
+      prompt: 'Install optional tools',
+      projectDir: null,
+      allowNoProject: false,
+      copy: () => {},
+      os: 'mac',
+      find: (a) => (a === 'agy' ? '/usr/local/bin/agy' : null),
+      spawn,
+      tempDir: temp,
+    }),
+  ).rejects.toThrow('Open a Project folder before handing off to an AI agent')
+  expect(calls).toHaveLength(0)
+
+  const withFallback = await handoffTask({
+    target: 'agy',
+    prompt: 'Install sculta-3d',
+    projectDir: null,
+    allowNoProject: true,
+    fallbackDir: fallback,
+    copy: () => {},
+    os: 'linux',
+    find: (a) => (a === 'agy' ? '/usr/local/bin/agy' : null),
+    spawn,
+    tempDir: temp,
+  })
+  expect(withFallback).toEqual({ launched: true, copied: true, agent: 'agy' })
+  expect(String((calls[0][1] as string[])[3])).toContain(`cd '${fallback.replaceAll("'", "'\\''")}'`)
+
+  const withHomedir = await handoffTask({
+    target: 'agy',
+    prompt: 'Install sculta-3d',
+    projectDir: join(temp, 'nonexistent-project'),
+    allowNoProject: true,
+    copy: () => {},
+    os: 'linux',
+    find: (a) => (a === 'agy' ? '/usr/local/bin/agy' : null),
+    spawn,
+    tempDir: temp,
+  })
+  expect(withHomedir).toEqual({ launched: true, copied: true, agent: 'agy' })
+  expect(String((calls[1][1] as string[])[3])).toContain(`cd '${homedir().replaceAll("'", "'\\''")}'`)
 })

@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn, type SpawnOptions } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { AGENT_NAMES, type Os } from '../renderer/setup/setup'
 import { AGENTS, findAgents, findOnPath, type Agent } from './setup-checks'
@@ -68,7 +68,7 @@ export function handoffArgv(
   }
   const cmd = `cd ${sq(projectDir)} && ${posixCmd(agent, promptFile)}`
   if (os === 'mac') {
-    const typed = `export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"; ${cmd}`.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+    const typed = `export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"; ${cmd}`.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
     const script = [
       'if application "Terminal" is running then',
       `tell application "Terminal" to do script "${typed}"`,
@@ -87,12 +87,14 @@ const MAX_PROMPT = 64 * 1024
 /**
  * Hands off a task prompt to the selected AI agent (or copies to clipboard for any AI).
  * Always copies to clipboard first as a reliable fallback; writes the prompt to a temp file outside the Project folder
- * (so DOME's Project watcher never counts it as agent activity) and opens a terminal in `projectDir` running the CLI.
+ * (so DOME's Project watcher never counts it as agent activity) and opens a terminal in `projectDir` (or `fallbackDir`/`homedir()` when `allowNoProject` is true).
  */
 export function handoffTask(opts: {
   target: unknown
   prompt: unknown
   projectDir: string | null
+  allowNoProject?: boolean
+  fallbackDir?: string
   copy: (text: string) => void
   os?: Os
   find?: (agent: Agent) => string | null
@@ -100,18 +102,32 @@ export function handoffTask(opts: {
   spawn?: typeof nodeSpawn
   tempDir?: string
 }): Promise<HandoffResult> {
-  const { target, prompt, projectDir, copy, os = HOST, find = (a) => findOnPath(a), listInstalled = () => findAgents(), spawn = nodeSpawn, tempDir = tmpdir() } = opts
+  const {
+    target,
+    prompt,
+    projectDir,
+    allowNoProject = false,
+    fallbackDir = homedir(),
+    copy,
+    os = HOST,
+    find = (a) => findOnPath(a),
+    listInstalled = () => findAgents(),
+    spawn = nodeSpawn,
+    tempDir = tmpdir(),
+  } = opts
   if (!isHandoffTarget(target)) return Promise.reject(new Error('Unknown AI agent target'))
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT) return Promise.reject(new Error('Nothing to hand off, or prompt is too long'))
   copy(prompt)
   const resolved: Agent | 'clipboard' = target === 'auto' ? (listInstalled()[0] ?? 'clipboard') : target
   if (resolved === 'clipboard') return Promise.resolve({ launched: false, copied: true, agent: 'clipboard' })
   if (!find(resolved)) return Promise.resolve({ launched: false, copied: true, agent: resolved, reason: 'not-installed' })
-  if (!projectDir || !statSync(projectDir, { throwIfNoEntry: false })?.isDirectory())
-    return Promise.reject(new Error('Open a Project folder before handing off to an AI agent'))
+  const hasProject = !!projectDir && !!statSync(projectDir, { throwIfNoEntry: false })?.isDirectory()
+  if (!hasProject && allowNoProject !== true) return Promise.reject(new Error('Open a Project folder before handing off to an AI agent'))
+  const workDir = hasProject ? projectDir! : fallbackDir
+  if (!workDir) return Promise.reject(new Error('Open a Project folder before handing off to an AI agent'))
   const promptFile = join(tempDir, `dome-handoff-${randomUUID()}.txt`)
   writeFileSync(promptFile, prompt, { encoding: 'utf8', mode: 0o600 })
-  const [file, args, options] = handoffArgv(os, resolved, projectDir, promptFile)
+  const [file, args, options] = handoffArgv(os, resolved, workDir, promptFile)
   return new Promise<HandoffResult>((done, fail) => {
     const child = spawn(file, args, options)
     let said = ''

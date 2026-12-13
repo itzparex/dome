@@ -2,9 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { launch } from './launch'
 import { pngPixel } from './scene-pixel'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { findOnPath } from '../main/setup-checks'
 import { HANDSHAKE } from '../renderer/agent/status'
 import { BACKGROUND, blurs } from '../main/settings'
 
@@ -59,8 +60,9 @@ test('Settings opens as a modal panel: a section nav, a header naming the sectio
 
     // Setup: the tool checks.
     await section(page, 'Setup').click()
-    for (const label of ['H.264 hardware', 'H.264 software', 'ffmpeg 4.4+', 'ffprobe', 'Agent', 'DOME skill', 'Chrome or Edge'])
+    for (const label of ['H.264 hardware', 'H.264 software', 'ffmpeg 4.4+', 'ffprobe', 'Agent', 'DOME skill', 'Chrome or Edge', 'Whisper captions', 'Sculta 3D'])
       await expect(panel(page).locator('#encoder > span', { hasText: label })).toHaveText(new RegExp(`^${label.replace(/[.+]/g, '\\$&')} (yes|no)$`))
+    await expect(panel(page).locator('#sculta-text')).toBeVisible()
     // The Setup window let the editor open, so its checks all passed (scripts/ready-env.mjs).
     for (const label of ['Agent', 'DOME skill', 'Chrome or Edge'])
       await expect(panel(page).locator('#encoder > span', { hasText: label })).toHaveText(`${label} yes`)
@@ -451,6 +453,244 @@ test('a theme switch, from Settings or System following the OS, recolours the No
     const [, , ...rgb] = await pngPixel(page, 'notes/note-4.png', 150, 42) // inside the pin, above its number
     expect(`rgb(${rgb.join(', ')})`).toBe(light.accent)
     await app.close()
+  } finally {
+    cleanUp(root)
+  }
+})
+
+const PATH_KEY = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+
+function pathWithoutSculta(extraDir: string) {
+  return [
+    extraDir,
+    ...(process.env[PATH_KEY] ?? '')
+      .split(delimiter)
+      .filter((d) => d && !findOnPath('sculta', { [PATH_KEY]: d, PATHEXT: process.env.PATHEXT })),
+  ].join(delimiter)
+}
+
+test('Settings > Setup shows missing Sculta 3D, copies install prompt, hands off to Antigravity CLI with no Project open, and updates when installed', async () => {
+  test.skip(
+    process.platform !== 'win32' && ['/opt/homebrew/bin', '/usr/local/bin'].some((d) => !!findOnPath('sculta', { [PATH_KEY]: d })),
+    'sculta is installed in a system dir appended by withInstallDirs',
+  )
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
+  const bin = join(root, 'bin')
+  const home = join(root, 'home')
+  const userData = join(root, 'user')
+  mkdirSync(bin, { recursive: true })
+  cpSync(resolve('skills/dome'), join(home, '.claude', 'skills', 'dome'), { recursive: true })
+  for (const agent of ['codex', 'agy']) {
+    const p = join(bin, process.platform === 'win32' ? `${agent}.cmd` : agent)
+    writeFileSync(p, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n', { mode: 0o755 })
+    if (process.platform !== 'win32') chmodSync(p, 0o755)
+  }
+
+  let tempFile = ''
+  try {
+    const { app, page } = await launch({
+      userData,
+      waitForExport: false,
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        [PATH_KEY]: pathWithoutSculta(bin),
+      },
+      onLaunch: (launched) =>
+        launched.evaluate(() => {
+          delete process.env.DOME_WHISPER_BIN
+          delete process.env.DOME_WHISPER_MODEL
+          delete process.env.DOME_DATA_DIR
+        }),
+    })
+    const priorClipboard = await app.evaluate(({ clipboard }) => clipboard.readText())
+    try {
+      await expect(page.locator('.error')).toBeVisible({ timeout: 15_000 }) // No Project open
+      await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+      await app.evaluate(() => {
+        const g = globalThis as { optionalSpawns?: [string, string[]][] }
+        const { EventEmitter } = process.getBuiltinModule('node:events')
+        g.optionalSpawns = []
+        process.getBuiltinModule('node:child_process').spawn = ((file: string, args: string[]) => {
+          g.optionalSpawns!.push([file, args])
+          const child = Object.assign(new EventEmitter(), { unref: () => {}, stderr: new EventEmitter() })
+          setTimeout(() => {
+            child.emit('spawn')
+            child.emit('close', 0)
+          })
+          return child
+        }) as never
+      })
+
+      await settingsButton(page).click()
+      await expect(panel(page)).toBeVisible()
+      await section(page, 'Setup').click()
+
+      await expect(panel(page).locator('#encoder > span', { hasText: 'Sculta 3D' })).toHaveText('Sculta 3D no', { timeout: 15_000 })
+      const scultaText = panel(page).locator('#sculta-text')
+      const scultaAction = panel(page).locator('#sculta-action')
+      await expect(scultaText).toBeVisible()
+      await expect(scultaText).toContainText('npm install -g sculta-3d')
+      await expect(scultaAction).toBeVisible()
+      await expect(scultaAction).toHaveText('Install Sculta 3D')
+
+      const optHeading = panel(page).locator('#optional-agent-heading')
+      const optCard = panel(page).locator('#optional-agent-card')
+      await expect(optHeading).toBeVisible()
+      await expect(optCard).toBeVisible()
+      await expect(panel(page).locator('#optional-agent-text')).toContainText('Sculta 3D CAD')
+
+      await panel(page).locator('#optional-copy-prompt').click()
+      await expect(panel(page).locator('#settings-status')).toHaveText('Install prompt copied')
+      const copiedPrompt = await app.evaluate(({ clipboard }) => clipboard.readText())
+      expect(copiedPrompt).toContain('npm install -g sculta-3d')
+      expect(copiedPrompt).toContain('sculta --version')
+      expect(copiedPrompt).toContain('Settings > Setup')
+
+      await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+      const optHandoff = panel(page).locator('#optional-handoff')
+      await optHandoff.locator('summary').click()
+      const menu = optHandoff.locator('.menu')
+      await expect(menu).toBeVisible()
+      await menu.getByRole('menuitem', { name: /Antigravity CLI/ }).click()
+
+      await expect(panel(page).locator('#settings-status')).toHaveText('Handed off to Antigravity CLI')
+      const handedPrompt = await app.evaluate(({ clipboard }) => clipboard.readText())
+      expect(handedPrompt).toContain('npm install -g sculta-3d')
+
+      const mainHomedir = await app.evaluate(() => process.getBuiltinModule('node:os').homedir())
+      const spawns = await app.evaluate(() => (globalThis as { optionalSpawns?: [string, string[]][] }).optionalSpawns ?? [])
+      expect(spawns).toHaveLength(1)
+      const [spawnFile, spawnArgs] = spawns[0]
+      if (process.platform === 'win32') {
+        const m = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(spawnArgs[0] ?? '')
+        expect(m).not.toBeNull()
+        const script = Buffer.from(m![1], 'base64').toString('utf16le')
+        expect(script).toContain(`Set-Location -LiteralPath '${mainHomedir.replaceAll("'", "''")}'`)
+        expect(script).toContain('agy -i $p')
+        const fm = /Get-Content -Raw -Encoding UTF8 -LiteralPath '([^']+dome-handoff-[^']+\.txt)'/.exec(script)
+        expect(fm).not.toBeNull()
+        tempFile = fm![1]
+      } else if (process.platform === 'darwin') {
+        expect(spawnFile).toBe('/usr/bin/osascript')
+        const joined = spawnArgs.join(' ')
+        expect(joined).toContain(`cd '${mainHomedir.replaceAll("'", "'\\''")}'`.replaceAll('\\', '\\\\'))
+        const fm = /agy -i \\"\$\(cat '([^']+dome-handoff-[^']+\.txt)'\)\\"/.exec(joined)
+        expect(fm).not.toBeNull()
+        tempFile = fm![1]
+      } else {
+        expect(spawnFile).toBe('x-terminal-emulator')
+        const joined = spawnArgs.join(' ')
+        expect(joined).toContain(`cd '${mainHomedir.replaceAll("'", "'\\''")}'`)
+        const fm = /agy -i "\$\(cat '([^']+dome-handoff-[^']+\.txt)'\)"/.exec(joined)
+        expect(fm).not.toBeNull()
+        tempFile = fm![1]
+      }
+      expect(readFileSync(tempFile, 'utf8')).toBe(handedPrompt)
+
+      // Untrusted click on #sculta-action is blocked; trusted click opens terminal with npm install -g sculta-3d
+      await scultaAction.evaluate((btn: HTMLButtonElement) => {
+        btn.click()
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      })
+      await app.evaluate(() => true)
+      expect(await app.evaluate(() => (globalThis as { optionalSpawns?: [string, string[]][] }).optionalSpawns?.length ?? 0)).toBe(1)
+
+      await scultaAction.click()
+      await expect(scultaText).toHaveText('Running in a terminal. Reopen Settings when finished.')
+      const allSpawns = await app.evaluate(() => (globalThis as { optionalSpawns?: [string, string[]][] }).optionalSpawns ?? [])
+      expect(allSpawns).toHaveLength(2)
+      const [, installArgs] = allSpawns[1]
+      if (process.platform === 'win32') {
+        const m = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(installArgs[0] ?? '')
+        expect(m).not.toBeNull()
+        expect(Buffer.from(m![1], 'base64').toString('utf16le')).toContain('npm install -g sculta-3d')
+      } else {
+        expect(installArgs.join(' ')).toContain('npm install -g sculta-3d')
+      }
+
+      // Close Settings, install sculta into ~/.npm-global/bin (or PATH on Windows), reopen Settings to verify live recheck
+      await page.keyboard.press('Escape')
+      await expect(panel(page)).toBeHidden()
+      const scultaDir = process.platform === 'win32' ? bin : join(home, '.npm-global', 'bin')
+      mkdirSync(scultaDir, { recursive: true })
+      const scultaPath = join(scultaDir, process.platform === 'win32' ? 'sculta.cmd' : 'sculta')
+      writeFileSync(scultaPath, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n', { mode: 0o755 })
+      if (process.platform !== 'win32') chmodSync(scultaPath, 0o755)
+
+      await settingsButton(page).click()
+      await expect(panel(page)).toBeVisible()
+      await section(page, 'Setup').click()
+      await expect(panel(page).locator('#encoder > span', { hasText: 'Sculta 3D' })).toHaveText('Sculta 3D yes', { timeout: 15_000 })
+      await expect(scultaText).toContainText('Ready')
+      await expect(scultaAction).toBeHidden()
+    } finally {
+      if (tempFile) rmSync(tempFile, { force: true })
+      await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), priorClipboard).catch(() => {})
+      await app.close().catch(() => {})
+    }
+  } finally {
+    cleanUp(root)
+  }
+})
+
+test('Settings > Setup hides Sculta action and AI install card when both Whisper and Sculta 3D are ready', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dome-e2e-'))
+  const bin = join(root, 'bin')
+  const home = join(root, 'home')
+  const userData = join(root, 'user')
+  mkdirSync(bin, { recursive: true })
+  cpSync(resolve('skills/dome'), join(home, '.claude', 'skills', 'dome'), { recursive: true })
+
+  // Install sculta inside ~/.npm-global/bin (POSIX) and bin (Windows)
+  const scultaDir = process.platform === 'win32' ? bin : join(home, '.npm-global', 'bin')
+  mkdirSync(scultaDir, { recursive: true })
+  const scultaPath = join(scultaDir, process.platform === 'win32' ? 'sculta.cmd' : 'sculta')
+  writeFileSync(scultaPath, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n', { mode: 0o755 })
+  if (process.platform !== 'win32') chmodSync(scultaPath, 0o755)
+
+  // Stage managed Whisper binary + model inside userData
+  const whisperBinDir = join(userData, 'whisper', 'bin')
+  const whisperModelDir = join(userData, 'whisper', 'models')
+  mkdirSync(whisperBinDir, { recursive: true })
+  mkdirSync(whisperModelDir, { recursive: true })
+  const whisperBin = join(whisperBinDir, process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli')
+  writeFileSync(whisperBin, process.platform === 'win32' ? 'mz' : '#!/bin/sh\n', { mode: 0o755 })
+  if (process.platform !== 'win32') chmodSync(whisperBin, 0o755)
+  writeFileSync(join(whisperModelDir, 'ggml-base.en.bin'), 'ggml-model-bytes')
+
+  try {
+    const { app, page } = await launch({
+      userData,
+      waitForExport: false,
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        ...(process.platform === 'win32' ? { [PATH_KEY]: `${bin}${delimiter}${process.env[PATH_KEY] ?? ''}` } : {}),
+      },
+      onLaunch: (launched) =>
+        launched.evaluate(() => {
+          delete process.env.DOME_WHISPER_BIN
+          delete process.env.DOME_WHISPER_MODEL
+          delete process.env.DOME_DATA_DIR
+        }),
+    })
+    try {
+      await settingsButton(page).click()
+      await expect(panel(page)).toBeVisible()
+      await section(page, 'Setup').click()
+
+      await expect(panel(page).locator('#encoder > span', { hasText: 'Sculta 3D' })).toHaveText('Sculta 3D yes', { timeout: 15_000 })
+      await expect(panel(page).locator('#encoder > span', { hasText: 'Whisper captions' })).toHaveText('Whisper captions yes')
+      await expect(panel(page).locator('#sculta-text')).toBeVisible()
+      await expect(panel(page).locator('#sculta-text')).toContainText('Ready')
+      await expect(panel(page).locator('#sculta-action')).toBeHidden()
+      await expect(panel(page).locator('#whisper-action')).toBeHidden()
+      await expect(panel(page).locator('#optional-agent-heading')).toBeHidden()
+      await expect(panel(page).locator('#optional-agent-card')).toBeHidden()
+    } finally {
+      await app.close().catch(() => {})
+    }
   } finally {
     cleanUp(root)
   }

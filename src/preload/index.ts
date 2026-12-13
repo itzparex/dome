@@ -64,7 +64,8 @@ const bridge = {
   },
   clipboard: { write: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text) },
   agent: {
-    handoff: (target: HandoffTarget, prompt: string): Promise<HandoffResult> => ipcRenderer.invoke('agent:handoff', target, prompt),
+    handoff: (target: HandoffTarget, prompt: string, opts?: { allowNoProject?: boolean }): Promise<HandoffResult> =>
+      opts ? ipcRenderer.invoke('agent:handoff', target, prompt, opts) : ipcRenderer.invoke('agent:handoff', target, prompt),
   },
   window: {
     minimize: (): Promise<void> => ipcRenderer.invoke('window:minimize'),
