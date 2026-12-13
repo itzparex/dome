@@ -151,7 +151,12 @@ export function parsePlaybookBuffer(rawBuffer, expectedId = null, expectedVersio
     return { ok: false, error: 'Playbook content must be a Buffer' }
   }
   const fileSha256 = sha256Hex(rawBuffer)
-  const rawUtf8 = rawBuffer.toString('utf8')
+  let rawUtf8
+  try {
+    rawUtf8 = new TextDecoder('utf-8', { fatal: true }).decode(rawBuffer)
+  } catch {
+    return { ok: false, error: 'Playbook file is not valid UTF-8' }
+  }
   if (!rawUtf8.startsWith('---\n') && !rawUtf8.startsWith('---\r\n')) {
     return { ok: false, error: 'Playbook must begin at byte 0 with "---\\n"' }
   }
@@ -264,14 +269,33 @@ function lstatSafe(target) {
   }
 }
 
+function checkDirectoryNotSymlink(dirPath, label) {
+  const lst = lstatSafe(dirPath)
+  if (!lst) return { ok: true, exists: false }
+  if (lst.isSymbolicLink() || !lst.isDirectory()) {
+    return { ok: false, exists: true, error: `${label} must be a regular directory (not a symlink)` }
+  }
+  return { ok: true, exists: true }
+}
+
+function assertSafeDirectory(dirPath, label, code = 'INVALID_DOME_HOME') {
+  const check = checkDirectoryNotSymlink(dirPath, label)
+  if (!check.ok) throw new CliError(check.error, 1, code)
+  return check
+}
+
 export function listPlaybooks(domeHome) {
+  const homeCheck = checkDirectoryNotSymlink(domeHome, 'DOME_HOME')
+  if (!homeCheck.ok) {
+    return { ok: false, error: homeCheck.error, playbooks: [], latestById: {}, invalidFiles: [] }
+  }
   const playbooksDir = join(domeHome, 'playbooks')
-  const dirLst = lstatSafe(playbooksDir)
-  if (!dirLst) return { ok: true, playbooks: [], latestById: {}, invalidFiles: [] }
-  if (dirLst.isSymbolicLink() || !dirLst.isDirectory()) {
+  const pbDirCheck = checkDirectoryNotSymlink(playbooksDir, 'Playbooks directory')
+  if (!pbDirCheck.exists) return { ok: true, playbooks: [], latestById: {}, invalidFiles: [] }
+  if (!pbDirCheck.ok) {
     return {
       ok: false,
-      error: 'Playbooks directory must be a regular directory (not a symlink)',
+      error: pbDirCheck.error,
       playbooks: [],
       latestById: {},
       invalidFiles: [],
@@ -313,7 +337,7 @@ export function listPlaybooks(domeHome) {
   return { ok: true, playbooks: valid, latestById, invalidFiles }
 }
 
-export function verifyProjectPlan(projectDir, domeHome) {
+export function inspectPlanFile(projectDir) {
   const dotDome = join(projectDir, '.dome')
   const dotLst = lstatSafe(dotDome)
   if (!dotLst) return { ok: true, plan: null, status: 'unpinned', errors: [] }
@@ -413,33 +437,48 @@ export function verifyProjectPlan(projectDir, domeHome) {
     return { ok: false, plan: null, status: 'plan-invalid', errors: schemaErrors }
   }
 
+  return { ok: true, plan, status: plan.playbooks.length === 0 ? 'unpinned' : 'current', errors: [] }
+}
+
+export function verifyProjectPlan(projectDir, domeHome) {
+  const inspected = inspectPlanFile(projectDir)
+  if (!inspected.ok || !inspected.plan) {
+    return inspected
+  }
+  const plan = inspected.plan
+
   const pinErrors = []
   const pushMismatch = (message) => pinErrors.push({ code: 'playbook_pin_mismatch', message })
-  const playbooksDir = join(domeHome, 'playbooks')
-  const dirLst = lstatSafe(playbooksDir)
-  if (plan.playbooks.length > 0 && (!dirLst || dirLst.isSymbolicLink() || !dirLst.isDirectory())) {
-    pushMismatch(`Playbooks directory "${playbooksDir}" is missing or invalid (symlinked)`)
-  } else {
-    for (const pin of plan.playbooks) {
-      const pbPath = join(playbooksDir, `${pin.id}@${pin.version}.md`)
-      const pbLst = lstatSafe(pbPath)
-      if (!pbLst || pbLst.isSymbolicLink() || !pbLst.isFile()) {
-        pushMismatch(`Pinned playbook "${pin.id}@${pin.version}.md" is missing or a symlink`)
-        continue
-      }
-      const rawBuf = readFileSync(pbPath)
-      const actualSha = sha256Hex(rawBuf)
-      if (actualSha !== pin.sha256) {
-        pushMismatch(`Pinned playbook "${pin.id}@${pin.version}.md" sha256 mismatch (expected ${pin.sha256}, got ${actualSha})`)
-        continue
-      }
-      const parsed = parsePlaybookBuffer(rawBuf, pin.id, pin.version)
-      if (!parsed.ok) {
-        pushMismatch(`Pinned playbook "${pin.id}@${pin.version}.md" failed verification: ${parsed.error}`)
-        continue
-      }
-      if (parsed.playbook.lane === 'deep-rnd' && plan.rexApproved !== true) {
-        pushMismatch(`Pinned playbook "${pin.id}@${pin.version}" uses lane "deep-rnd" without rexApproved: true in .dome/plan.json`)
+  const homeCheck = checkDirectoryNotSymlink(domeHome, 'DOME_HOME')
+  if (!homeCheck.ok) {
+    pushMismatch(homeCheck.error)
+  } else if (plan.playbooks.length > 0) {
+    const playbooksDir = join(domeHome, 'playbooks')
+    const pbDirCheck = checkDirectoryNotSymlink(playbooksDir, 'Playbooks directory')
+    if (!pbDirCheck.ok || !pbDirCheck.exists) {
+      pushMismatch(pbDirCheck.ok ? `Playbooks directory "${playbooksDir}" is missing` : pbDirCheck.error)
+    } else {
+      for (const pin of plan.playbooks) {
+        const pbPath = join(playbooksDir, `${pin.id}@${pin.version}.md`)
+        const pbLst = lstatSafe(pbPath)
+        if (!pbLst || pbLst.isSymbolicLink() || !pbLst.isFile()) {
+          pushMismatch(`Pinned playbook "${pin.id}@${pin.version}.md" is missing or a symlink`)
+          continue
+        }
+        const rawBuf = readFileSync(pbPath)
+        const actualSha = sha256Hex(rawBuf)
+        if (actualSha !== pin.sha256) {
+          pushMismatch(`Pinned playbook "${pin.id}@${pin.version}.md" sha256 mismatch (expected ${pin.sha256}, got ${actualSha})`)
+          continue
+        }
+        const parsed = parsePlaybookBuffer(rawBuf, pin.id, pin.version)
+        if (!parsed.ok) {
+          pushMismatch(`Pinned playbook "${pin.id}@${pin.version}.md" failed verification: ${parsed.error}`)
+          continue
+        }
+        if (parsed.playbook.lane === 'deep-rnd' && plan.rexApproved !== true) {
+          pushMismatch(`Pinned playbook "${pin.id}@${pin.version}" uses lane "deep-rnd" without rexApproved: true in .dome/plan.json`)
+        }
       }
     }
   }
@@ -794,11 +833,9 @@ function handleInitPlaybook(opts, domeHome) {
 
   const pinDir = opts.pinProject !== null ? assertProjectDir(opts.pinProject) : null
 
+  assertSafeDirectory(domeHome, 'DOME_HOME')
   const playbooksDir = join(domeHome, 'playbooks')
-  const dirLst = lstatSafe(playbooksDir)
-  if (dirLst && (dirLst.isSymbolicLink() || !dirLst.isDirectory())) {
-    throw new CliError('Playbooks directory must not be a symlink', 1, 'INVALID_PLAYBOOKS_DIR')
-  }
+  assertSafeDirectory(playbooksDir, 'Playbooks directory', 'INVALID_PLAYBOOKS_DIR')
 
   const targetPath = join(playbooksDir, `${opts.id}@${version}.md`)
   if (lstatSafe(targetPath)) {
@@ -950,44 +987,20 @@ function handleRecordLesson(opts, domeHome) {
     )
   }
 
-  const dotDome = join(projectDir, '.dome')
-  const dotLst = lstatSafe(dotDome)
-  if (dotLst) {
-    if (dotLst.isSymbolicLink() || !dotLst.isDirectory()) {
-      throw new CliError(
-        'UNTRUSTED_PROJECT_QUARANTINE: symlinked or non-directory .dome/ is quarantined',
-        3,
-        'UNTRUSTED_PROJECT_QUARANTINE',
-      )
-    }
-    const planPath = join(dotDome, 'plan.json')
-    const planLst = lstatSafe(planPath)
-    if (planLst) {
-      if (planLst.isSymbolicLink() || !planLst.isFile()) {
-        throw new CliError(
-          'UNTRUSTED_PROJECT_QUARANTINE: symlinked .dome/plan.json is quarantined',
-          3,
-          'UNTRUSTED_PROJECT_QUARANTINE',
-        )
-      }
-      let planData
-      try {
-        planData = JSON.parse(readFileSync(planPath, 'utf8'))
-      } catch {
-        throw new CliError(
-          'UNTRUSTED_PROJECT_QUARANTINE: unreadable .dome/plan.json is quarantined',
-          3,
-          'UNTRUSTED_PROJECT_QUARANTINE',
-        )
-      }
-      if (planData?.trust === 'external') {
-        throw new CliError(
-          'UNTRUSTED_PROJECT_QUARANTINE: external trust Projects cannot write to ~/.dome/lessons/pending/',
-          3,
-          'UNTRUSTED_PROJECT_QUARANTINE',
-        )
-      }
-    }
+  const inspectedPlan = inspectPlanFile(projectDir)
+  if (!inspectedPlan.ok) {
+    throw new CliError(
+      `UNTRUSTED_PROJECT_QUARANTINE: ${inspectedPlan.errors.map((e) => e.message).join('; ')}`,
+      3,
+      'UNTRUSTED_PROJECT_QUARANTINE',
+    )
+  }
+  if (inspectedPlan.plan?.trust === 'external') {
+    throw new CliError(
+      'UNTRUSTED_PROJECT_QUARANTINE: external trust Projects cannot write to ~/.dome/lessons/pending/',
+      3,
+      'UNTRUSTED_PROJECT_QUARANTINE',
+    )
   }
 
   for (const [flag, val] of requiredTexts) {
@@ -1000,6 +1013,10 @@ function handleRecordLesson(opts, domeHome) {
       )
     }
   }
+
+  assertSafeDirectory(domeHome, 'DOME_HOME')
+  assertSafeDirectory(join(domeHome, 'lessons'), 'Lessons directory', 'INVALID_LESSONS_DIR')
+  assertSafeDirectory(join(domeHome, 'lessons', 'pending'), 'lessons/pending', 'INVALID_LESSONS_DIR')
 
   const catalog = listPlaybooks(domeHome)
   if (!catalog.ok) throw new CliError(catalog.error, 1, 'INVALID_PLAYBOOKS_DIR')
@@ -1125,6 +1142,11 @@ function validatePendingLessonRubric(item) {
     (isPlainObject(c) && (c.scope === 'Small' || c.scope === 'Major') && typeof c.target === 'string' && c.target.trim().length > 0)
   if (!classValid) {
     return `${item.file}: invalid "classification"`
+  }
+  const classText = typeof c === 'string' ? c : c.target
+  const blockedClass = scanDisallowedText(classText)
+  if (blockedClass) {
+    return `${item.file}: "${typeof c === 'string' ? 'classification' : 'classification.target'}" contains blocked ${blockedClass} pattern`
   }
   return null
 }
@@ -1257,12 +1279,19 @@ function handlePromote(opts, domeHome) {
     domeHome,
   })
 
+  assertSafeDirectory(domeHome, 'DOME_HOME')
+  const playbooksDir = join(domeHome, 'playbooks')
+  assertSafeDirectory(playbooksDir, 'Playbooks directory', 'INVALID_PLAYBOOKS_DIR')
+  assertSafeDirectory(join(domeHome, 'lessons'), 'Lessons directory', 'INVALID_LESSONS_DIR')
+  assertSafeDirectory(join(domeHome, 'lessons', 'pending'), 'lessons/pending', 'INVALID_LESSONS_DIR')
+  const promotedDir = join(domeHome, 'lessons', 'promoted')
+  assertSafeDirectory(promotedDir, 'lessons/promoted', 'INVALID_LESSONS_DIR')
+
   const catalog = listPlaybooks(domeHome)
   if (!catalog.ok) throw new CliError(catalog.error, 1, 'INVALID_PLAYBOOKS_DIR')
   const prevPlaybook = catalog.latestById[opts.playbook] ?? null
   const nextVersion = opts.nextVersion ?? (prevPlaybook ? bumpPatchSemver(prevPlaybook.version) : '1.0.0')
 
-  const playbooksDir = join(domeHome, 'playbooks')
   const outPath = join(playbooksDir, `${opts.playbook}@${nextVersion}.md`)
   if (lstatSafe(outPath)) {
     throw new CliError(`Playbook version "${opts.playbook}@${nextVersion}.md" already exists`, 1, 'PLAYBOOK_VERSION_EXISTS')
@@ -1301,7 +1330,6 @@ function handlePromote(opts, domeHome) {
 
   writeAtomic(outPath, rendered.fullContent)
 
-  const promotedDir = join(domeHome, 'lessons', 'promoted')
   mkdirSync(promotedDir, { recursive: true })
   const archived = []
   for (const item of evalRes.matching) {
@@ -1456,6 +1484,7 @@ function main() {
       return 0
     }
     const domeHome = resolveDomeHome(opts.domeHome)
+    assertSafeDirectory(domeHome, 'DOME_HOME')
     let result
     if (opts.modeCmd === '--status') result = handleStatus(opts, domeHome)
     else if (opts.modeCmd === '--init-playbook') result = handleInitPlaybook(opts, domeHome)

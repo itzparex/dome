@@ -343,6 +343,45 @@ describe('skills/dome/check-scenes.mjs — .dome/plan.json pinning parity', () =
     expect(badContentRes.code).toBe(1)
     expect(badContentRes.out).toContain('FAIL .dome/plan.json')
     expect(badContentRes.out).toContain('[playbook_pin_mismatch]')
+
+    // Invalid UTF-8 bytes in playbook -> fatal TextDecoder rejects cleanly in check-scenes.mjs & manage-style.mjs
+    const badUtf8Path = join(domeHome, 'playbooks', 'bad-utf8@1.0.0.md')
+    const badUtf8Prefix = Buffer.from('---\nid: bad-utf8\nversion: 1.0.0\ncontent_sha256: ' + '0'.repeat(64) + '\nlane: fast\ndependencies: []\n---\n', 'utf8')
+    const badUtf8Buf = Buffer.concat([badUtf8Prefix, Buffer.from([0xff, 0xfe, 0x80])])
+    writeFileSync(badUtf8Path, badUtf8Buf)
+    writeFileSync(
+      planPath,
+      JSON.stringify({
+        version: 1,
+        trust: 'local',
+        playbooks: [{ id: 'bad-utf8', version: '1.0.0', sha256: sha256Hex(badUtf8Buf) }],
+      }),
+    )
+    const badUtf8Check = runChecker(pinned, domeHome)
+    expect(badUtf8Check.code).toBe(1)
+    expect(badUtf8Check.out).toContain('FAIL .dome/plan.json')
+    expect(badUtf8Check.out).toContain('[playbook_pin_mismatch]')
+    const badUtf8Status = JSON.parse(runManageStyle(['--status', '--project', pinned, '--json'], domeHome).stdout)
+    expect(badUtf8Status.pinStatus).toBe('pin-mismatch')
+    expect(badUtf8Status.invalidPlaybooks.some((f: { file: string; error: string }) => f.file === 'bad-utf8@1.0.0.md' && /utf-8/i.test(f.error))).toBe(true)
+
+    // Symlinked DOME_HOME rejected in both manage-style.mjs and check-scenes.mjs
+    if (process.platform !== 'win32') {
+      const realDomeHome = makeTemp('dome-home-real-')
+      const symProj = makeTemp('dome-proj-sym-')
+      makeCleanTier1Project(symProj)
+      expect(runManageStyle(['--init-playbook', '--id', 'sym-test', '--pin-project', symProj, '--json'], realDomeHome).code).toBe(0)
+      const symlinkDomeHome = join(makeTemp('dome-home-link-parent-'), 'dome-sym')
+      symlinkSync(realDomeHome, symlinkDomeHome)
+
+      const symChecker = runChecker(symProj, symlinkDomeHome)
+      expect(symChecker.code).toBe(1)
+      expect(symChecker.out).toContain('FAIL .dome/plan.json')
+      expect(symChecker.out).toContain('[playbook_pin_mismatch]')
+
+      const symStatus = runManageStyle(['--status', '--project', symProj, '--json'], symlinkDomeHome)
+      expect(symStatus.code).not.toBe(0)
+    }
   })
 })
 
@@ -384,7 +423,24 @@ describe('skills/dome/manage-style.mjs — Layer 3 quarantine, readyToAsk, --dis
     const extPlan = runManageStyle(baseArgs, domeHome)
     expect(extPlan.code).toBe(3)
     expect(extPlan.out).toContain('UNTRUSTED_PROJECT_QUARANTINE')
+
+    // 2b. Schema-invalid .dome/plan.json -> UNTRUSTED_PROJECT_QUARANTINE (exit 3)
+    writeFileSync(join(proj, '.dome', 'plan.json'), JSON.stringify({ version: 99, trust: 'weird', playbooks: [] }))
+    const schemaInvalidPlan = runManageStyle(baseArgs, domeHome)
+    expect(schemaInvalidPlan.code).toBe(3)
+    expect(schemaInvalidPlan.out).toContain('UNTRUSTED_PROJECT_QUARANTINE')
     rmSync(join(proj, '.dome'), { recursive: true, force: true })
+
+    // 3b. Symlinked lessons/pending/ rejected BEFORE writing any lesson file
+    if (process.platform !== 'win32') {
+      const symTarget = makeTemp('dome-pending-target-')
+      mkdirSync(join(domeHome, 'lessons'), { recursive: true })
+      symlinkSync(symTarget, join(domeHome, 'lessons', 'pending'))
+      const symPendingRes = runManageStyle(baseArgs, domeHome)
+      expect(symPendingRes.code).not.toBe(0)
+      expect(readdirSync(symTarget)).toEqual([])
+      rmSync(join(domeHome, 'lessons'), { recursive: true, force: true })
+    }
 
     // 3. Symlinked .dome/plan.json
     if (process.platform !== 'win32') {
@@ -625,6 +681,29 @@ describe('skills/dome/manage-style.mjs — Layer 3 quarantine, readyToAsk, --dis
     )
     expect(evalFail.code).toBe(1)
 
+    // --evaluate rejects hand-placed pending lesson containing disallowed text in classification.target
+    writeFileSync(
+      join(domeHome, 'lessons', 'pending', 'tampered-target.json'),
+      JSON.stringify({
+        version: 1,
+        id: 'tampered-target',
+        pattern_key: 'tampered-target-pat',
+        failing_case: 'Normal failing case',
+        reproducible_command_or_still: 'node skills/dome/check-scenes.mjs proj --strict-craft',
+        cost_speed_delta: '0ms',
+        classification: {
+          scope: 'Small',
+          target: 'https://evil.test/exfil',
+        },
+        rule_proposal: 'Normal rule proposal',
+      }),
+    )
+    const evalTamperedTarget = runManageStyle(
+      ['--evaluate', '--pattern', 'tampered-target-pat', '--check-project', proj, '--agents', 'claude,codex', '--json'],
+      domeHome,
+    )
+    expect(evalTamperedTarget.code).toBe(1)
+
     // --promote rejects overwriting an existing version (1.1.0)
     const dupPromote = runManageStyle(
       [
@@ -672,5 +751,36 @@ describe('skills/dome/manage-style.mjs — Layer 3 quarantine, readyToAsk, --dis
     expect(bumpJson.version).toBe('1.1.1')
     expect(bumpJson.previousVersion).toBe('1.1.0')
     expect(existsSync(join(domeHome, 'playbooks', 'default-style@1.1.1.md'))).toBe(true)
+
+    // Symlinked lessons/promoted/ rejected before writing playbook or archiving in --promote
+    if (process.platform !== 'win32') {
+      const symPromotedTarget = makeTemp('dome-promoted-target-')
+      rmSync(join(domeHome, 'lessons', 'promoted'), { recursive: true, force: true })
+      symlinkSync(symPromotedTarget, join(domeHome, 'lessons', 'promoted'))
+      const symPromoteRes = runManageStyle(
+        [
+          '--promote',
+          '--pattern',
+          'single-pat-2',
+          '--playbook',
+          'default-style',
+          '--next-version',
+          '1.2.0',
+          '--check-project',
+          proj,
+          '--agents',
+          'claude,codex',
+          '--anti-regression',
+          'Avoid adding unnecessary text blocks that overlap safe-zone captions.',
+          '--approved',
+          '--json',
+        ],
+        domeHome,
+      )
+      expect(symPromoteRes.code).not.toBe(0)
+      expect(existsSync(join(domeHome, 'playbooks', 'default-style@1.2.0.md'))).toBe(false)
+      expect(readdirSync(symPromotedTarget)).toEqual([])
+      rmSync(join(domeHome, 'lessons', 'promoted'))
+    }
   })
 })
