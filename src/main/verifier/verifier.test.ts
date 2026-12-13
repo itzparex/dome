@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -703,4 +704,77 @@ export function renderFrame(ctx, s) {
     expect(blankReport.ok).toBe(false)
     expect(blankReport.issues).toContainEqual(expect.objectContaining({ code: 'blank_frame', target: 's1.json' }))
   }, 60_000)
+})
+
+describe('verifyProject — ADR 0010 .dome/plan.json pinning and DOME_HOME forwarding', () => {
+  const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+  const makePlaybook = (id: string, version: string, lane = 'standard', body = '# Verifier PB\n\nBody\n') => {
+    const contentSha = sha256(Buffer.from(body, 'utf8'))
+    const raw = `---\nid: ${id}\nversion: ${version}\ncontent_sha256: ${contentSha}\nlane: ${lane}\ndependencies: ["tier1-json"]\n---\n${body}`
+    return { raw, fileSha256: sha256(Buffer.from(raw, 'utf8')) }
+  }
+
+  it('verifies valid pins with domeHome, flags plan_invalid and playbook_pin_mismatch, and forwards DOME_HOME while deduplicating checker .dome/plan.json fails', async () => {
+    const dir = tempDir('dome-verify-plan-proj-')
+    const domeHome = tempDir('dome-verify-plan-home-')
+    const pb = makePlaybook('screen-share-promo', '1.0.0')
+    mkdirSync(join(domeHome, 'playbooks'), { recursive: true })
+    writeFileSync(join(domeHome, 'playbooks', 'screen-share-promo@1.0.0.md'), pb.raw, 'utf8')
+
+    writeFileSync(join(dir, 'scene-1.json'), JSON.stringify(jsonScene()))
+    writeProject(dir, { scenes: ['scene-1.json'] })
+
+    mkdirSync(join(dir, '.dome'), { recursive: true })
+    writeFileSync(
+      join(dir, '.dome', 'plan.json'),
+      JSON.stringify({
+        version: 1,
+        lane: 'standard',
+        playbooks: [{ id: 'screen-share-promo', version: '1.0.0', sha256: pb.fileSha256 }],
+      }),
+    )
+
+    const validReport = await verifyProject(dir, { domeHome })
+    expect(validReport.ok).toBe(true)
+    expect(validReport.issues).toEqual([])
+
+    // 1-byte tamper -> playbook_pin_mismatch
+    writeFileSync(join(domeHome, 'playbooks', 'screen-share-promo@1.0.0.md'), `${pb.raw}\n`, 'utf8')
+    const tamperReport = await verifyProject(dir, { domeHome })
+    expect(tamperReport.ok).toBe(false)
+    expect(tamperReport.issues).toContainEqual(
+      expect.objectContaining({ code: 'playbook_pin_mismatch', target: '.dome/plan.json' }),
+    )
+
+    // Forward DOME_HOME into checker subprocess and deduplicate FAIL .dome/plan.json from Step 5
+    cpSync(HELLO_HTML, join(dir, 'hello.html'))
+    writeProject(dir, { scenes: ['hello.html'] })
+    const envOutputFile = join(dir, 'checker-env.json')
+    const stubChecker = join(dir, 'stub-checker.mjs')
+    writeFileSync(
+      stubChecker,
+      `import { writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(envOutputFile)}, JSON.stringify({ domeHome: process.env.DOME_HOME }))
+console.log('FAIL .dome/plan.json')
+console.log('  duplicate checker failure')
+console.log('1 failed')
+process.exit(1)
+`,
+    )
+    const dedupReport = await verifyProject(dir, { domeHome, checkerPath: stubChecker })
+    expect(dedupReport.ok).toBe(false)
+    expect(JSON.parse(readFileSync(envOutputFile, 'utf8'))).toEqual({ domeHome })
+    expect(dedupReport.issues.filter((i) => i.target === '.dome/plan.json')).toHaveLength(1)
+    expect(dedupReport.issues.some((i) => i.code === 'scene_check_failed' && i.target === '.dome/plan.json')).toBe(false)
+
+    // Symlinked .dome/plan.json -> plan_invalid
+    const outsidePlan = join(domeHome, 'outside-plan.json')
+    writeFileSync(outsidePlan, JSON.stringify({ version: 1, playbooks: [] }))
+    rmSync(join(dir, '.dome', 'plan.json'))
+    symlinkSync(outsidePlan, join(dir, '.dome', 'plan.json'))
+    writeProject(dir, { scenes: ['scene-1.json'] })
+    const symReport = await verifyProject(dir, { domeHome })
+    expect(symReport.ok).toBe(false)
+    expect(symReport.issues).toContainEqual(expect.objectContaining({ code: 'plan_invalid', target: '.dome/plan.json' }))
+  })
 })

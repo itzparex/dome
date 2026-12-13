@@ -1,6 +1,6 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { AGENTS, allPass, ffmpegNewEnough, ffmpegVersion, findAgent, findAgents, findOnPath, hashFolder, installSkill, mergePath, runChecks, skillState, withInstallDirs, type Checks } from './setup-checks'
 import { DEFAULT_WHISPER_MODEL, getWhisperPaths } from './whisper/whisper-setup'
@@ -214,3 +214,44 @@ it('detects optional sculta CLI on PATH without changing allPass', async () => {
     else process.env[pathKey] = prevPath
   }
 }, 20_000)
+
+it('ADR 0010 Proof #1: keeps hashFolder("skills/dome") and skillState current and bit-identical when playbooks and pending lessons mutate', () => {
+  const realSkillDir = resolve('skills/dome')
+  const fakeHome = folder()
+  const installedSkillDir = join(fakeHome, '.claude', 'skills', 'dome')
+  const tempDomeHome = join(fakeHome, '.dome')
+
+  const baselineHash = hashFolder(realSkillDir)
+  expect(baselineHash).toMatch(/^[0-9a-f]{64}$/)
+
+  installSkill(realSkillDir, installedSkillDir)
+  expect(skillState(realSkillDir, installedSkillDir)).toBe('current')
+  expect(hashFolder(installedSkillDir)).toBe(baselineHash)
+
+  // Create Layer 2 playbook and Layer 3 pending lesson inside tempDomeHome
+  const playbooksDir = join(tempDomeHome, 'playbooks')
+  const pendingDir = join(tempDomeHome, 'lessons', 'pending')
+  const promotedDir = join(tempDomeHome, 'lessons', 'promoted')
+  mkdirSync(playbooksDir, { recursive: true })
+  mkdirSync(pendingDir, { recursive: true })
+  mkdirSync(promotedDir, { recursive: true })
+
+  const playbookPath = join(playbooksDir, 'kinetic-typography@1.0.0.md')
+  const pendingLessonPath = join(pendingDir, 'lesson-001.json')
+  writeFileSync(playbookPath, '---\nid: kinetic-typography\nversion: 1.0.0\n---\n# Initial\n')
+  writeFileSync(pendingLessonPath, JSON.stringify({ id: 'lesson-001', failing_case: 'overlap' }))
+
+  expect(hashFolder(realSkillDir)).toBe(baselineHash)
+  expect(hashFolder(installedSkillDir)).toBe(baselineHash)
+  expect(skillState(realSkillDir, installedSkillDir)).toBe('current')
+
+  // Edit playbook and lesson, add new playbook version, and promote pending lesson
+  writeFileSync(playbookPath, '---\nid: kinetic-typography\nversion: 1.0.0\n---\n# Edited\n')
+  writeFileSync(join(playbooksDir, 'kinetic-typography@1.1.0.md'), '---\nid: kinetic-typography\nversion: 1.1.0\n---\n# V2\n')
+  writeFileSync(pendingLessonPath, JSON.stringify({ id: 'lesson-001', failing_case: 'overlap-v2' }))
+  renameSync(pendingLessonPath, join(promotedDir, 'lesson-001.json'))
+
+  expect(hashFolder(realSkillDir)).toBe(baselineHash)
+  expect(hashFolder(installedSkillDir)).toBe(baselineHash)
+  expect(skillState(realSkillDir, installedSkillDir)).toBe('current')
+})

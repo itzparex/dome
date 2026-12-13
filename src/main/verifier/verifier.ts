@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { validateScene, type Scene } from '../../renderer/scene-schema/scene-schema'
 import { parseProject, type Project } from '../../renderer/viewer/project'
 import { frameCount } from '../../renderer/viewer/project-time'
+import { verifyPinnedProjectPlan } from '../adaptive/adaptive-plan'
 import { inspectProject, type AssetsManifest } from '../doctor/doctor'
 import { staysUnder } from '../file-under'
 import { findTier2LimitViolation } from '../scene-sandbox'
@@ -14,6 +15,8 @@ import { readTier2Sources, validateStyleSources } from '../styles/style-gates'
 
 export type VerificationCode =
   | 'multi_resolution_plan'
+  | 'plan_invalid'
+  | 'playbook_pin_mismatch'
   | 'project_invalid'
   | 'tier2_limit_exceeded'
   | 'style_source_gate'
@@ -46,6 +49,7 @@ export type VerificationReport = {
 export type VerifyProjectOptions = {
   produceManifest?: (project: Project, dir: string) => Promise<AssetsManifest | null>
   checkerPath?: string
+  domeHome?: string
 }
 
 type SceneFramesRule = {
@@ -273,9 +277,17 @@ type CheckerRunResult = {
   error?: Error
 }
 
-function runCheckerSubprocess(checkerPath: string, projectDir: string, stillsDir: string): Promise<CheckerRunResult> {
+function runCheckerSubprocess(
+  checkerPath: string,
+  projectDir: string,
+  stillsDir: string,
+  domeHome?: string,
+): Promise<CheckerRunResult> {
   return new Promise((resolvePromise) => {
     const env: NodeJS.ProcessEnv = { ...process.env }
+    if (domeHome !== undefined) {
+      env.DOME_HOME = domeHome
+    }
     // E2E ready-env sets HOME/USERPROFILE to a temp folder, which causes Chrome/Edge in check-scenes.mjs to fail on Windows.
     try {
       const realHome = userInfo().homedir
@@ -482,6 +494,18 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
   }
   if (tier2Violation) {
     return { ok: false, manifest: null, issues }
+  }
+
+  const planCheck = await verifyPinnedProjectPlan(dir, { domeHome: opts?.domeHome })
+  if (!planCheck.ok) {
+    for (const iss of planCheck.issues) {
+      issues.push({
+        code: iss.code,
+        target: '.dome/plan.json',
+        ...(iss.path !== undefined ? { path: iss.path } : {}),
+        message: iss.message,
+      })
+    }
   }
 
   // 2. Ingest / Doctor Manifest layer
@@ -701,7 +725,7 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
     } else {
       const stillsDir = await mkdtemp(join(tmpdir(), 'dome-verify-stills-'))
       try {
-        const result = await runCheckerSubprocess(checkerPath, dir, stillsDir)
+        const result = await runCheckerSubprocess(checkerPath, dir, stillsDir, opts?.domeHome)
         const combined = `${result.stdout}\n${result.stderr}`
         if (result.error || result.signal || result.exitCode === 2) {
           issues.push({
@@ -715,6 +739,7 @@ export async function verifyProject(dir: string, opts?: VerifyProjectOptions): P
           const parsedFails = parseCheckerFailures(combined)
           for (const fail of parsedFails) {
             if (fail.target.toLowerCase().endsWith('.json')) continue
+            if (fail.target === '.dome/plan.json') continue
             if (fail.target === 'project.json' && /\[style_source_gate\]/.test(fail.message)) continue
             if (fail.target.startsWith('audio ')) {
               const audioFile = fail.target.slice(6)

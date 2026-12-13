@@ -4,6 +4,7 @@
 // never read a second time and a missing one is never replaced with a { media: [] } fallback.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { verifyPinnedProjectPlan } from '../adaptive/adaptive-plan'
 import { inspectProject, type AssetsManifest } from '../doctor/doctor'
 import { staysUnder } from '../file-under'
 import { ingestProject } from '../ingest'
@@ -80,8 +81,15 @@ async function readTier1Scenes(dir: string): Promise<readonly unknown[]> {
 export async function validateProjectExport(
   dir: string,
   produce: ManifestSource = ingestProject,
-  opts?: { target?: Size; allowProxy?: boolean },
+  opts?: { target?: Size; allowProxy?: boolean; domeHome?: string },
 ): Promise<{ validated: number }> {
+  const planCheck = await verifyPinnedProjectPlan(dir, { domeHome: opts?.domeHome })
+  if (!planCheck.ok) {
+    throw new Error(
+      `Cannot export: ${planCheck.issues.map((i) => `${i.target} [${i.code}]: ${i.message}`).join('; ')}`,
+    )
+  }
+
   const result = await validateProjectScenes({ dir, produceManifest: produce, readScenes: readTier1Scenes, validate: validateScene })
   if (!result.ok) {
     if (result.exitCode === 2) throw new Error('Cannot export: the Project manifest is missing. Reopen the Project or run Doctor, then try again.')
