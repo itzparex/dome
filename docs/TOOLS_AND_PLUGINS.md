@@ -150,30 +150,36 @@ This is the complete inventory of every file inside `skills/dome/` (copied to `~
 10. **`render-3d.mjs`** — *Standalone 3D Asset & Cutout Helper (Node `.mjs` script).*
     - **How DOME uses it:** Probes `sculta` availability (`--probe`), copies `vendor/three-gltf.bundle.js` offline (`--copy-vendor`), runs `sculta lint --json` + `--strict --scene` builds to `.glb`, `.svg` blueprints, and transparent RGBA `.png` cutouts (`--cutout` / `--views`), and optimizes heavy meshes (`--optimize-mesh --decimate --mat`).
     - **How it improves your video:** Delivers watertight 3D models, exploded views, and transparent 3D angle cutouts when earned—and gracefully falls back when `sculta` isn't installed.
-11. **`dome-video-stand-in.js`** — *Offline `domeVideo` Check Stand-In (Browser JS).*
+11. **`manage-style.mjs`** — *Adaptive Playbook & Lesson CLI (Node `.mjs` script).*
+    - **How DOME uses it:** Reads and verifies per-Project `.dome/plan.json` pins against versioned style playbooks in `~/.dome/playbooks/<id>@<semver>.md`, locks older Projects (`C3`) until you confirm `--upgrade`, logs repeatable improvements from trusted local Projects into `~/.dome/lessons/pending/` (quarantining external/untrusted Projects and secrets), and gates offline multi-CLI evaluation and `--approved` playbook promotion.
+    - **How it improves your video:** Lets DOME remember your preferred look, pacing, and caption taste across new videos without silently altering older Projects or weakening safety guardrails.
+12. **`dome-video-stand-in.js`** — *Offline `domeVideo` Check Stand-In (Browser JS).*
     - **How DOME uses it:** Injected automatically by `check-scenes.mjs` during headless still checks so Tier 2 Scenes using `/dome-video.js` seek `<video>` deterministically outside DOME's main player.
     - **How it improves your video:** Ensures video-textured Tier 2 Scenes (`openVideo` / `domeVideo`) pass full visual still checks before opening DOME.
-12. **`starter-2d.html`** — *Minimal ADR 0001 2D Canvas Starter (HTML).*
+13. **`starter-2d.html`** — *Minimal ADR 0001 2D Canvas Starter (HTML).*
     - **How DOME uses it:** Clean reference template showing `window.TOTAL`, `window.ready`, `?t=`/`?scale=` handling, and deterministic `window.renderAt(t)` for standalone `.html` Scenes.
     - **How it improves your video:** Guarantees custom HTML Scenes render identically at preview and export scale.
-13. **`references/director-anatomy.md`** — *Editorial Mini-Bible & 7 Craft Laws (Markdown).*
+14. **`references/director-anatomy.md`** — *Editorial Mini-Bible & 7 Craft Laws (Markdown).*
     - **How DOME uses it:** Read before Scene 1 to lock palette (`>= 3.0` WCAG contrast), single `caption.preset`, type scale, 8-part story arc, and the 7 Anti-Slop Craft Laws (`Phrase-Boundary Cut`, `Single-Focal-Text`, `Adjacency Anti-Clone`, `Tight Caption Lifecycle`, `Visual Breathing Quota`, `Hero-Only Tier 2`, `Anti-Metronome & Dynamic Mix`).
     - **How it improves your video:** Gives every video editorial rhythm, clean negative space (`>= 25%`), and zero sloppy template repetition.
-14. **`references/recipes-product-demo.md`** — *Product, UI & Website Launch Recipes (Markdown).*
+15. **`references/recipes-product-demo.md`** — *Product, UI & Website Launch Recipes (Markdown).*
     - **How DOME uses it:** Provides 5 concrete structures (`SaaS / Product Launch`, `Before vs. After Breakdown`, `Step-by-Step Walkthrough`, `Changelog / What's New Drop`, and `Website URL -> Product Launch Video`) with composition layouts and 3-point Critic Checklists.
     - **How it improves your video:** Keeps product UI readable and well-paced instead of cramped screen dumps.
-15. **`references/recipes-social-voice.md`** — *Talking-Head, Reframe & Voice Recipes (Markdown).*
+16. **`references/recipes-social-voice.md`** — *Talking-Head, Reframe & Voice Recipes (Markdown).*
     - **How DOME uses it:** Provides 4 structures (`Founder Talking-Head + B-Roll`, `16:9 -> 9:16 Smart Vertical Reframe`, `Podcast / Voice Quote & Kinetic Manifesto`, and `Milestone / Victory Stat Card`) tuned for `9:16` safe zones (`x 90..890, y 260..1420`).
     - **How it improves your video:** Keeps captions, callouts, and faces clear of social-app buttons while cutting smoothly on voice beats.
-16. **`references/tier2-hero-patterns.md`** — *Tier 2 Hero Code Recipes (Markdown).*
+17. **`references/tier2-hero-patterns.md`** — *Tier 2 Hero Code Recipes (Markdown).*
     - **How DOME uses it:** Copy-ready templates for the rare `<= 2` Tier 2 slots (`Animated Counter`, `Before/After Diagonal Wipe`, `three.js` `3D Tilted Browser Card`, and `Waveform Visualizer`).
     - **How it improves your video:** Concentrates custom code strictly on high-impact hero moments that earn extra motion polish.
-17. **`references/sculta-3d-recipes.md`** — *3D Taste Gate & Studio 3D Recipes (Markdown).*
+18. **`references/sculta-3d-recipes.md`** — *3D Taste Gate & Studio 3D Recipes (Markdown).*
     - **How DOME uses it:** Read only when `.glb`/`.stl`/`.obj` files or hardware/3D briefs appear; enforces the `"Earn Your 3D"` gate (0% 3D on talking-head cuts, flat `16:9` `PlaneGeometry` for crisp UI screens, no humans/faces) and gives 5 studio recipes (`Tier 1 Cutouts`, `Hinged Device + Live Video`, `Exploded-View Hardware`, `SVG Blueprint -> Solid 3D Wipe`, and `Mesh Optimization & X-Ray Cutaways`).
     - **How it improves your video:** Adds genuine 3D hardware depth only where it helps comprehension, with graceful fallback if `sculta` is absent.
-18. **`vendor/three-gltf.bundle.js`** — *Vendored Offline Three.js + GLTFLoader IIFE (JS).*
+19. **`references/adaptive-style.md`** — *Adaptive Style, Pinning & Budget Guide (Markdown).*
+    - **How DOME uses it:** Explains the optional 4-question taste intake (`--init-playbook`), `.dome/plan.json` pinning (`C3`), external-Project quarantine, the `Yes / Skip / Never` 1-line ask flow after handover, offline evaluation/promotion (`WHAT WOULD MAKE VIDEOS WORSE INSTEAD OF BETTER?`), and `ADR 0010` lane budget caps (`Fast <= $0.50`, `Standard <= $1.50`, `Deep R&D <= $4.00`).
+    - **How it improves your video:** Aligns future videos with your personal style preferences safely while keeping costs, timelines, and older Project exports completely predictable.
+20. **`vendor/three-gltf.bundle.js`** — *Vendored Offline Three.js + GLTFLoader IIFE (JS).*
     - **How DOME uses it:** Copied into `<project>/vendor/` by `render-3d.mjs` so Tier 2 `.html` Scenes load `window.THREE` and `THREE.GLTFLoader` completely offline (over both `dome-scene://` and `file://`).
     - **How it improves your video:** Makes 3D `.glb` product animations work reliably without internet access or CSP violations.
-19. **`vendor/three.LICENSE.txt`** — *Three.js License Notice (`MIT`, Text).*
+21. **`vendor/three.LICENSE.txt`** — *Three.js License Notice (`MIT`, Text).*
     - **How DOME uses it:** Copied alongside `three-gltf.bundle.js` into `<project>/vendor/` so every Project preserves proper MIT attribution.
     - **How it improves your video:** Keeps exported and shared Projects legally clean and self-contained.

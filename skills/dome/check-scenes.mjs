@@ -26,6 +26,7 @@ const STAND_IN = join(HERE, 'dome-video-stand-in.js')
 // The length rule lives here, not inline: the app's viewer and Export count Frames the same way, so a Scene
 // is judged by the Frames it ships. sceneLength is the only source of the band and its rounding.
 const { frameCount, sceneLength, soloSceneLength } = await import('./scene-frames.mjs')
+const { resolveDomeHome, verifyProjectPlan } = await import('./manage-style.mjs')
 const LIMIT = 15_000 // DOME waits this long for window.ready
 const DOME_VIDEO_SCRIPT = /<script\b[^>]*\bsrc\s*=\s*["']\/dome-video\.js(?:\?[^"']*)?["']/i
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mkv', '.webm', '.m4v'])
@@ -59,6 +60,7 @@ try {
 } catch (e) {
   quit(`Cannot access ${dir}: ${e.message}`)
 }
+const domeHome = resolveDomeHome()
 
 let project
 try {
@@ -1686,6 +1688,15 @@ if (projectErrors.length) {
   failed++
   console.log('FAIL project.json')
   for (const e of projectErrors) console.log(`  ${e}`)
+}
+
+const planCheck = verifyProjectPlan(dir, domeHome)
+if (!planCheck.ok) {
+  failed++
+  console.log('FAIL .dome/plan.json')
+  for (const err of planCheck.errors) {
+    console.log(`  [${err.code}] ${err.message}`)
+  }
 }
 
 const craftWarnings = collectAntiSlopCraftWarnings()
