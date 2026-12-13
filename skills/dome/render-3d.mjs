@@ -206,6 +206,17 @@ function resolveRealProjectDir(rawDir) {
   return realRoot
 }
 
+const RESERVED_PROJECT_DIRS = new Set(['.dome', '.dome-cache'])
+
+function assertRealTargetNotInReservedDir(realRoot, realTarget, label) {
+  if (!staysUnder(realRoot, realTarget)) return
+  const relFromProject = realTarget.slice(realRoot.length).replace(/^[/\\]+/, '')
+  const relSegs = relFromProject.split(/[/\\]/).filter(Boolean)
+  if (relSegs.some((s) => RESERVED_PROJECT_DIRS.has(s.toLowerCase()))) {
+    throw new UsageError(`${label} cannot point inside .dome/ or .dome-cache/`)
+  }
+}
+
 function assertRelativeInProjectPath(raw, label) {
   if (typeof raw !== 'string') {
     throw new UsageError(`${label} must be a non-empty relative path inside the Project folder`)
@@ -221,7 +232,7 @@ function assertRelativeInProjectPath(raw, label) {
     throw new UsageError(`${label} ${JSON.stringify(raw)} must stay inside the Project folder`)
   }
   const parts = trimmed.split('/')
-  if (parts.some((seg) => !seg || seg === '.' || seg === '..' || seg.toLowerCase() === '.dome' || seg.toLowerCase() === '.dome-cache')) {
+  if (parts.some((seg) => !seg || seg === '.' || seg === '..' || RESERVED_PROJECT_DIRS.has(seg.toLowerCase()))) {
     throw new UsageError(`${label} ${JSON.stringify(raw)} must stay inside the Project folder (and outside .dome/)`)
   }
   return trimmed
@@ -248,11 +259,13 @@ function resolveContainedInputFile(realRoot, raw, label) {
     if (!staysUnder(realRoot, realCur) || pathCompareKey(realCur) === pathCompareKey(realRoot)) {
       throw new UsageError(`${label} "${rel}" escapes the Project folder`)
     }
+    assertRealTargetNotInReservedDir(realRoot, realCur, label)
     if (lst && !lst.isFile() && !lst.isDirectory() && !lst.isSymbolicLink()) {
       throw new UsageError(`${label} "${rel}" has unsupported file type`)
     }
   }
   const finalReal = realpathSync(cur)
+  assertRealTargetNotInReservedDir(realRoot, finalReal, label)
   if (!statSync(finalReal, { throwIfNoEntry: false })?.isFile()) {
     throw new UsageError(`${label} "${rel}" is not a regular file`)
   }
@@ -276,6 +289,7 @@ function resolveContainedOutputPath(realRoot, raw, label, expectDir = false) {
         if (!staysUnder(realRoot, target)) {
           throw new UsageError(`${label} "${rel}" escapes the Project folder`)
         }
+        assertRealTargetNotInReservedDir(realRoot, target, label)
         return { rel, abs: target }
       }
       throw new UsageError(`${label} "${rel}" cannot be inspected: ${err.message}`)
@@ -289,6 +303,7 @@ function resolveContainedOutputPath(realRoot, raw, label, expectDir = false) {
     if (!staysUnder(realRoot, realCur) || pathCompareKey(realCur) === pathCompareKey(realRoot)) {
       throw new UsageError(`${label} "${rel}" escapes the Project folder`)
     }
+    assertRealTargetNotInReservedDir(realRoot, realCur, label)
     if (lst.isSymbolicLink()) {
       const targetStat = statSync(realCur, { throwIfNoEntry: false })
       if (!targetStat) throw new UsageError(`${label} "${rel}" has broken symlink`)
@@ -316,7 +331,7 @@ function resolveQuadOutputPath(realRoot, raw) {
     // Check if relative path starts with .. or hits .dome when resolved against project vs cwd
     const normalized = trimmed.replace(/^\.\//, '')
     const segs = normalized.split('/')
-    if (segs.some((s) => s.toLowerCase() === '.dome' || s.toLowerCase() === '.dome-cache')) {
+    if (segs.some((s) => RESERVED_PROJECT_DIRS.has(s.toLowerCase()))) {
       throw new UsageError(`--quad ${JSON.stringify(raw)} cannot write inside .dome/`)
     }
   }
@@ -338,13 +353,7 @@ function resolveQuadOutputPath(realRoot, raw) {
     throw new UsageError(`--quad path "${raw}" cannot be resolved: ${err.message}`)
   }
   const realTarget = join(realBase, ...missing)
-  if (staysUnder(realRoot, realTarget)) {
-    const relFromProject = realTarget.slice(realRoot.length).replace(/^[/\\]+/, '')
-    const relSegs = relFromProject.split(/[/\\]/).filter(Boolean)
-    if (relSegs.some((s) => s.toLowerCase() === '.dome' || s.toLowerCase() === '.dome-cache')) {
-      throw new UsageError(`--quad ${JSON.stringify(raw)} cannot write inside .dome/`)
-    }
-  }
+  assertRealTargetNotInReservedDir(realRoot, realTarget, '--quad')
   if (statSync(realTarget, { throwIfNoEntry: false })?.isDirectory()) {
     throw new UsageError(`--quad "${raw}" points to a directory`)
   }

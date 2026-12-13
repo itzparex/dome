@@ -2,7 +2,7 @@
 
 This guide explains every helper program, library, font, and skill file that powers **DOME** in plain, everyday English—what it does, **how DOME uses it**, **how it improves your video**, and **how to install or check it** without guessing.
 
-> **No silent background installs:** DOME never runs hidden package downloads (`npm install`, `brew`, or installers) behind your back. When an optional tool is missing, DOME either falls back gracefully or gives you a 1-click **Ask Agent** / **Copy Prompt** button inside **Settings > Setup** (and in the launch **Setup** window) so your chosen AI runs the setup only when you say so.
+> **No silent background installs:** DOME never runs hidden package downloads (`npm install`, `brew`, or installers) behind your back. When an optional tool is missing, DOME either falls back gracefully or lets you run it yourself or ask your AI: the launch **Setup** window offers **Run**, **Copy**, and **Copy Prompt** for required tools, while **Settings > Setup** (`Install optional tools with AI`) provides **Ask Agent** and **Copy Prompt** for optional upgrades only when you say so.
 
 ---
 
@@ -23,7 +23,7 @@ This guide explains every helper program, library, font, and skill file that pow
 - **How it improves your video:** Keeps video and audio synced without drift, smooths uneven phone/screen recordings to crisp 30 or 60 fps, ducks music automatically when someone speaks, and exports reliable H.264 MP4 files.
 - **How to install or verify:**
   1. Open DOME. If `ffmpeg` is missing, the launch **Setup** window stops and shows your computer's install command (`brew install ffmpeg` on Mac, `winget install Gyan.FFmpeg` on Windows, `sudo apt install ffmpeg` on Linux).
-  2. Click **Run** on the `ffmpeg` row (or click **Copy Prompt** / **Ask Agent** if an AI agent is already installed), then click **Re-check**.
+  2. Click **Run** on the `ffmpeg` row (or click **Copy Prompt** if an AI agent is already installed to copy the setup prompt), then click **Re-check**.
   3. To verify manually in a terminal: run `ffmpeg -version` and confirm the version number is `4.4` or newer.
 
 ### 2. `ffprobe`
@@ -47,7 +47,7 @@ DOME works with six terminal AI coding agents. You only need **at least one** in
 - **How to install or verify:**
   1. In the launch **Setup** window, open the dropdown on the Agent row to choose any of the six agents (`Claude Code`, `Antigravity CLI`, `Codex`, `OpenCode`, `Grok CLI`, or `Cursor Agent`).
   2. Click **Copy** or **Run** to run the official installer, then click **Re-check**.
-  3. Already inside DOME? Open **Settings > General > Default AI agent** to switch which agent opens when you click **Send** or **Ask Agent**.
+  3. Already inside DOME? Open **Settings > General > Default AI agent** to choose which agent opens when you click **Send** / **Hand off** in the editor or **Ask Agent** under **Settings > Setup** (**Install optional tools with AI**).
 
 ### 4. `Google Chrome` / `Microsoft Edge`
 - **Role / License:** Desktop web browsers (required external apps; Edge ships built-in on Windows).
@@ -68,7 +68,7 @@ DOME works with six terminal AI coding agents. You only need **at least one** in
 - **How to install or verify:**
   1. Open **Settings > Setup** and scroll to **Local captions (Whisper)**.
   2. On Windows, click the action button once to download and SHA-256-verify `whisper-cli.exe` and `ggml-base.en.bin`. On Mac, click the button to run `brew install whisper-cpp`, then click again to download the 141 MB model (never blocks editing if skipped).
-  3. You can also use **Ask Agent** / **Copy Prompt** in **Settings > Setup** so your agent checks or installs it for you.
+  3. You can also use **Ask Agent** or **Copy Prompt** under **Settings > Setup** -> **Install optional tools with AI** so your agent checks or installs it for you.
 
 ### 7. `DOME skill` (`~/.claude/skills/dome`)
 - **Role / License:** The installed copy of DOME's `skills/dome/` folder inside your user home (`MIT`, optional helper for Claude Code).
@@ -81,8 +81,8 @@ DOME works with six terminal AI coding agents. You only need **at least one** in
 - **How DOME uses it:** When installed on `PATH` (or in `~/.npm-global/bin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/usr/local/bin`), `skills/dome/render-3d.mjs` calls external `sculta` to validate geometry (`sculta lint --json` for intersections/floating parts), build strict watertight `.glb` models, export dimensioned `.svg` engineering blueprints, optimize heavy user `.glb`/`.stl`/`.obj` drops (`--optimize-mesh`), and render transparent RGBA PNG cutouts (`--cutout` / `--views`). If `sculta` is not installed, `render-3d.mjs` exits cleanly with `SCULTA_NOT_INSTALLED` (`4`) and DOME silently falls back to offline `three-gltf.bundle.js` primitives or 2D Scenes—never nagging mid-video.
 - **How it improves your video:** Adds real hard-surface 3D props (hinged laptops/devices, exploded hardware assemblies, engineering blueprint-to-solid wipes, X-ray cutaways, and crisp 3D angle cutouts) whenever a product or hardware brief earns 3D—while keeping talking-head cuts distraction-free.
 - **How to install or verify:**
-  1. Open **Settings > Setup** and look for the optional **3D engine (Sculta)** row, or run `node skills/dome/render-3d.mjs --probe --json`.
-  2. Click **Ask Agent** / **Copy Prompt** in **Settings > Setup** to let your AI agent run `npm install -g sculta-3d` with your permission, or run `npm install -g sculta-3d` yourself in a terminal and check `sculta --version`.
+  1. Open **Settings > Setup** to inspect **Sculta 3D** under **Encoder and tools**, then scroll to the **3D modeling (Sculta)** card (**Sculta 3D CAD engine**) and click **Install Sculta 3D** to open a terminal running `npm install -g sculta-3d`—or run `node skills/dome/render-3d.mjs --probe --json` in a terminal.
+  2. You can also click **Ask Agent** or **Copy Prompt** in **Settings > Setup** (**Install optional tools with AI** -> *Let your AI install optional upgrades*) to let your AI agent run `npm install -g sculta-3d` with your permission, or run it yourself and check `sculta --version`.
 
 ---
 

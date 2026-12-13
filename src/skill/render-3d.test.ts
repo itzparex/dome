@@ -130,9 +130,16 @@ describe('skills/dome/render-3d.mjs — probe, vendor copy, missing sculta & con
     writeFileSync(join(proj, 'ok.sculta'), 'a = box(1, 1, 1)\n')
     writeFileSync(join(proj, 'raw.glb'), 'placeholder')
     mkdirSync(join(proj, '.dome'), { recursive: true })
+    mkdirSync(join(proj, '.dome-cache'), { recursive: true })
+    writeFileSync(join(proj, '.dome', 'secret.sculta'), 'a = box(1, 1, 1)\n')
+    writeFileSync(join(proj, '.dome', 'secret.glb'), 'placeholder')
     if (process.platform !== 'win32') {
       symlinkSync(outsideScript, join(proj, 'escape.sculta'))
       symlinkSync(outside, join(proj, 'escape-dir'))
+      symlinkSync(join(proj, '.dome', 'secret.sculta'), join(proj, 'sneaky.sculta'))
+      symlinkSync(join(proj, '.dome', 'secret.glb'), join(proj, 'sneaky.glb'))
+      symlinkSync(join(proj, '.dome'), join(proj, 'sneaky-dir'))
+      symlinkSync(join(proj, '.dome-cache'), join(proj, 'sneaky-cache'))
     }
 
     const badCases: string[][] = [
@@ -149,6 +156,10 @@ describe('skills/dome/render-3d.mjs — probe, vendor copy, missing sculta & con
       badCases.push(
         ['--project', proj, '--script', 'escape.sculta', '--glb', 'a.glb'],
         ['--project', proj, '--script', 'ok.sculta', '--glb', 'escape-dir/a.glb'],
+        ['--project', proj, '--script', 'sneaky.sculta', '--glb', 'a.glb'],
+        ['--project', proj, '--optimize-mesh', 'sneaky.glb', '--glb', 'a.glb'],
+        ['--project', proj, '--script', 'ok.sculta', '--glb', 'sneaky-dir/out.glb'],
+        ['--project', proj, '--script', 'ok.sculta', '--cutout', 'sneaky-cache/out.png'],
       )
     }
 
