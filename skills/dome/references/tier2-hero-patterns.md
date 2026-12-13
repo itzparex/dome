@@ -102,7 +102,7 @@ export function renderFrame(ctx, state) {
 
 ## 3. `three.js` 3D Tilted Browser Card (`.html`)
 
-Copy `node_modules/three/build/three.cjs` into the Project folder (`vendor/three.bundle.js`) wrapped as `(function(){var exports={}; /* three.cjs */; window.THREE=exports})()` — **zero remote CDN URLs** (`dome-scene://scene` CSP blocks all network traffic).
+Copy the offline MIT `three.js` + `GLTFLoader` vendor bundle into `<project>/vendor/` via `node <this skill folder>/render-3d.mjs --project <project folder> --copy-vendor` — **zero remote CDN URLs** (`dome-scene://scene` CSP blocks all network traffic). For custom CAD `.glb` models, hinged devices, and exploded views, read [sculta-3d-recipes.md](sculta-3d-recipes.md).
 
 ```html
 <!doctype html>
@@ -110,7 +110,7 @@ Copy `node_modules/three/build/three.cjs` into the Project folder (`vendor/three
   <head><meta charset="UTF-8" /></head>
   <body style="margin:0;background:#0f172a">
     <canvas id="c" width="1080" height="1920"></canvas>
-    <script src="vendor/three.bundle.js"></script>
+    <script src="vendor/three-gltf.bundle.js"></script>
     <script>
       const c = document.getElementById('c')
       const W = 1080, H = 1920

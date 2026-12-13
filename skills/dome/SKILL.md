@@ -50,6 +50,7 @@ If `project.json` already exists (`Major` edit scope), confirm what the user wan
      - **Frame band:** Every Scene runs `2–6 s` in rendered Frames (`60–180` Frames at 30 fps; `120–360` Frames at 60 fps; `scene_length`).
      - **Solo floor:** With symmetric `crossfade` `transitions`, each Scene's solo time (`duration - overlapIn - overlapOut`) MUST stay `>= 2 s` (`>= 60` solo Frames at 30 fps; `>= 120` at 60 fps; `soloSceneLength` / `solo_scene_length`).
      - **Code split (`<= 2` Tier 2 cap):** Use **Tier 1 `.json`** (~85%+ of Scenes) for cards, stills, video/trimStart overlays, callouts, and captions. Reserve **Tier 2** (`.js`/`.mjs` or `.html`, **`<= 2` per video**) strictly for hero motion/3D/custom canvas; read `<this skill folder>/references/tier2-hero-patterns.md` ONLY when spending any Tier 2 slot.
+     - **3D gate (`render-3d.mjs`):** Read `<this skill folder>/references/sculta-3d-recipes.md` ONLY when `.glb`/`.stl`/`.obj` assets exist or the brief fits hard-surface 3D (obey the "Earn Your 3D" taste gate: 0% 3D on talking-head cuts; never ask to install software during a run; if `render-3d.mjs --probe` shows Sculta uninstalled, fall back silently to `vendor/three-gltf.bundle.js` primitives or Tier 1 2D).
 
 4. **project.json.** Write `project.json` inside the Project folder following the contract below.
 
@@ -167,7 +168,7 @@ Keep ~85%+ of Scenes as Tier 1 `.json`. Cap Tier 2 escape-hatch Scenes at **`<= 
 - `<canvas id="c">` sized `2 * Math.round(side * scale / 2)` when using `window.renderAt(t)` (DOME auto-sizes `#c` when `window.renderFrame(ctx, state)` is defined without `window.renderAt`).
 - `window.TOTAL`, `window.renderAt(t)` or `window.renderFrame(ctx, state)`, `window.ready` (`<= 15 s`), optional `window.EVENTS`, `?t=` and `?scale=`.
 - **Video in `.html`:** `<script src="/dome-video.js"></script>`, `const v = domeVideo('speaker.mp4')`, await `v.ready` in `window.ready`, draw `await v.frameAt(t)` (never `<video>`).
-- **`three.js`:** Copy local `three.cjs` wrapped as `(function(){var exports={}; <three.cjs>; window.THREE=exports})()`, use `WebGLRenderer({ alpha: true, preserveDrawingBuffer: true })`, zero CDN URLs; bump `?v=` on shared helper edits.
+- **`three.js`:** Copy `vendor/three-gltf.bundle.js` via `node <this skill folder>/render-3d.mjs --project <project folder> --copy-vendor` (MIT, `GLTFLoader` + `file://` shim, zero CDN URLs), use `WebGLRenderer({ alpha: true, preserveDrawingBuffer: true })`, bump `?v=` on helper edits.
 
 ### Cross-origin Sandbox & Security Boundaries (`dome-scene://scene`)
 
