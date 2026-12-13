@@ -1,6 +1,6 @@
 # 0010 Adaptive skill architecture: immutable kernel, versioned playbooks, and quarantined lesson promotion
 
-Status: Accepted (Rex approved 2026-12-09 — do NOT implement Layer 2/3 until DOME v0.1 Critical & High weaknesses are closed)
+Status: Accepted & Active (Rex approved 2026-12-09; DOME v0.1 Critical & High weaknesses closed 18/18 on 2026-12-10; Rex approved unpausing Layer 2 & Layer 3 on 2026-12-13)
 
 DOME separates agent instructions into three layers: an **immutable constitutional kernel** shipped in `skills/dome/SKILL.md` (`hashFolder`-locked by `src/main/setup-checks.ts`), **versioned creative and technical playbooks** in `~/.dome/playbooks/<id>@<semver>.md` pinned per Project in `.dome/plan.json`, and a **quarantined lesson ledger** in `~/.dome/lessons/pending/` promoted only after deterministic checks, multi-CLI visual evals, and explicit Rex approval.
 
@@ -15,7 +15,7 @@ That design guarantees kernel integrity, but leaves no safe place for creative r
 - **Unrestricted cross-project memory invites prompt poisoning**: shared or downloaded Projects can contain adversarial `notes.json`, `project.json`, or Scene text (ADR 0003, ADR 0004, `fix-notes.md`), which must never write persistent instructions that influence subsequent local Projects.
 - **Unbounded research, swarms, or Tier 2 `.html` escape hatches (`A5`)** burn tokens/wall-clock and erode Tier 1 predictability.
 
-**Sequencing gate:** Rex approved the three-layer architecture and budget/boundary rules on `2026-12-09`, while Layer 2 and Layer 3 implementation remains strictly deferred until all DOME v0.1 Critical and High weaknesses are closed (including hybrid export waveform/audio sync in ADR 0009, ingest/doctor completeness, and cross-platform `pix_fmt` verification in `docs/agents/handoff.md`).
+**Sequencing gate (satisfied 2026-12-10; unpaused 2026-12-13):** Rex approved the three-layer architecture and budget/boundary rules on `2026-12-09`, deferring Layer 2 and Layer 3 until all DOME v0.1 Critical and High weaknesses were closed (including hybrid export waveform/audio sync in ADR 0009, ingest/doctor completeness, and cross-platform `pix_fmt` verification in `docs/agents/handoff.md`). After DOME v0.1 closed all `18/18` Critical & High weaknesses on `2026-12-10`, Rex approved unpausing Layer 2 & Layer 3 on `2026-12-13` (implemented in `src/main/adaptive/adaptive-plan.ts`, `skills/dome/manage-style.mjs`, and `skills/dome/references/adaptive-style.md`, paired with companion `~/.agents/skills/dome-eval-and-promote`).
 
 ## Decision
 
@@ -106,7 +106,7 @@ Runtime agents never write to Layer 1 (`skills/dome/`) or Layer 2 (`~/.dome/play
 - **`setup-checks.ts` Hash Stability:** Because Layer 2 (`~/.dome/playbooks/`) and Layer 3 (`~/.dome/lessons/pending/`) sit outside `skills/dome/`, `hashFolder` and `skillState` (`src/main/setup-checks.ts`) remain `'current'` between app releases without false `'outdated'` prompts or overwrite risk in `installSkill`.
 - **`C3` Determinism:** Pinning `{ id, version, sha256 }` in `.dome/plan.json` keeps re-exports reproducible even as newer `<id>@<semver>.md` playbooks are installed globally. Missing or mismatched hashes fail closed rather than silently substituting an unpinned version.
 - **Goodhart's Law & Aesthetic Evals:** Deterministic checks (`check-scenes.mjs`, `sceneLength`, `soloSceneLength`, `validateScene`, `assertSinglePlanResolution`) guarantee structural validity, whereas automated VLM/aesthetic rubric scores are prone to Goodhart's Law (optimizing proxy density, contrast, or motion clutter at the expense of readability and brief intent). Deterministic checks therefore act as hard gates, automated visual rubrics act only as advisory screening filters across `>= 2` CLIs (`ADR 0008`), and Rex's human review of actual stills/exports remains mandatory before promotion.
-- **Future `dome-eval-and-promote` Companion Skill:** Rex approved the three-layer architecture and budget/boundary rules on `2026-12-09`, while Layer 2 and Layer 3 implementation remains strictly deferred until all DOME v0.1 Critical and High weaknesses are closed. Once all Critical and High weaknesses are closed, a separate companion skill (`dome-eval-and-promote`) will own offline consumption of `~/.dome/lessons/pending/`, execution of unit + multi-CLI visual evals, verification of `Small`/`Major` classification and `sha256` pinning, and preparation of promotion diffs for Rex's sign-off.
+- **`dome-eval-and-promote` Companion Skill & Layer 2/3 Implementation:** Following closure of all `18/18` DOME v0.1 Critical and High weaknesses on `2026-12-10` and Rex's `2026-12-13` unpause approval, Layer 2 and Layer 3 are implemented across `src/main/adaptive/adaptive-plan.ts` (main-process preflight/pin verification), `skills/dome/manage-style.mjs` (CLI for `--status`, `--init-playbook`, `--pin`, `--record-lesson`, `--dismiss`, `--evaluate`, and `--promote`), `skills/dome/references/adaptive-style.md`, and companion `~/.agents/skills/dome-eval-and-promote`, which owns offline consumption of `~/.dome/lessons/pending/`, execution of unit + multi-CLI (`>= 2`) visual evals (`check-scenes.mjs --strict-craft`), mandatory anti-regression review (`WHAT WOULD MAKE VIDEOS WORSE INSTEAD OF BETTER?`), verification of `Small`/`Major` classification and `sha256` pinning, and explicit `--approved` promotion diffs.
 - **Considered and rejected:**
   - *In-place runtime edits to `skills/dome/SKILL.md`*: breaks `hashFolder` parity (`setup-checks.ts`), leaks untrusted Project instructions across Projects, and violates `C3`.
   - *CLI-specific playbook plugins or project-local `AGENTS.md`*: rejected in ADR 0008 due to vendor lock-in and stale Project copies.
@@ -129,6 +129,7 @@ Runtime agents never write to Layer 1 (`skills/dome/`) or Layer 2 (`~/.dome/play
 - `src/renderer/export/resolution.ts` (`assertSinglePlanResolution`)
 - `src/renderer/scene-schema/scene-schema.ts` (`validateScene`)
 - `src/main/orchestration/export-preflight.ts` (`validateProjectExport`)
-- `skills/dome/SKILL.md`, `skills/dome/fix-notes.md`, `skills/dome/check-scenes.mjs`, `skills/dome/scene-frames.mjs`
+- `skills/dome/SKILL.md`, `skills/dome/fix-notes.md`, `skills/dome/critic.md`, `skills/dome/check-scenes.mjs`, `skills/dome/scene-frames.mjs`, `skills/dome/manage-style.mjs`, `skills/dome/references/adaptive-style.md`
+- `src/main/adaptive/adaptive-plan.ts`, companion `~/.agents/skills/dome-eval-and-promote`
 - `docs/adr/0001-scene-contract.md`, `docs/adr/0003-notes-json-next-and-bridge.md`, `docs/adr/0004-app-writes-project-audio.md`, `docs/adr/0008-any-agent-via-prompt-pointer.md`, `docs/adr/0009-capture-rgba-overlays-in-page.md`
 - `docs/agents/handoff.md`

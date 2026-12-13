@@ -27,6 +27,7 @@ If `project.json` already exists (`Major` edit scope), confirm what the user wan
    - Auto-infer format from `.dome/review.json` -> explicit prompt -> dominant video dimensions in `assets.json` (defaulting to `9:16` with safe zone on when ambiguous; `16:9` `1920 x 1080` for website-URL captures) and `30 or 60 fps` (default `30` unless 60 fps footage/request).
    - When `9:16` safe zone is on, keep text, logos, captions, callouts, and faces inside `x 90 to 890, y 260 to 1420` of `1080 x 1920`.
    - **Ask-only-when-blocked:** Do NOT interrupt with routine format questions when a brief, website URL, or media exist; stop to ask ONLY if (a) the folder has no brief or topic (and no website URL), (b) `session.json` mismatches or is missing, (c) a required `style_source_gate` asset is missing, or (d) an existing `project.json` requires `Major` user confirmation.
+   - **Adaptive playbooks (`<this skill folder>/references/adaptive-style.md`):** Run `node <this skill folder>/manage-style.mjs --status --project <project folder> --json` for `.dome/plan.json` (`~/.dome/playbooks/`). Auto-pin `--latest` on new Projects; keep existing pins locked (`C3`) unless `--upgrade` is confirmed. Obey `Small` scope & `ADR 0010` caps (`Fast <= $0.50`, `Standard <= $1.50`, `Deep R&D <= $4.00` + approval); stop before `Major`.
 
    | Format | Design size `{ w, h }` |
    |---|---|
@@ -69,7 +70,7 @@ If `project.json` already exists (`Major` edit scope), confirm what the user wan
 
    Done when every Scene passes and it exits 0.
 
-8. **Hand over.** Share the Project folder path, Scene plan (lengths + Tier 1/2 split), final check result, and remind the user to open the folder in DOME (and if `music-ambient.wav` was generated for a website capture, mention they can swap it or add a `vo-*.mp3` voiceover).
+8. **Hand over.** Share the Project path, Scene plan (lengths + Tier 1/2 split), final check result, and remind the user to open it in DOME (plus note swapping `music-ambient.wav` / adding `vo-*.mp3` if captured from URL). On trusted local Projects (`trust !== "external"`), log repeatable fixes via `manage-style.mjs --record-lesson` to `~/.dome/lessons/pending/`, appending the 1-line `Yes / Skip / Never` ask if `--status` shows `readyToAsk: true`.
 
 ## project.json
 
@@ -218,7 +219,7 @@ node <this skill folder>/check-scenes.mjs <project folder> [<stills folder>] [--
 Pass `--strict-craft` to audit and fix `[craft:*]` craft warnings cleanly. Done when every Scene passes and it exits 0.
 
 - **What `check-scenes.mjs` checks directly:**
-  - `project.json` readability (`size`, `fps`, `style`, in-Project `scenes` & `audio`, on-disk `style_source_gate`).
+  - `project.json` & `.dome/plan.json` pin verification (`size`, `fps`, `style`, in-Project `scenes` & `audio`, `style_source_gate`, `plan_invalid` / `playbook_pin_mismatch`).
   - Tier 1 `.json` Scenes (browserless): `version === 1`, `size`, `duration` (`2–6 s` `sceneLength` + `soloSceneLength`), non-empty `primitives`, `image.props.src` on disk, non-empty `group.props.children`, and `mixed_caption_presets`.
   - Tier 2 `.js`/`.mjs`/`.html` Scenes: `check-scenes.mjs` enforces the `<= 2` Tier 2 cap (`at most 2 Tier 2 escape-hatch Scenes are allowed per video ...`; `verifyProject` emits the literal code token `tier2_limit_exceeded`), `duration` / `TOTAL`, `<canvas id="c">` size, `window.renderAt(t)` / `renderFrame(ctx, state)`, `window.ready` within `15 s`, page/console errors, plus `--strict-craft` `[craft:*]` lints.
 - **What `openProject`, `export:check`, and `verifyProject` enforce:**

@@ -4,7 +4,7 @@ Review an existing DOME Project (`project.json`, ordered Scenes, media, and cach
 
 ## Read-only contract & security posture
 
-- **Strictly read-only audit:** Never edit `project.json`, Scene files (`.json`, `.js`, `.mjs`, `.html`), `notes.json`, `.dome/review.json`, media assets, `assets.json`, or anything under `.dome-cache/` before explicit user approval. Never write temporary PNGs, scripts, or logs inside the Project folder.
+- **Strictly read-only audit:** Never edit `project.json`, Scene files (`.json`, `.js`, `.mjs`, `.html`), `notes.json`, `.dome/review.json`, `.dome/plan.json`, media assets, `assets.json`, or anything under `.dome-cache/` before explicit user approval. Never write temporary PNGs, scripts, or logs inside the Project folder, and **write zero lessons or playbooks** during an audit (never write to `~/.dome/lessons/pending/` or `~/.dome/playbooks/`).
 - **Connect check (when the prompt names `session.json`):**
   1. Follow `SKILL.md` Connect step 1: read `session.json` and confirm `"project"` matches this Project folder. When they differ or `session.json` is missing, stop and ask the user before proceeding.
   2. Follow `SKILL.md` Connect step 2: when `.dome/agent.json` is missing, create `.dome/` if needed, write `{ "version": 1, "connected": "<now, ISO 8601>" }`, and delete `.dome/claude.json` if present so DOME shows the Agent as connected. This handshake is the only write permitted during the audit.
@@ -13,7 +13,7 @@ Review an existing DOME Project (`project.json`, ordered Scenes, media, and cach
 ## Steps
 
 1. **Inspect & render stills outside the Project folder.**
-   Read `project.json`, `assets.json` (if present), every Scene file, `notes.json` (if present), `.dome/review.json` (if present), and any `.dome-cache/whisper/<sha256>.json` transcripts. Never hand-edit `assets.json` or `.dome-cache/`.
+   Read `project.json`, `assets.json` (if present), every Scene file, `notes.json` (if present), `.dome/review.json` (if present), `.dome/plan.json` plus any pinned `~/.dome/playbooks/` style context (read-only via `node <this skill folder>/manage-style.mjs --status --project <project folder> --json`), and any `.dome-cache/whisper/<sha256>.json` transcripts. Never hand-edit `assets.json` or `.dome-cache/`.
    Create a fresh temporary stills directory **outside the Project folder** (`mktemp -d` on macOS/Linux, `%TEMP%\dome-critic-stills` on Windows) and run DOME's deterministic checker with strict craft diagnostics enabled:
 
    ```sh

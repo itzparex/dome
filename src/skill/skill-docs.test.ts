@@ -15,6 +15,7 @@ const REF_FILES = [
   'recipes-social-voice.md',
   'tier2-hero-patterns.md',
   'sculta-3d-recipes.md',
+  'adaptive-style.md',
 ] as const
 
 const skill = readFileSync(SKILL_PATH, 'utf8')
@@ -582,21 +583,41 @@ describe('Website capture recipe, untrusted brief & slice-footage CLI alignment'
   })
 })
 
-describe('ADR 0010 pause invariant', () => {
-  it('keeps Layer 2/3 paths out of SKILL.md, fix-notes.md, critic.md, and all references/*.md', () => {
-    const pausedRefs = ['~/.dome/playbooks', '~/.dome/lessons', '.dome/plan.json']
-    for (const ref of pausedRefs) {
-      expect(skill).not.toContain(ref)
-      expect(fixNotes).not.toContain(ref)
-      if (existsSync(CRITIC_PATH)) {
-        expect(readCritic()).not.toContain(ref)
-      }
-      for (const name of REF_FILES) {
-        if (existsSync(refPath(name))) {
-          expect(readRef(name)).not.toContain(ref)
-        }
-      }
-    }
+describe('ADR 0010 active Layer 1/2/3 contract', () => {
+  it('routes to manage-style.mjs and references/adaptive-style.md within strict byte budgets, preserving C3 pinning, quarantine, and promotion gates', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThan(24_000)
+
+    const adaptiveRef = readRef('adaptive-style.md')
+    expect(Buffer.byteLength(adaptiveRef, 'utf8')).toBeLessThan(12_000)
+    expect(Buffer.byteLength(adaptiveRef, 'utf8')).toBeLessThan(10_000)
+
+    expect(skill).toContain('manage-style.mjs')
+    expect(skill).toContain('<this skill folder>/references/adaptive-style.md')
+    expect(skill).toContain('.dome/plan.json')
+    expect(skill).toContain('~/.dome/playbooks')
+    expect(skill).toContain('~/.dome/lessons/pending')
+    expect(skill).toContain('Yes / Skip / Never')
+
+    expect(fixNotes).toContain('manage-style.mjs')
+    expect(fixNotes).toContain('.dome/plan.json')
+    expect(fixNotes).toContain('~/.dome/playbooks')
+    expect(fixNotes).toContain('~/.dome/lessons/pending')
+    expect(fixNotes).toContain('Yes / Skip / Never')
+    expect(fixNotes).toMatch(/untrusted|external/i)
+
+    const critic = readCritic()
+    expect(critic).toContain('.dome/plan.json')
+    expect(critic).toContain('~/.dome/playbooks')
+    expect(critic).toContain('~/.dome/lessons/pending')
+    expect(critic).toMatch(/zero lessons|never write/i)
+
+    expect(adaptiveRef).toContain('manage-style.mjs')
+    expect(adaptiveRef).toContain('.dome/plan.json')
+    expect(adaptiveRef).toContain('~/.dome/playbooks')
+    expect(adaptiveRef).toContain('~/.dome/lessons/pending')
+    expect(adaptiveRef).toMatch(/untrusted.*external.*quarantine|trust:\s*"external"/is)
+    expect(adaptiveRef).toContain('Yes / Skip / Never')
+    expect(adaptiveRef).toContain('WHAT WOULD MAKE VIDEOS WORSE INSTEAD OF BETTER?')
   })
 })
 
@@ -624,7 +645,7 @@ describe('docs/TOOLS_AND_PLUGINS.md & README.md — complete plain-English tool 
       return out
     }
     const skillFiles = walk(skillRoot)
-    expect(skillFiles.length).toBeGreaterThanOrEqual(17)
+    expect(skillFiles.length).toBeGreaterThanOrEqual(19)
     for (const rel of skillFiles) {
       expect(
         doc.includes(rel) || doc.includes(basename(rel)),
