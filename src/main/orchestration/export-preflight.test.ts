@@ -4,7 +4,8 @@
 // deliberately broken Scene must refuse the wired path, and a missing manifest must never fall back to { media: [] }.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ownWrite } from '../owned-writes'
@@ -285,4 +286,69 @@ export async function renderFrame(ctx, s) { ctx.drawImage(await s.data.v.frameAt
     )
     await expect(validateProjectExport(dir)).resolves.toEqual({ validated: 2 })
   }, 60_000)
+})
+
+describe('validateProjectExport — ADR 0010 .dome/plan.json runtime pinning', () => {
+  const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+  const makePlaybook = (id: string, version: string, lane = 'standard', body = '# Playbook\n\nRule\n') => {
+    const contentSha = sha256(Buffer.from(body, 'utf8'))
+    const raw = `---\nid: ${id}\nversion: ${version}\ncontent_sha256: ${contentSha}\nlane: ${lane}\ndependencies: ["tier1-json"]\n---\n${body}`
+    return { raw, fileSha256: sha256(Buffer.from(raw, 'utf8')) }
+  }
+
+  let domeHome: string
+  beforeEach(() => {
+    domeHome = mkdtempSync(join(tmpdir(), 'dome-preflight-home-'))
+  })
+  afterEach(() => {
+    rmSync(domeHome, { recursive: true, force: true })
+  })
+
+  it('allows export with valid pinned .dome/plan.json and rejects missing, tampered, symlinked, or unapproved deep-rnd pins', async () => {
+    projectJson(['good.json'])
+    write('good.json', JSON.stringify(validScene()))
+    const pb = makePlaybook('kinetic-typography', '1.0.0')
+    mkdirSync(join(domeHome, 'playbooks'), { recursive: true })
+    writeFileSync(join(domeHome, 'playbooks', 'kinetic-typography@1.0.0.md'), pb.raw, 'utf8')
+
+    mkdirSync(join(dir, '.dome'), { recursive: true })
+    writeFileSync(
+      join(dir, '.dome', 'plan.json'),
+      JSON.stringify({
+        version: 1,
+        lane: 'standard',
+        playbooks: [{ id: 'kinetic-typography', version: '1.0.0', sha256: pb.fileSha256 }],
+      }),
+    )
+    await expect(validateProjectExport(dir, undefined, { domeHome })).resolves.toEqual({ validated: 1 })
+
+    // 1-byte tampered playbook -> playbook_pin_mismatch
+    writeFileSync(join(domeHome, 'playbooks', 'kinetic-typography@1.0.0.md'), `${pb.raw}!`, 'utf8')
+    await expect(validateProjectExport(dir, undefined, { domeHome })).rejects.toThrow(
+      /Cannot export:.*\.dome\/plan\.json \[playbook_pin_mismatch\]:/,
+    )
+
+    // Missing playbook -> playbook_pin_mismatch
+    rmSync(join(domeHome, 'playbooks', 'kinetic-typography@1.0.0.md'))
+    await expect(validateProjectExport(dir, undefined, { domeHome })).rejects.toThrow(
+      /Cannot export:.*\.dome\/plan\.json \[playbook_pin_mismatch\]:/,
+    )
+
+    // Unapproved deep-rnd -> plan_invalid
+    writeFileSync(
+      join(dir, '.dome', 'plan.json'),
+      JSON.stringify({ version: 1, lane: 'deep-rnd', playbooks: [] }),
+    )
+    await expect(validateProjectExport(dir, undefined, { domeHome })).rejects.toThrow(
+      /Cannot export:.*\.dome\/plan\.json \[plan_invalid\]:/,
+    )
+
+    // Symlinked .dome/plan.json -> plan_invalid
+    writeFileSync(join(domeHome, 'outside-plan.json'), JSON.stringify({ version: 1, playbooks: [] }))
+    rmSync(join(dir, '.dome', 'plan.json'))
+    symlinkSync(join(domeHome, 'outside-plan.json'), join(dir, '.dome', 'plan.json'))
+    await expect(validateProjectExport(dir, undefined, { domeHome })).rejects.toThrow(
+      /Cannot export:.*\.dome\/plan\.json \[plan_invalid\]:/,
+    )
+  })
 })
