@@ -84,6 +84,12 @@ DOME works with six terminal AI coding agents. You only need **at least one** in
   1. Open **Settings > Setup** to inspect **Sculta 3D** under **Encoder and tools**, then scroll to the **3D modeling (Sculta)** card (**Sculta 3D CAD engine**) and click **Install Sculta 3D** to open a terminal running `npm install -g sculta-3d`—or run `node skills/dome/render-3d.mjs --probe --json` in a terminal.
   2. You can also click **Ask Agent** or **Copy Prompt** in **Settings > Setup** (**Install optional tools with AI** -> *Let your AI install optional upgrades*) to let your AI agent run `npm install -g sculta-3d` with your permission, or run it yourself and check `sculta --version`.
 
+### 9. `code-to-video-cpp` (`petergpt/cpp-3d-styles`, Optional Standalone C++ B-Roll Skill)
+- **Role / License:** Optional standalone `MIT`-licensed C++20 3D procedural animation library and AI skill (`~/.agents/skills/code-to-video-cpp`) for power users on macOS/Linux with a C++ compiler (`clang++` / `c++`). **DOME never requires C++**, never bundles or compiles C++ inside the app, and keeps the `dome-scene://scene` sandbox isolated.
+- **How DOME uses it:** Optionally, when you specifically ask your AI agent to generate a standalone `.mp4` procedural 3D background or abstract clip outside DOME (`styles.py`), it renders that clip via `c++` + `ffmpeg` directly into your Project folder, where DOME composites Tier 1 `pop` captions, callouts, and voiceover cleanly over it via `footage` or `image.props.src`.
+- **How it improves your video:** Gives access to 630 deterministic procedural visual styles (rain reflections, metallic bevels, architectural unfolds) as clean B-roll, while core studio palettes, Three.js lighting finishes, and staging checks live directly inside DOME's offline skills.
+- **How to install or verify:** Installed optionally at `~/.agents/skills/code-to-video-cpp` (`SKILL.md`, `scripts/styles.py`, `LICENSE`); verify with `python3 ~/.agents/skills/code-to-video-cpp/scripts/styles.py find "wet night reflections"`.
+
 ---
 
 ## B. Bundled Libraries & Vendor Packages
@@ -114,6 +120,12 @@ These open-source libraries ship built into DOME itself—you do **not** need to
 - **How it improves your video:** Gives every title card, callout, and word caption sharp, modern editorial typography that renders identically across Mac, Windows, and Linux exports.
 - **How to verify:** Included directly inside `src/renderer/styles/fonts/`.
 
+### 5. `skills/dome/vendor/cpp-3d-styles.LICENSE.txt`
+- **Role / License:** `MIT License` attribution notice for studio visual patterns adapted from `petergpt/cpp-3d-styles` (curated 5-color studio palettes, WebGL specular sweep + grounded reflection staging, `Key-Direction-Before-Grade`, `Staggered Mechanism`, `Fixed-Anchor Cut`, and `Single Motion-Proof` checks).
+- **How DOME uses it:** Ships directly inside `skills/dome/vendor/` (and `~/.claude/skills/dome/vendor/`) so all adapted studio finishes inside DOME's pure-skill references preserve clear upstream MIT attribution with zero C++ dependencies.
+- **How it improves your video:** Documents the provenance of DOME's curated studio color palettes and Three.js reflection/lighting craft rules cleanly.
+- **How to verify:** Inspect `skills/dome/vendor/cpp-3d-styles.LICENSE.txt`.
+
 ---
 
 ## C. Every File in `skills/dome/`
@@ -124,8 +136,8 @@ This is the complete inventory of every file inside `skills/dome/` (copied to `~
    - **How DOME uses it:** The entry playbook your AI agent reads first to connect (`session.json` + `.dome/agent.json`), choose aspect ratio/style, stay inside `<= 2` Tier 2 slots, follow the strictly closed Tier 1 `.json` schema, and run `check-scenes.mjs`.
    - **How it improves your video:** Keeps the whole Project deterministic, fast, and aligned with DOME's exporter.
 2. **`critic.md`** — *Read-Only Video Critic Playbook (Markdown).*
-   - **How DOME uses it:** Instructs your agent how to audit an existing Project without modifying files—rendering start/mid/end stills outside the Project, measuring caption reading speed (CPS), checking Whisper timing sync, applying the 7 Anti-Slop Craft Laws + `[3D Taste & Legibility]`, and delivering a Top 3–5 punch list for approval.
-   - **How it improves your video:** Catches visual overlaps, flat pacing, bad audio balance, and forced 3D before you export.
+   - **How DOME uses it:** Instructs your agent how to audit an existing Project without modifying files—rendering start/mid/end stills outside the Project, measuring caption reading speed (CPS), checking Whisper timing sync, applying the 7 Anti-Slop Craft Laws + `[3D Taste & Legibility]` + `[Fixed-Anchor Cut Test]` + `[Single Motion-Proof & Key-Light Check]`, and delivering a Top 3–5 punch list for approval.
+   - **How it improves your video:** Catches visual overlaps, flat pacing, ungrounded ambient-only 3D, shifting comparison anchors, bad audio balance, and forced 3D before you export.
 3. **`fix-notes.md`** — *Pinned Notes Repair Guide (Markdown).*
    - **How DOME uses it:** Guides your agent when you pin Notes (`notes.json`) on Frames in DOME—teaching it how to read `notes/note-<n>.png`, preserve Scene filenames, verify fixes, and run `mark-done.mjs`.
    - **How it improves your video:** Turns visual pins into exact, verified Scene edits without breaking other timestamps.
@@ -160,8 +172,8 @@ This is the complete inventory of every file inside `skills/dome/` (copied to `~
     - **How DOME uses it:** Clean reference template showing `window.TOTAL`, `window.ready`, `?t=`/`?scale=` handling, and deterministic `window.renderAt(t)` for standalone `.html` Scenes.
     - **How it improves your video:** Guarantees custom HTML Scenes render identically at preview and export scale.
 14. **`references/director-anatomy.md`** — *Editorial Mini-Bible & 7 Craft Laws (Markdown).*
-    - **How DOME uses it:** Read before Scene 1 to lock palette (`>= 3.0` WCAG contrast), single `caption.preset`, type scale, 8-part story arc, and the 7 Anti-Slop Craft Laws (`Phrase-Boundary Cut`, `Single-Focal-Text`, `Adjacency Anti-Clone`, `Tight Caption Lifecycle`, `Visual Breathing Quota`, `Hero-Only Tier 2`, `Anti-Metronome & Dynamic Mix`).
-    - **How it improves your video:** Gives every video editorial rhythm, clean negative space (`>= 25%`), and zero sloppy template repetition.
+    - **How DOME uses it:** Read before Scene 1 to lock palette (`>= 3.0` WCAG contrast, including 5 `cpp-3d-styles`-adapted `Curated 5-Color Studio Palettes`), single `caption.preset`, type scale, 8-part story arc (`Fixed-Anchor Cut` for comparisons), and the 7 Anti-Slop Craft Laws (`Phrase-Boundary Cut`, `Single-Focal-Text`, `Adjacency Anti-Clone`, `Tight Caption Lifecycle`, `Visual Breathing Quota`, `Hero-Only Tier 2`, `Anti-Metronome & Dynamic Mix`).
+    - **How it improves your video:** Gives every video editorial rhythm, cohesive studio contrast, steady comparison anchors, clean negative space (`>= 25%`), and zero sloppy template repetition.
 15. **`references/recipes-product-demo.md`** — *Product, UI & Website Launch Recipes (Markdown).*
     - **How DOME uses it:** Provides 5 concrete structures (`SaaS / Product Launch`, `Before vs. After Breakdown`, `Step-by-Step Walkthrough`, `Changelog / What's New Drop`, and `Website URL -> Product Launch Video`) with composition layouts and 3-point Critic Checklists.
     - **How it improves your video:** Keeps product UI readable and well-paced instead of cramped screen dumps.
@@ -169,11 +181,11 @@ This is the complete inventory of every file inside `skills/dome/` (copied to `~
     - **How DOME uses it:** Provides 4 structures (`Founder Talking-Head + B-Roll`, `16:9 -> 9:16 Smart Vertical Reframe`, `Podcast / Voice Quote & Kinetic Manifesto`, and `Milestone / Victory Stat Card`) tuned for `9:16` safe zones (`x 90..890, y 260..1420`).
     - **How it improves your video:** Keeps captions, callouts, and faces clear of social-app buttons while cutting smoothly on voice beats.
 17. **`references/tier2-hero-patterns.md`** — *Tier 2 Hero Code Recipes (Markdown).*
-    - **How DOME uses it:** Copy-ready templates for the rare `<= 2` Tier 2 slots (`Animated Counter`, `Before/After Diagonal Wipe`, `three.js` `3D Tilted Browser Card`, and `Waveform Visualizer`).
-    - **How it improves your video:** Concentrates custom code strictly on high-impact hero moments that earn extra motion polish.
+    - **How DOME uses it:** Copy-ready templates for the rare `<= 2` Tier 2 slots (`Animated Counter`, `Before/After Diagonal Wipe`, `three.js` `3D Tilted Browser Card`, `Waveform Visualizer`, and `cpp-3d-styles`-adapted `Studio Specular Sweep & Grounded Reflection` WebGL pattern + `Single Motion-Proof Check` across `>= 3` `--at=` timestamps).
+    - **How it improves your video:** Concentrates custom code strictly on high-impact hero moments that earn extra motion polish and physically grounded specular highlights.
 18. **`references/sculta-3d-recipes.md`** — *3D Taste Gate & Studio 3D Recipes (Markdown).*
-    - **How DOME uses it:** Read only when `.glb`/`.stl`/`.obj` files or hardware/3D briefs appear; enforces the `"Earn Your 3D"` gate (0% 3D on talking-head cuts, flat `16:9` `PlaneGeometry` for crisp UI screens, no humans/faces) and gives 5 studio recipes (`Tier 1 Cutouts`, `Hinged Device + Live Video`, `Exploded-View Hardware`, `SVG Blueprint -> Solid 3D Wipe`, and `Mesh Optimization & X-Ray Cutaways`).
-    - **How it improves your video:** Adds genuine 3D hardware depth only where it helps comprehension, with graceful fallback if `sculta` is absent.
+    - **How DOME uses it:** Read only when `.glb`/`.stl`/`.obj` files or hardware/3D briefs appear; enforces the `"Earn Your 3D"` gate (0% 3D on talking-head cuts, flat `16:9` `PlaneGeometry` for crisp UI screens, no humans/faces), `Key-Direction-Before-Grade` + `Staggered Mechanism` staging rules (`cpp-3d-styles`-adapted), and gives 5 studio recipes (`Tier 1 Cutouts`, `Hinged Device + Live Video`, `Exploded-View Hardware`, `SVG Blueprint -> Solid 3D Wipe`, and `Mesh Optimization & X-Ray Cutaways`).
+    - **How it improves your video:** Adds genuine 3D hardware depth, sculpted rim/key lighting, and staggered mechanical timing only where it helps comprehension, with graceful fallback if `sculta` is absent.
 19. **`references/adaptive-style.md`** — *Adaptive Style, Pinning & Budget Guide (Markdown).*
     - **How DOME uses it:** Explains the optional 4-question taste intake (`--init-playbook`), `.dome/plan.json` pinning (`C3`), external-Project quarantine, the `Yes / Skip / Never` 1-line ask flow after handover, offline evaluation/promotion (`WHAT WOULD MAKE VIDEOS WORSE INSTEAD OF BETTER?`), and `ADR 0010` lane budget caps (`Fast <= $0.50`, `Standard <= $1.50`, `Deep R&D <= $4.00`).
     - **How it improves your video:** Aligns future videos with your personal style preferences safely while keeping costs, timelines, and older Project exports completely predictable.
@@ -183,3 +195,6 @@ This is the complete inventory of every file inside `skills/dome/` (copied to `~
 21. **`vendor/three.LICENSE.txt`** — *Three.js License Notice (`MIT`, Text).*
     - **How DOME uses it:** Copied alongside `three-gltf.bundle.js` into `<project>/vendor/` so every Project preserves proper MIT attribution.
     - **How it improves your video:** Keeps exported and shared Projects legally clean and self-contained.
+22. **`vendor/cpp-3d-styles.LICENSE.txt`** — *`cpp-3d-styles` Attribution Notice (`MIT License`, Text).*
+    - **How DOME uses it:** Preserves `MIT License` attribution (`petergpt/cpp-3d-styles`) alongside `skills/dome/` for the adapted 5-color studio palettes, WebGL specular/reflection staging, `Key-Direction-Before-Grade` / `Staggered Mechanism` rules, and `Fixed-Anchor Cut` / `Single Motion-Proof` critic checks.
+    - **How it improves your video:** Documents clean MIT provenance for DOME's studio palettes and WebGL lighting/motion craft rules with zero C++ runtime requirements.

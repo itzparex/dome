@@ -174,3 +174,18 @@ shell_xray = box(2.4, 1.6, 1.0, z0=0) | shell(0.12, open_top=false)
   | bisect(normal=(1, 0, 0), offset=0.0)
   | mat("glass", color=(0.78, 0.9, 0.98), transmission=0.85, ior=1.33, roughness=0.1)
 ```
+
+---
+
+## 4. Studio Lighting & Staggered Mechanism Staging (`cpp-3d-styles` MIT adapted)
+
+- **`Key-Direction-Before-Grade`:** Stage 3D hardware with an angled warm key light (`DirectionalLight(0xffe0a3, 2.2)` from `(3, 4, 4)`), opposite cool rim light (`(-3, 2, -2.5)`), low ambient fill (`<= 0.4`), and a grounded contact/floor plane (`roughness: 0.42`) so silhouettes and bevels read clearly before applying color look adjustments (never flat ambient-only light or ungrounded void renders).
+- **`Staggered Mechanism` Transfer (`#600` adapted):** When animating shutters, lids, blades, or exploded hardware layers, stagger parts by `0.06–0.12 s` with smooth cubic easing instead of moving all pieces on the exact same frame so mechanical weight and cause-and-effect read clearly:
+
+```js
+const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3)
+parts.forEach((p, i) => {
+  const u = easeOut((t - i * 0.08) / 0.85) // 0.08 s stagger per layer
+  p.position.y = restY[i] + u * offsets[i]
+})
+```

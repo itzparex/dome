@@ -14,6 +14,18 @@ Lock these four decisions from `.dome/review.json` (`Locked`), `brand.json`, or 
    - `1:1` (`1080 x 1080`): Hero `64–78px`, Card title `36–44px`, Caption `42–48px`, Badge/eyebrow `22–28px`.
 4. **Motion discipline:** At most 1 non-`pop` entrance (`slide-snap` or `spring-scale`) per Scene (`excess_motion_clutter`). Keep `pop` subtle for secondary elements.
 
+### Curated 5-Color Studio Palettes
+
+When no `brand.json` exists, pick one studio palette below (adapted from MIT `cpp-3d-styles`; pre-verified `>= 3.0` WCAG contrast across both `bg` and `surface`):
+
+| Palette | `bg` | `surface` | `color` | `accent` | Secondary / Rim |
+|---|---|---|---|---|---|
+| **Dark Enamel & Brass** | `#12161c` | `#1e293b` | `#f4efe6` | `#dfa84b` | `rim #64748b` |
+| **Rain-Noir Cinema (#503)** | `#161a1b` | `#2f545d` | `#f2ead8` | `#e0b86b` | `warm #c95b3c` |
+| **Architectural Slate & Paper (#600)** | `#232b30` | `#516169` | `#f0f2f2` | `#7fd1ae` | `paper #e4e6e6` |
+| **Split-Gel Studio (#590)** | `#120b20` | `#261a3d` | `#f8f5ff` | `#ff6b8b` | `coolKey #5b8def` |
+| **Warm Print Poster (#580)** | `#1f1713` | `#362822` | `#faf0df` | `#fd6316` | `sand #f0deb1` |
+
 ---
 
 ## Part-by-Part Menu (8 Video Parts)
@@ -26,6 +38,7 @@ Lock these four decisions from `.dome/review.json` (`Locked`), `brand.json`, or 
    Show real screen capture or A-roll/B-roll. Use Tier 1 `image` with `trimStart` + `punch-in` (`zoom` `1.15–1.35`, `focusX`/`focusY`) and intra-scene `[from, to]` sub-cuts every `1.5–2.2 s` to step focus without adding extra Scenes.
 4. **Proof/Comparison (`2.4–4.5 s`)**
    Anchor claims with concrete numbers, side-by-side before/after, or visual payoff. Spend a Tier 2 slot (`tier2-hero-patterns.md`) here only if `Animated Counter` or `Before/After Diagonal Wipe` genuinely elevates the beat.
+   - **`Fixed-Anchor Cut`:** When cutting between before/after states, metric changes, or sequential explanations, hold one shared visual anchor (card frame, divider axis, or baseline) at the exact same `(x, y)` coordinates across the cut so the viewer perceives what changed without re-hunting the frame.
 5. **Transitions & Rhythm**
    Run `node <this skill folder>/plan-beats.mjs --project <project folder>` first to compute phrase-boundary cut points and crossfade-safe `words[]`. Keep every Scene in `2–6 s` (`60–180 F` @ 30 fps; `120–360 F` @ 60 fps) and `soloSceneLength >= 2.0 s` across symmetric `{ "kind": "crossfade", "duration": 0.2..0.5 }` joins.
 6. **Caption & Typography**

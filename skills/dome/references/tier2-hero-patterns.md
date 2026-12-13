@@ -201,3 +201,56 @@ export function renderFrame(ctx, state) {
   }
 }
 ```
+
+---
+
+## 5. Studio Specular Sweep & Grounded Reflection (`three.js` `.html`, MIT `cpp-3d-styles` adapted)
+
+Sweeps a warm key + cool rim light across a metallic enamel bevel slab (`metalness: 0.78, roughness: 0.24`) above a grounded floor (`roughness: 0.42`) and subtle lower bounce plane:
+
+```html
+<!doctype html>
+<html>
+<head><meta charset="UTF-8" /></head>
+<body style="margin:0;background:#12161c">
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="vendor/three-gltf.bundle.js"></script>
+<script>
+const c = document.getElementById('c'), W = 1920, H = 1080, q = new URLSearchParams(location.search)
+const k = Number(q.get('scale')) > 0 ? Number(q.get('scale')) : 1
+c.width = 2 * Math.round((W * k) / 2); c.height = 2 * Math.round((H * k) / 2)
+window.TOTAL = 3.2
+const renderer = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true })
+renderer.setSize(c.width, c.height, false)
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 100)
+camera.position.set(0, 0.55, 5.2); camera.lookAt(0, -0.05, 0)
+scene.add(new THREE.AmbientLight(0xdbeafe, 0.35))
+const key = new THREE.DirectionalLight(0xffe0a3, 2.4); scene.add(key)
+const rim = new THREE.DirectionalLight(0x6495ed, 1.25); rim.position.set(-3.2, 1.6, -2.6); scene.add(rim)
+const s = new THREE.Shape(), hw = 1.3, hh = 0.72, r = 0.14
+s.moveTo(-hw + r, -hh); s.lineTo(hw - r, -hh); s.quadraticCurveTo(hw, -hh, hw, -hh + r)
+s.lineTo(hw, hh - r); s.quadraticCurveTo(hw, hh, hw - r, hh); s.lineTo(-hw + r, hh)
+s.quadraticCurveTo(-hw, hh, -hw, hh - r); s.lineTo(-hw, -hh + r); s.quadraticCurveTo(-hw, -hh, -hw + r, -hh)
+const geo = new THREE.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 3 })
+geo.center()
+const slab = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.78, roughness: 0.24 }))
+scene.add(slab)
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 6), new THREE.MeshStandardMaterial({ color: 0x12161c, metalness: 0.4, roughness: 0.42 }))
+floor.rotation.x = -Math.PI / 2; floor.position.y = -0.98; scene.add(floor)
+const bounce = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.7), new THREE.MeshStandardMaterial({ color: 0x263244, metalness: 0.65, roughness: 0.42, transparent: true, opacity: 0.35 }))
+bounce.rotation.x = -Math.PI / 2; bounce.position.y = -0.975; scene.add(bounce)
+window.ready = Promise.resolve(document.fonts.ready)
+window.renderAt = (t) => {
+  const u = Math.min(1, Math.max(0, t / window.TOTAL)), ease = 1 - Math.pow(1 - u, 3)
+  key.position.set(-3.4 + ease * 6.8, 2.6, 3.2)
+  slab.rotation.y = -0.22 + ease * 0.38
+  bounce.position.x = slab.rotation.y * 0.35
+  renderer.render(scene, camera)
+}
+if (q.has('t')) window.ready.then(() => window.renderAt(Number(q.get('t')) || 0))
+</script>
+</body>
+</html>
+```
+
+- **`Single Motion-Proof Check`:** Every Tier 2 hero Scene MUST verify one concrete physical detail across `>= 3` `--at=` timestamps (e.g., `check-scenes.mjs <dir> <stills> --at=0.4,1.6,2.8`) confirming the specular sweep crosses the bevel without flat plastic lighting or visual clutter.
