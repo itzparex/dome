@@ -788,4 +788,77 @@ describe('Wave 8 Tier 1 stateless analytic presets (caption, callout, motion, pu
       player.close()
     }
   })
+
+  it('reserves popped active-word width and readable inter-word gap under pop and keyword-emphasis', async () => {
+    const phraseWords = [
+      { word: 'From', start: 0.4, end: 0.88 },
+      { word: 'customer', start: 0.9, end: 1.42 },
+      { word: 'insight', start: 1.44, end: 1.94 },
+      { word: 'to', start: 1.96, end: 2.34 },
+      { word: 'live', start: 2.36, end: 2.86 },
+      { word: 'store', start: 2.88, end: 3.4 },
+    ]
+    const measureFontAware = (text: string, fontSpec: string) => {
+      const m = fontSpec.match(/^(\d+)\s+(\d+)px\b/)
+      const weight = m ? Number(m[1]) : 700
+      const px = m ? Number(m[2]) : 42
+      if (text === ' ') return 0.24 * px
+      return (weight >= 800 ? 0.62 : 0.56) * px * text.length
+    }
+
+    for (const preset of ['pop', 'keyword-emphasis'] as const) {
+      const { canvas, calls, ctx } = richMockCanvas(1920, 1080)
+      ctx.measureText = (text) => ({ width: measureFontAware(text, ctx.font) }) as TextMetrics
+      const scene: Scene = {
+        version: 1,
+        id: `spacing-${preset}`,
+        duration: 4.4,
+        size: { w: 1920, h: 1080 },
+        primitives: [
+          {
+            id: 'cap',
+            kind: 'caption',
+            from: 0.35,
+            to: 4.05,
+            props: {
+              preset,
+              words: phraseWords,
+              x: 240,
+              y: 842,
+              w: 1440,
+              size: 42,
+              color: '#f4efe6',
+              accent: '#dfa84b',
+              bg: '#1e293b',
+              align: 'center',
+            },
+          },
+        ],
+      }
+
+      const player = createTier1Player(canvas, scene, { media: [] })
+      await player.ready
+
+      const tPop = 1.04 // customer is at full pop (0.9 + 0.14)
+      await player.renderAt(tPop)
+      const firstPop = JSON.stringify(calls)
+      const textCalls = calls.filter((c) => c.op === 'fillText')
+      const custCall = textCalls.find((c) => c.text === 'customer')
+      const insightCall = textCalls.find((c) => c.text === 'insight')
+      expect(custCall, `${preset} customer`).toBeDefined()
+      expect(insightCall, `${preset} insight`).toBeDefined()
+      const custX = (custCall!.args as [string, number, number])[1]
+      const insightX = (insightCall!.args as [string, number, number])[1]
+      const actualDrawnWidth = measureFontAware('customer', String(custCall!.font))
+      expect(insightX - (custX + actualDrawnWidth), `${preset} gap`).toBeGreaterThanOrEqual(Math.round(42 * 0.32))
+
+      // C3 deterministic seek check: [tPop, 0, tPop]
+      calls.length = 0
+      await player.renderAt(0)
+      calls.length = 0
+      await player.renderAt(tPop)
+      expect(JSON.stringify(calls), `${preset} seek determinism`).toBe(firstPop)
+      player.close()
+    }
+  })
 })

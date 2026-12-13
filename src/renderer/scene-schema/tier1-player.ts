@@ -374,14 +374,18 @@ function wrapPhraseLines(
   words: readonly CaptionWord[],
   fontSize: number,
   maxInnerW: number,
+  preset?: CaptionPreset,
 ): CaptionWord[][] {
-  const spaceW = measureTextWidth(ctx, ' ', fontSize)
+  const peakScale = preset === 'keyword-emphasis' ? 1.12 : preset === 'pop' ? 1.1 : 1
+  const peakSize = Math.round(fontSize * peakScale)
+  ctx.font = `800 ${peakSize}px ${FONT_FAMILY}`
+  const spaceW = Math.max(measureTextWidth(ctx, ' ', fontSize), Math.round(fontSize * 0.32))
   const lines: CaptionWord[][] = []
   let cur: CaptionWord[] = []
   let curW = 0
 
   for (const w of words) {
-    const ww = measureTextWidth(ctx, w.word, fontSize)
+    const ww = measureTextWidth(ctx, w.word, peakSize)
     const added = cur.length === 0 ? ww : spaceW + ww
     if (cur.length > 0 && curW + added > maxInnerW) {
       lines.push(cur)
@@ -393,6 +397,7 @@ function wrapPhraseLines(
     }
   }
   if (cur.length > 0) lines.push(cur)
+  ctx.font = `700 ${fontSize}px ${FONT_FAMILY}`
   return lines
 }
 
@@ -455,7 +460,7 @@ function drawCaptionPrimitive(
     return
   }
 
-  const lines = wrapPhraseLines(ctx, phraseWords, size, innerW)
+  const lines = wrapPhraseLines(ctx, phraseWords, size, innerW, preset)
   const lineH = Math.round(size * 1.28)
   const boxH = lines.length * lineH + padY * 2
 
@@ -469,14 +474,24 @@ function drawCaptionPrimitive(
     ctx.fillRect(x, y + 8, 6, Math.max(12, boxH - 16))
   }
 
-  const spaceW = measureTextWidth(ctx, ' ', size)
+  ctx.font = fontSpec
+  const spaceW = Math.max(measureTextWidth(ctx, ' ', size), Math.round(size * 0.32))
   ctx.textBaseline = 'top'
 
   lines.forEach((lineWords, lineIdx) => {
     const wordWidths = lineWords.map((lw) => {
-      const em = preset === 'keyword-emphasis' && (lw.emphasis === true || lw === activeWordObj)
-      ctx.font = `${em ? 800 : 700} ${em ? Math.round(size * 1.1) : size}px ${FONT_FAMILY}`
-      return Math.min(innerW, measureTextWidth(ctx, lw.word, size))
+      const isLwActive = lw === activeWordObj
+      const isLwEmph = lw.emphasis === true
+      let lwSize = size
+      if (preset === 'pop' && isLwActive) {
+        const popProgress = cubicEaseOut((clampedT - lw.start) / 0.14)
+        lwSize = Math.round(size * (1 + 0.1 * popProgress))
+      } else if (preset === 'keyword-emphasis' && (isLwEmph || isLwActive)) {
+        lwSize = Math.round(size * 1.12)
+      }
+      const lwWeight = isLwActive || isLwEmph ? 800 : 700
+      ctx.font = `${lwWeight} ${lwSize}px ${FONT_FAMILY}`
+      return Math.min(innerW, measureTextWidth(ctx, lw.word, lwSize))
     })
     const totalLineW = Math.min(
       innerW,
