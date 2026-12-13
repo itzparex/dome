@@ -101,10 +101,10 @@ it('a failed install leaves the installed copy as it was', () => {
   expect(readdirSync(dirname(to))).toEqual(['dome']) // nothing left beside it for Claude Code to load as a skill
 })
 
-it('off Windows, adds the folders Homebrew and the Claude Code installer use, once each', () => {
-  expect(withInstallDirs('/usr/bin:/bin', '/Users/k')).toBe('/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Users/k/.local/bin')
-  expect(withInstallDirs('/usr/local/bin:/usr/bin', '/home/k')).toBe('/usr/local/bin:/usr/bin:/opt/homebrew/bin:/home/k/.local/bin')
-  expect(withInstallDirs('', '/home/k')).toBe('/opt/homebrew/bin:/usr/local/bin:/home/k/.local/bin')
+it('off Windows, adds the folders Homebrew, Claude Code, and user-scoped npm installers use, once each', () => {
+  expect(withInstallDirs('/usr/bin:/bin', '/Users/k')).toBe('/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Users/k/.local/bin:/Users/k/.npm-global/bin')
+  expect(withInstallDirs('/usr/local/bin:/usr/bin', '/home/k')).toBe('/usr/local/bin:/usr/bin:/opt/homebrew/bin:/home/k/.local/bin:/home/k/.npm-global/bin')
+  expect(withInstallDirs('', '/home/k')).toBe('/opt/homebrew/bin:/usr/local/bin:/home/k/.local/bin:/home/k/.npm-global/bin')
 })
 
 it('adds the PATH entries the registry has and the app does not, with %VARS% expanded', () => {
@@ -173,5 +173,44 @@ it('reports optional whisper readiness from managed dataDir with zero DOME_WHISP
     else process.env.DOME_WHISPER_MODEL = prevModel
     if (prevData === undefined) delete process.env.DOME_DATA_DIR
     else process.env.DOME_DATA_DIR = prevData
+  }
+}, 20_000)
+
+it('detects optional sculta CLI on PATH without changing allPass', async () => {
+  const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+  const prevPath = process.env[pathKey]
+  const empty = folder()
+  const bin = folder()
+  const fromDir = skill(folder())
+  const toDir = join(folder(), '.claude', 'skills', 'dome')
+
+  try {
+    process.env[pathKey] = empty
+    const withoutSculta = await runChecks(fromDir, toDir, { dataDir: folder() })
+    expect(withoutSculta.sculta).toBe(false)
+
+    const binName = process.platform === 'win32' ? 'sculta.cmd' : 'sculta'
+    writeFileSync(join(bin, binName), process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n', { mode: 0o755 })
+    if (process.platform !== 'win32') chmodSync(join(bin, binName), 0o755)
+    process.env[pathKey] = bin
+
+    const withSculta = await runChecks(fromDir, toDir, { dataDir: folder() })
+    expect(withSculta.sculta).toBe(true)
+
+    const mandatoryPass: Checks = {
+      ffmpeg: true,
+      ffmpegVersion: '7.1',
+      ffprobe: true,
+      agent: 'claude',
+      skill: 'current',
+      browser: true,
+      brew: true,
+      sculta: false,
+    }
+    expect(allPass(mandatoryPass)).toBe(true)
+    expect(allPass({ ...mandatoryPass, sculta: true })).toBe(true)
+  } finally {
+    if (prevPath === undefined) delete process.env[pathKey]
+    else process.env[pathKey] = prevPath
   }
 }, 20_000)

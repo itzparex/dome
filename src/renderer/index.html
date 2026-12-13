@@ -263,6 +263,26 @@
                       <button class="primary" id="whisper-action" hidden></button>
                     </div>
                   </div>
+                  <h2>3D modeling (Sculta)</h2>
+                  <div class="card">
+                    <div class="row">
+                      <div><span>Sculta 3D CAD engine</span><p id="sculta-text" role="status">Checking Sculta 3D</p></div>
+                      <button class="primary" id="sculta-action" hidden></button>
+                    </div>
+                  </div>
+                  <h2 id="optional-agent-heading" hidden>Install optional tools with AI</h2>
+                  <div class="card" id="optional-agent-card" hidden>
+                    <div class="row">
+                      <div><span>Let your AI install optional upgrades</span><p id="optional-agent-text" role="status"></p></div>
+                      <div class="row-actions">
+                        <button id="optional-copy-prompt" type="button" title="Copy a safe install prompt for any AI"><svg data-icon="copy"></svg>Copy Prompt</button>
+                        <details class="handoff-menu drop-up" id="optional-handoff">
+                          <summary aria-label="Ask AI agent to install optional tools" title="Hand off optional tool installation to your chosen AI"><svg data-icon="send"></svg><span class="label">Ask Agent</span><svg data-icon="chevron-down"></svg></summary>
+                          <div class="menu" role="menu" aria-label="Choose AI agent for optional tools"></div>
+                        </details>
+                      </div>
+                    </div>
+                  </div>
                 </section>
                 <section data-section="updates" hidden>
                   <h2>DOME</h2>

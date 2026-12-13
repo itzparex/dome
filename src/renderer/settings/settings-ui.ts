@@ -3,13 +3,13 @@ import type { Settings, Theme } from '../../main/settings'
 import type { Checks } from '../../main/setup-checks'
 import type { WhisperProgressState } from '../../main/whisper/whisper-ipc'
 import { dome } from '../bridge'
-import { getHandoffAgent, onHandoffChange, setInstalledAgents, setPreferredHandoffAgent } from '../agent/handoff-ui'
+import { getHandoffAgent, handoffPrompt, onHandoffChange, setInstalledAgents, setPreferredHandoffAgent, wireHandoffMenu } from '../agent/handoff-ui'
 import { setIdleMinutes } from '../agent/status-ui'
-import { $, errorText } from '../dom'
+import { $, errorText, toast } from '../dom'
 import { icon } from '../icons'
 import { probeH264 } from '../viewer/probe'
 import { installTrustedUiGuard, isTrustedUiEvent } from '../security/trusted-ui'
-import { AGENT_NAMES, osOf, setupRows, type Os } from '../setup/setup'
+import { AGENT_NAMES, optionalToolsInstallPrompt, osOf, setupRows, type Os } from '../setup/setup'
 import { updateView, type Run } from './updates'
 
 export type WhisperAction = 'install' | 'cancel' | 'run-mac'
@@ -66,6 +66,27 @@ export function whisperView(
   return { text, button, action }
 }
 
+/** Maps current Sculta 3D readiness to Settings > Setup status text and action button label. */
+export function scultaView(tools: Checks | null): { text: string; button: string | null } {
+  if (tools === null) return { text: 'Checking Sculta 3D', button: null }
+  if (tools.sculta) {
+    return { text: 'Ready (sculta CLI on PATH for 3D CAD models, cutouts, and blueprints)', button: null }
+  }
+  return {
+    text: 'Optional 3D product, hardware, and blueprint engine (npm install -g sculta-3d). Requires Node.js/npm.',
+    button: 'Install Sculta 3D',
+  }
+}
+
+/** Summarizes missing optional tools for Settings > Setup, or null when both Whisper and Sculta 3D are ready. */
+export function optionalToolsSummary(tools: Checks | null): string | null {
+  if (tools === null) return null
+  const missing: string[] = []
+  if (!tools.whisper?.ready) missing.push('Whisper captions')
+  if (!tools.sculta) missing.push('Sculta 3D CAD')
+  return missing.length ? `Missing optional upgrades: ${missing.join(', ')}.` : null
+}
+
 /** Draws Settings' copy of the recent Projects (General), again whenever one leaves the list (#18). */
 export const showSettingsRecent = (recent: HTMLElement[]) =>
   $('settings-recent').replaceChildren(...(recent.length ? recent : [Object.assign(document.createElement('span'), { textContent: 'None yet' })]))
@@ -84,10 +105,15 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   const handoffSelect = $('handoff-agent') as HTMLSelectElement
   const handoffHint = $('handoff-hint')
   const say = (text: string) => ($('settings-status').textContent = text)
+  let applyTools = (_tools: Checks) => {}
   button.addEventListener('click', () => {
     say('') // an old refusal is not news
     panel.showModal()
     button.setAttribute('aria-expanded', 'true')
+    void dome.recheckTools().then(
+      (tools) => applyTools(tools),
+      () => {},
+    )
   })
   button.disabled = false // disabled in index.html: a click before this listener was lost (#150)
   // However it closes (Escape, a click outside, Close, a recent Project), focus goes back to the row. A click outside
@@ -204,15 +230,23 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   const encoder = $('encoder')
   const whisperText = $('whisper-text')
   const whisperAction = $('whisper-action') as HTMLButtonElement
+  const scultaText = $('sculta-text')
+  const scultaAction = $('sculta-action') as HTMLButtonElement
+  const optionalAgentHeading = $('optional-agent-heading')
+  const optionalAgentCard = $('optional-agent-card')
+  const optionalAgentText = $('optional-agent-text')
+  const optionalCopyPrompt = $('optional-copy-prompt') as HTMLButtonElement
+  const optionalHandoff = $('optional-handoff') as HTMLDetailsElement
   let latestH264: Awaited<ReturnType<typeof probeH264>> | null = null
   let latestTools: Checks | null = null
   let whisperProgress: WhisperProgressState = { state: 'idle' }
   let whisperBusy = false
+  let scultaBusy = false
   let currentWhisperAction: WhisperAction | null = null
 
   const refreshEncoder = (tools: Checks) => {
     if (!latestH264) return
-    // An optional row (the skill, Whisper) that fails is a plain no, never the accent of a missing requirement.
+    // An optional row (the skill, Whisper, Sculta) that fails is a plain no, never the accent of a missing requirement.
     const item = (label: string, ok: boolean, optional = false) =>
       `<span>${label} <b class="${ok || optional ? '' : 'no'}">${icon(ok ? 'checkmark-circle' : 'dismiss-circle')}${ok ? 'yes' : 'no'}</b></span>`
     encoder.innerHTML =
@@ -235,6 +269,43 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
     whisperAction.disabled = whisperBusy || !view.action
     currentWhisperAction = view.action
   }
+
+  const renderSculta = () => {
+    const view = scultaView(latestTools)
+    scultaText.textContent = view.text
+    scultaAction.hidden = !view.button
+    scultaAction.textContent = view.button ?? ''
+    scultaAction.disabled = scultaBusy || !view.button
+  }
+
+  const renderOptionalAgent = () => {
+    const prompt = optionalToolsInstallPrompt(latestTools, os)
+    const summary = optionalToolsSummary(latestTools)
+    const show = Boolean(prompt && summary)
+    optionalAgentHeading.hidden = !show
+    optionalAgentCard.hidden = !show
+    optionalAgentText.textContent = summary ?? ''
+    optionalCopyPrompt.disabled = !prompt
+    optionalHandoff.dataset.disabled = prompt ? 'false' : 'true'
+    if (!show) optionalHandoff.open = false
+  }
+
+  applyTools = (tools: Checks) => {
+    latestTools = tools
+    const found = tools.agents ?? (tools.agent ? [tools.agent] : [])
+    setInstalledAgents(found)
+    handoffHint.textContent = found.length
+      ? `Installed on this computer: ${found.map((a) => AGENT_NAMES[a]).join(', ')}. Choose which AI opens when you hand off a task.`
+      : 'No AI CLI detected on PATH yet. Handoff copies the prompt to your clipboard for any AI.'
+    refreshEncoder(tools)
+    renderWhisper()
+    renderSculta()
+    renderOptionalAgent()
+  }
+
+  renderWhisper()
+  renderSculta()
+  renderOptionalAgent()
 
   whisperAction.addEventListener('click', (e) => {
     if (!isTrustedUiEvent(e) || !currentWhisperAction) return
@@ -274,9 +345,7 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
     }
     void dome.whisper.install().then(
       (updatedTools) => {
-        latestTools = updatedTools
-        refreshEncoder(updatedTools)
-        renderWhisper()
+        applyTools(updatedTools)
       },
       (err) => {
         if (whisperProgress.state !== 'error' && whisperProgress.state !== 'cancelled') {
@@ -287,15 +356,57 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
     )
   })
 
+  scultaAction.addEventListener('click', (e) => {
+    if (!isTrustedUiEvent(e) || scultaBusy) return
+    scultaBusy = true
+    renderSculta()
+    void dome.runInstall('sculta').then(
+      () => {
+        scultaBusy = false
+        renderSculta()
+        scultaText.textContent = 'Running in a terminal. Reopen Settings when finished.'
+        say('')
+      },
+      (err) => {
+        scultaBusy = false
+        renderSculta()
+        const msg = errorText(err)
+        scultaText.textContent = msg
+        say(msg)
+      },
+    )
+  })
+
+  optionalCopyPrompt.addEventListener('click', (e) => {
+    if (!isTrustedUiEvent(e)) return
+    const prompt = optionalToolsInstallPrompt(latestTools, os)
+    if (!prompt) return
+    void dome.clipboard.write(prompt).then(
+      () => {
+        toast('Install prompt copied')
+        say('Install prompt copied')
+      },
+      (err) => say(errorText(err)),
+    )
+  })
+
+  wireHandoffMenu(optionalHandoff, async (target) => {
+    const prompt = optionalToolsInstallPrompt(latestTools, os)
+    if (!prompt) return
+    await handoffPrompt(target, prompt, say, {
+      allowNoProject: true,
+      onSuccess: (res) =>
+        say(res.launched && res.agent !== 'clipboard' ? `Handed off to ${AGENT_NAMES[res.agent]}` : 'Install prompt copied'),
+    })
+  })
+
   dome.whisper.onProgress((p) => {
     whisperProgress = p
     renderWhisper()
     if (p.state === 'done' && !latestTools?.whisper?.ready) {
       void dome.tools().then(
         (tools) => {
-          latestTools = tools
-          refreshEncoder(tools)
-          renderWhisper()
+          applyTools(tools)
         },
         () => {},
       )
@@ -305,20 +416,17 @@ export function wireSettings(recent: HTMLElement[], settings: Settings) {
   Promise.all([probeH264(), dome.tools()]).then(
     ([h264, tools]) => {
       latestH264 = h264
-      latestTools = tools
-      const found = tools.agents ?? (tools.agent ? [tools.agent] : [])
-      setInstalledAgents(found)
-      handoffHint.textContent = found.length
-        ? `Installed on this computer: ${found.map((a) => AGENT_NAMES[a]).join(', ')}. Choose which AI opens when you hand off a task.`
-        : 'No AI CLI detected on PATH yet. Handoff copies the prompt to your clipboard for any AI.'
-      refreshEncoder(tools)
-      renderWhisper()
+      applyTools(tools)
       console.log('[dome] probe', JSON.stringify({ h264, tools }))
     },
     (e) => {
       encoder.textContent = `Startup check failed: ${e}`
       whisperText.textContent = `Startup check failed: ${errorText(e)}`
       whisperAction.hidden = true
+      scultaText.textContent = `Startup check failed: ${errorText(e)}`
+      scultaAction.hidden = true
+      optionalAgentHeading.hidden = true
+      optionalAgentCard.hidden = true
     },
   )
 }

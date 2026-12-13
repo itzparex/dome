@@ -86,7 +86,7 @@ export type Bridge = {
   clipboard: { write(text: string): Promise<void> }
   /** Hands off a prompt to a chosen AI agent CLI (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent) or clipboard. */
   agent: {
-    handoff(target: HandoffTarget, prompt: string): Promise<HandoffResult>
+    handoff(target: HandoffTarget, prompt: string, opts?: { allowNoProject?: boolean }): Promise<HandoffResult>
   }
   window: {
     minimize(): Promise<void>

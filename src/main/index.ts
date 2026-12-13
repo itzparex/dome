@@ -141,6 +141,8 @@ const ASSET_MIME: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -282,6 +284,8 @@ const SCENE_MIME: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json; charset=utf-8',
 }
 
 async function serveScene(req: Request): Promise<Response> {
@@ -467,8 +471,14 @@ app.whenReady().then(() => {
     clipboard.writeText(text)
   })
   // Hands off a task prompt to the selected AI agent CLI (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent) or clipboard.
-  handle('agent:handoff', (_e, target: unknown, prompt: unknown) =>
-    handoffTask({ target, prompt, projectDir, copy: (text) => clipboard.writeText(text) }),
+  handle('agent:handoff', (_e, target: unknown, prompt: unknown, rawOpts?: unknown) =>
+    handoffTask({
+      target,
+      prompt,
+      projectDir,
+      allowNoProject: typeof rawOpts === 'object' && rawOpts !== null && (rawOpts as { allowNoProject?: unknown }).allowNoProject === true,
+      copy: (text) => clipboard.writeText(text),
+    }),
   )
   // The page's first ask gets checks begun now, while the window and page load, so a launch waits on them less.
   let early: Promise<Checks> | null = checks()

@@ -29,6 +29,8 @@ export type Checks = {
   brew: boolean
   /** Optional local Whisper binary and model readiness. */
   whisper?: WhisperCheck
+  /** Optional external Sculta 3D CLI readiness. */
+  sculta?: boolean
 }
 
 /** The Agent commands Setup looks for (ADR 0008), the suggested one first. */
@@ -177,6 +179,7 @@ export async function runChecks(skillFrom: string, skillTo: string, opts?: { dat
       model: Boolean(w.model),
       modelBytes: w.modelInfo.bytes,
     },
+    sculta: !!findOnPath('sculta'),
   }
 }
 
@@ -194,11 +197,11 @@ export function mergePath(path: string, regOutputs: string[], env: Env) {
 
 /**
  * Mac apps started from Finder or the Dock, and many Linux launchers, get only /usr/bin:/bin. So off Windows PATH
- * also gets the folders Homebrew (ffmpeg) and the Claude Code native installer put their programs in.
+ * also gets the folders Homebrew (ffmpeg), the Claude Code native installer, and user-scoped npm installs put their programs in.
  */
 export function withInstallDirs(path: string, home: string) {
   const dirs = path.split(':').filter(Boolean)
-  for (const dir of ['/opt/homebrew/bin', '/usr/local/bin', `${home}/.local/bin`]) if (!dirs.includes(dir)) dirs.push(dir)
+  for (const dir of ['/opt/homebrew/bin', '/usr/local/bin', `${home}/.local/bin`, `${home}/.npm-global/bin`]) if (!dirs.includes(dir)) dirs.push(dir)
   return dirs.join(':')
 }
 

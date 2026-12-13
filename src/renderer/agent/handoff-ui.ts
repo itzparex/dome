@@ -1,4 +1,4 @@
-import type { HandoffTarget } from '../../main/handoff'
+import type { HandoffResult, HandoffTarget } from '../../main/handoff'
 import type { Agent } from '../../main/setup-checks'
 import { dome } from '../bridge'
 import { errorText, toast } from '../dom'
@@ -45,9 +45,16 @@ export function targetLabel(target: HandoffTarget): string {
  * Hands off `prompt` to `target` (Claude, Antigravity, Codex, OpenCode, Grok, Cursor Agent, or clipboard),
  * announcing the result in the toast and reporting errors via `onError`.
  */
-export async function handoffPrompt(target: HandoffTarget, prompt: string, onError: (msg: string) => void) {
+export async function handoffPrompt(
+  target: HandoffTarget,
+  prompt: string,
+  onError: (msg: string) => void,
+  opts?: { allowNoProject?: boolean; onSuccess?: (res: HandoffResult) => void },
+): Promise<boolean> {
   try {
-    const res = await dome.agent.handoff(target, prompt)
+    const res = opts?.allowNoProject
+      ? await dome.agent.handoff(target, prompt, { allowNoProject: true })
+      : await dome.agent.handoff(target, prompt)
     if (res.launched && res.agent !== 'clipboard') {
       toast(`Handed off to ${AGENT_NAMES[res.agent]}`)
     } else if (res.reason === 'not-installed' && res.agent !== 'clipboard') {
@@ -55,6 +62,7 @@ export async function handoffPrompt(target: HandoffTarget, prompt: string, onErr
     } else {
       toast('Prompt copied')
     }
+    opts?.onSuccess?.(res)
     return true
   } catch (e) {
     onError(`Could not hand off task: ${errorText(e)}`)

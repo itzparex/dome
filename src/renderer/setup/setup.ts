@@ -14,6 +14,7 @@ export type Row = {
   command?: string
   skill?: 'missing' | 'outdated'
   whisper?: 'install-win' | 'install-mac' | 'download-model'
+  sculta?: 'install'
 }
 
 const FFMPEG = { win: 'winget install Gyan.FFmpeg', mac: 'brew install ffmpeg', linux: 'sudo apt install ffmpeg' }
@@ -25,6 +26,7 @@ const CODEX = { win: 'npm install -g @openai/codex', mac: 'npm install -g @opena
 const OPENCODE = { win: 'npm install -g opencode-ai', mac: 'npm install -g opencode-ai', linux: 'npm install -g opencode-ai' }
 const GROK = { win: 'npm install -g @vibe-kit/grok-cli', mac: 'npm install -g @vibe-kit/grok-cli', linux: 'npm install -g @vibe-kit/grok-cli' }
 const CURSOR = { win: 'powershell -c "irm \'https://cursor.com/install?win32=true\' | iex"', mac: 'curl https://cursor.com/install -fsS | bash', linux: 'curl https://cursor.com/install -fsS | bash' }
+const SCULTA = { win: 'npm install -g sculta-3d', mac: 'npm install -g sculta-3d', linux: 'npm install -g sculta-3d' }
 
 /** Install command for each supported AI agent CLI, by OS. */
 export const AGENT_INSTALL: Record<Agent, Record<Os, string>> = {
@@ -51,6 +53,7 @@ const COMMANDS: Record<string, Partial<Record<Os, string>>> = {
   browser: BROWSER,
   brew: { mac: BREW },
   whisper: { mac: 'brew install whisper-cpp' },
+  sculta: SCULTA,
 }
 
 /** The command for a row id from the page, or null: Run never takes the command itself, only the id. */
@@ -125,6 +128,26 @@ function whisperRow(c: Checks, os: Os): Row {
   }
 }
 
+function scultaRow(c: Checks): Row {
+  if (c.sculta) {
+    return {
+      id: 'sculta',
+      name: 'Sculta 3D',
+      ok: true,
+      optional: true,
+      detail: 'Ready for optional 3D CAD models, cutouts, and blueprints',
+    }
+  }
+  return {
+    id: 'sculta',
+    name: 'Sculta 3D',
+    ok: false,
+    optional: true,
+    detail: 'Optional 3D product, hardware, and blueprint engine (npm install -g sculta-3d)',
+    sculta: 'install',
+  }
+}
+
 export function setupRows(c: Checks, os: Os): Row[] {
   const found = c.agents ?? (c.agent ? [c.agent] : [])
   const agentDetail = found.length
@@ -144,6 +167,7 @@ export function setupRows(c: Checks, os: Os): Row[] {
     },
     tool('browser', 'Chrome or Edge', c.browser, c.browser ? 'Installed' : 'Not found. The Agent checks each Scene with a still from it', BROWSER[os]),
     whisperRow(c, os),
+    scultaRow(c),
   ]
   // A Mac with a non-optional brew command to run but no brew: Homebrew first. Optional Whisper never blocks Setup on Homebrew.
   if (os === 'mac' && !c.brew && rows.some((r) => !r.optional && r.command?.startsWith('brew ')))
@@ -166,4 +190,57 @@ ${fix.map((r) => `- ${r.name} (${r.detail}): ${r.command}`).join('\n')}
 ${brew}A tool that is there but too old: upgrade it and make sure the new one comes first on PATH.
 A command that stops for my password (sudo) or an agreement (winget): give it to me to run in my own terminal.
 When they are all installed, tell me to press Re-check in DOME's Setup window.`
+}
+
+/**
+ * Builds a plain, safe prompt for the user's AI agent to help install only missing optional tools
+ * (Whisper captions and/or Sculta 3D), or null when both optional upgrades are already ready.
+ */
+export function optionalToolsInstallPrompt(c: Checks | null, os: Os): string | null {
+  if (!c) return null
+  const whisperReady = Boolean(c.whisper?.ready)
+  const scultaReady = Boolean(c.sculta)
+  if (whisperReady && scultaReady) return null
+
+  const steps: string[] = []
+  if (!whisperReady) {
+    if (!c.whisper?.binary) {
+      if (os === 'mac') {
+        const prefix = c.brew
+          ? 'Run brew install whisper-cpp and verify whisper-cli --help works.'
+          : 'Homebrew is not installed yet: tell me to install Homebrew first from Setup or ask me before modifying Xcode Command Line Tools, then run brew install whisper-cpp.'
+        steps.push(
+          `- Whisper captions: ${prefix} Then tell me to click Download model (141 MB) in DOME's Settings > Setup for SHA-256 verified offline model setup.`,
+        )
+      } else if (os === 'win') {
+        steps.push(
+          '- Whisper captions: Do NOT download unverified binaries manually. Tell me DOME downloads & SHA-256 verifies Whisper directly when I click Install Whisper in Settings > Setup.',
+        )
+      } else {
+        steps.push(
+          '- Whisper captions: Install whisper-cli (whisper.cpp) on PATH and verify whisper-cli --help works. Then tell me to click Download model (141 MB) in DOME\'s Settings > Setup for SHA-256 verified offline model setup.',
+        )
+      }
+    } else {
+      steps.push(
+        '- Whisper captions: whisper-cli is already installed. Tell me to click Download model (141 MB) in DOME\'s Settings > Setup (SHA-256 verified offline download).',
+      )
+    }
+  }
+
+  if (!scultaReady) {
+    const nodeHint =
+      os === 'mac'
+        ? 'brew install node'
+        : os === 'win'
+          ? 'winget install OpenJS.NodeJS.LTS'
+          : 'your distribution package manager or Node.js LTS installer'
+    steps.push(
+      `- Sculta 3D: First check node -v and npm -v (if missing, help install Node.js LTS, e.g. ${nodeHint}, stopping for confirmation if needed). Then run npm install -g sculta-3d and verify sculta --version.`,
+    )
+  }
+
+  return `Help me install these optional upgrades for DOME on this ${OS_NAME[os]} computer:
+${steps.join('\n')}
+A command that stops for my password (sudo) or an agreement (winget): stop and give it to me to run in my own terminal. Never download unverified binaries. When finished, tell me to reopen Settings > Setup in DOME to re-check.`
 }

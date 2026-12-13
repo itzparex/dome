@@ -206,7 +206,7 @@ export function renderWebBridgeScript(opts: { token: string; initialTheme: Theme
       },
     },
     agent: {
-      handoff: (target, prompt) => api('POST', '/api/agent/handoff', { target, prompt }),
+      handoff: (target, prompt, opts) => api('POST', '/api/agent/handoff', opts ? { target, prompt, ...opts } : { target, prompt }),
     },
     window: {
       minimize: async () => {},

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { AGENTS, allPass, type Checks } from '../../main/setup-checks'
-import { AGENT_INSTALL, AGENT_NAMES, BREW, installCommand, osOf, passes, setupPrompt, setupRows } from './setup'
+import { AGENT_INSTALL, AGENT_NAMES, BREW, installCommand, optionalToolsInstallPrompt, osOf, passes, setupPrompt, setupRows } from './setup'
 
 const ALL: Checks = {
   ffmpeg: true,
@@ -11,13 +11,14 @@ const ALL: Checks = {
   browser: true,
   brew: true,
   whisper: { ready: true, binary: true, model: true, modelBytes: 147964211 },
+  sculta: true,
 }
 const row = (c: Partial<Checks>, id: string, os = osOf('Win32')) => setupRows({ ...ALL, ...c }, os).find((r) => r.id === id)!
 
 test('every check passes: every row is ok, none offers a fix', () => {
   const rows = setupRows(ALL, 'win')
-  expect(rows.map((r) => r.id)).toEqual(['ffmpeg', 'agent', 'skill', 'browser', 'whisper'])
-  for (const r of rows) expect([r.ok, r.command, r.skill, r.whisper], r.id).toEqual([true, undefined, undefined, undefined])
+  expect(rows.map((r) => r.id)).toEqual(['ffmpeg', 'agent', 'skill', 'browser', 'whisper', 'sculta'])
+  for (const r of rows) expect([r.ok, r.command, r.skill, r.whisper, r.sculta], r.id).toEqual([true, undefined, undefined, undefined, undefined])
 })
 
 test('a missing tool shows the install command for this OS', () => {
@@ -103,7 +104,7 @@ test("Run's command comes from the fixed table by row id, the same one the row s
 test('a Mac without brew: the Homebrew row comes first, only while a brew row fails; never on Windows or Linux', () => {
   const noFfmpeg = { ffmpeg: false, ffmpegVersion: null, brew: false }
   const mac = setupRows({ ...ALL, ...noFfmpeg }, 'mac')
-  expect(mac.map((r) => r.id)).toEqual(['brew', 'ffmpeg', 'agent', 'skill', 'browser', 'whisper'])
+  expect(mac.map((r) => r.id)).toEqual(['brew', 'ffmpeg', 'agent', 'skill', 'browser', 'whisper', 'sculta'])
   expect(mac[0]).toMatchObject({ name: 'Homebrew', ok: false, command: BREW })
   expect(passes(mac)).toBe(false)
   expect(setupRows({ ...ALL, browser: false, brew: false }, 'mac')[0].id).toBe('brew') // a cask is a brew row too
@@ -174,4 +175,82 @@ test('the optional whisper row reports ready, missing binary, or missing model w
   expect(installCommand('whisper', 'mac')).toBe('brew install whisper-cpp')
   expect(installCommand('whisper', 'win')).toBeNull()
   expect(installCommand('whisper', 'linux')).toBeNull()
+})
+
+test('the optional sculta row reports ready or installable without blocking Setup or triggering setupPrompt', () => {
+  expect(row({}, 'sculta', 'mac')).toEqual({
+    id: 'sculta',
+    name: 'Sculta 3D',
+    ok: true,
+    optional: true,
+    detail: 'Ready for optional 3D CAD models, cutouts, and blueprints',
+  })
+
+  const missing = row({ sculta: false }, 'sculta', 'mac')
+  expect(missing).toEqual({
+    id: 'sculta',
+    name: 'Sculta 3D',
+    ok: false,
+    optional: true,
+    detail: 'Optional 3D product, hardware, and blueprint engine (npm install -g sculta-3d)',
+    sculta: 'install',
+  })
+  expect(missing.command).toBeUndefined()
+
+  for (const os of ['win', 'mac', 'linux'] as const) {
+    expect(installCommand('sculta', os)).toBe('npm install -g sculta-3d')
+  }
+  expect(passes(setupRows({ ...ALL, sculta: false }, 'mac'))).toBe(true)
+  expect(allPass({ ...ALL, sculta: false })).toBe(true)
+  expect(setupPrompt(setupRows({ ...ALL, sculta: false }, 'mac'), 'mac')).toBeNull()
+})
+
+test('optionalToolsInstallPrompt returns null when ready or null, and builds safe OS-specific prompts for missing optional tools', () => {
+  expect(optionalToolsInstallPrompt(null, 'mac')).toBeNull()
+  expect(optionalToolsInstallPrompt(ALL, 'mac')).toBeNull()
+  expect(optionalToolsInstallPrompt(ALL, 'win')).toBeNull()
+  expect(optionalToolsInstallPrompt(ALL, 'linux')).toBeNull()
+
+  const missingBoth = { ready: false, binary: false, model: false, modelBytes: 147964211 }
+  const missingModel = { ready: false, binary: true, model: false, modelBytes: 147964211 }
+
+  const macBoth = optionalToolsInstallPrompt({ ...ALL, brew: true, whisper: missingBoth, sculta: false }, 'mac')!
+  expect(macBoth).toContain('brew install whisper-cpp')
+  expect(macBoth).toContain('Download model (141 MB)')
+  expect(macBoth).toContain('Settings > Setup')
+  expect(macBoth).toContain('node -v')
+  expect(macBoth).toContain('npm -v')
+  expect(macBoth).toContain('brew install node')
+  expect(macBoth).toContain('npm install -g sculta-3d')
+  expect(macBoth).toContain('sculta --version')
+  expect(macBoth).toContain(
+    'A command that stops for my password (sudo) or an agreement (winget): stop and give it to me to run in my own terminal. Never download unverified binaries. When finished, tell me to reopen Settings > Setup in DOME to re-check.',
+  )
+
+  const macNoBrew = optionalToolsInstallPrompt({ ...ALL, brew: false, whisper: missingBoth, sculta: true }, 'mac')!
+  expect(macNoBrew).toContain('Homebrew')
+  expect(macNoBrew).toContain('Xcode')
+  expect(macNoBrew).toContain('brew install whisper-cpp')
+  expect(macNoBrew).not.toContain('sculta-3d')
+
+  const winBoth = optionalToolsInstallPrompt({ ...ALL, whisper: missingBoth, sculta: false }, 'win')!
+  expect(winBoth).toContain('Install Whisper')
+  expect(winBoth).toContain('SHA-256')
+  expect(winBoth).toContain('winget install OpenJS.NodeJS.LTS')
+  expect(winBoth).toContain('npm install -g sculta-3d')
+
+  const linuxScultaOnly = optionalToolsInstallPrompt({ ...ALL, sculta: false }, 'linux')!
+  expect(linuxScultaOnly).toContain('npm install -g sculta-3d')
+  expect(linuxScultaOnly).not.toContain('whisper-cli')
+
+  const linuxWhisperBinMissing = optionalToolsInstallPrompt({ ...ALL, whisper: missingBoth, sculta: true }, 'linux')!
+  expect(linuxWhisperBinMissing).toContain('whisper-cli')
+  expect(linuxWhisperBinMissing).toContain('Download model (141 MB)')
+  expect(linuxWhisperBinMissing).not.toContain('sculta-3d')
+
+  const modelOnly = optionalToolsInstallPrompt({ ...ALL, whisper: missingModel, sculta: true }, 'mac')!
+  expect(modelOnly).toContain('whisper-cli is already installed')
+  expect(modelOnly).toContain('Download model (141 MB)')
+  expect(modelOnly).not.toContain('brew install whisper-cpp')
+  expect(modelOnly).not.toContain('sculta-3d')
 })
