@@ -2,6 +2,17 @@
 
 **A motion design and video editor built for AI coding agents.** You describe the video; your AI agent writes every Scene as code; you review it, point at what to change, and export an MP4. No AI image or video model, no keyframes to drag.
 
+![DOME desktop video editor](docs/images/dome.png)
+
+## Download & Install (Mac & Windows)
+
+- **Mac 1-line install (Apple Silicon & Intel — clears browser quarantine automatically):**
+  ```sh
+  DOME_REPO="itzparex/dome" bash <(curl -fsSL https://raw.githubusercontent.com/itzparex/dome/main/scripts/install-mac.sh)
+  ```
+- **Direct downloads:** [GitHub Releases (Mac universal `.dmg` & Windows `.exe`)](https://github.com/itzparex/dome/releases/latest)
+  - *macOS note:* DOME is a free open-source release (not paid-Apple-notarized), so if you download the `.dmg` in a web browser instead of using the 1-line Terminal installer above, **Control-click (Right-click) `DOME.app` → Open** the very first time you launch it.
+
 ## How it helps
 
 AI coding agents can already write animation as code. Without DOME, though, you can't see a frame of it, point at a spot to fix, or get an MP4 out. DOME supplies those parts:
@@ -57,6 +68,8 @@ npm run dist   # builds this OS's installer into release/
 
 e2e and shots keep the DOME window see-through, click-through and unfocused; `DOME_HIDDEN=0 npm run e2e` shows it for debugging.
 
-## License
+## Author & License
 
-MIT — see [LICENSE](LICENSE) for full copyright and third-party font license notices.
+Created and maintained by **Rexbelly P. Zipagan ([@itzparex](https://github.com/itzparex))**.
+
+MIT — see [LICENSE](LICENSE) for full copyright and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream and font notices.

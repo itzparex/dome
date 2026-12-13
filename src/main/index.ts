@@ -541,6 +541,13 @@ app.whenReady().then(() => {
   const hidden = process.env.DOME_HIDDEN === '1'
   // The Mac Dock ignores the window icon and shows the running bundle's: Electron.app in dev and e2e.
   if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../resources/logo/dome-512.png'))
+  app.setAboutPanelOptions({
+    applicationName: 'DOME',
+    applicationVersion: app.getVersion(),
+    copyright: 'Copyright © 2026 Rexbelly P. Zipagan (@itzparex)',
+    credits: 'Created and maintained by Rexbelly P. Zipagan (@itzparex)\nhttps://github.com/itzparex/dome',
+    website: 'https://github.com/itzparex/dome',
+  })
   const win = new BrowserWindow({
     ...(hidden && { show: false, opacity: 0, type: 'toolbar' }), // toolbar: no taskbar or Alt+Tab entry
     width: 1280,

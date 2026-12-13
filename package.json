@@ -1,8 +1,9 @@
 {
   "name": "dome",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "description": "Desktop video editor where your AI Agent writes every scene as code",
+  "homepage": "https://github.com/itzparex/dome",
   "license": "MIT",
   "main": "out/main/index.js",
   "engines": {
@@ -40,9 +41,10 @@
     "vitest": "^5.1.1"
   },
   "productName": "DOME",
-  "author": "DOME",
+  "author": "Rexbelly P. Zipagan (@itzparex)",
   "build": {
     "appId": "com.dome.app",
+    "copyright": "Copyright © 2026 Rexbelly P. Zipagan (@itzparex)",
     "directories": {
       "output": "release"
     },
@@ -52,7 +54,8 @@
       "skills/dome/**",
       "resources/logo/**",
       "resources/sample-project/**",
-      "LICENSE"
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md"
     ],
     "win": {
       "target": "nsis",

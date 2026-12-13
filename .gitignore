@@ -12,3 +12,5 @@ playwright-report/
 release/
 spike/step0/out/
 spike/step0/out-hybrid/
+.DS_Store
+.kilo/
