@@ -645,13 +645,16 @@ describe('docs/TOOLS_AND_PLUGINS.md & README.md — complete plain-English tool 
       return out
     }
     const skillFiles = walk(skillRoot)
-    expect(skillFiles.length).toBeGreaterThanOrEqual(19)
+    expect(skillFiles.length).toBeGreaterThanOrEqual(22)
     for (const rel of skillFiles) {
       expect(
         doc.includes(rel) || doc.includes(basename(rel)),
         `docs/TOOLS_AND_PLUGINS.md missing skills/dome/${rel}`,
       ).toBe(true)
     }
+
+    expect(doc).toContain('cpp-3d-styles.LICENSE.txt')
+    expect(doc).toContain('code-to-video-cpp')
 
     const externalToolsAndDeps = [
       'ffmpeg',
@@ -688,5 +691,56 @@ describe('docs/TOOLS_AND_PLUGINS.md & README.md — complete plain-English tool 
     expect(doc).toContain('Ask Agent')
     expect(doc).toContain('Copy Prompt')
     expect(doc).not.toContain('3D engine (Sculta)')
+  })
+})
+
+describe('cpp-3d-styles skill upgrade — studio palettes, WebGL specular staging & critic checks', () => {
+  it('enforces strict reference byte budgets and ships MIT attribution in vendor/cpp-3d-styles.LICENSE.txt', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThan(24_000)
+    for (const ref of REF_FILES) {
+      expect(Buffer.byteLength(readRef(ref), 'utf8')).toBeLessThan(12_000)
+    }
+    expect(Buffer.byteLength(readRef('director-anatomy.md'), 'utf8')).toBeLessThan(9_500)
+    expect(Buffer.byteLength(readRef('tier2-hero-patterns.md'), 'utf8')).toBeLessThan(11_500)
+    expect(Buffer.byteLength(readRef('sculta-3d-recipes.md'), 'utf8')).toBeLessThan(11_500)
+
+    const licensePath = resolve('skills/dome/vendor/cpp-3d-styles.LICENSE.txt')
+    expect(existsSync(licensePath)).toBe(true)
+    const licenseText = readFileSync(licensePath, 'utf8')
+    expect(licenseText).toContain('MIT License')
+    expect(licenseText).toContain('petergpt')
+  })
+
+  it('documents Curated 5-Color Studio Palettes and Fixed-Anchor Cut in director-anatomy.md', () => {
+    const anatomy = readRef('director-anatomy.md')
+    expect(anatomy).toContain('Curated 5-Color Studio Palettes')
+    for (const palette of [
+      'Dark Enamel & Brass',
+      'Rain-Noir Cinema',
+      'Architectural Slate & Paper',
+      'Split-Gel Studio',
+      'Warm Print Poster',
+    ]) {
+      expect(anatomy).toContain(palette)
+    }
+    expect(anatomy).toContain('Fixed-Anchor Cut')
+  })
+
+  it('documents Studio Specular Sweep & Grounded Reflection and Single Motion-Proof Check in tier2-hero-patterns.md', () => {
+    const heroPatterns = readRef('tier2-hero-patterns.md')
+    expect(heroPatterns).toContain('Studio Specular Sweep & Grounded Reflection')
+    expect(heroPatterns).toContain('Single Motion-Proof Check')
+  })
+
+  it('documents Key-Direction-Before-Grade and Staggered Mechanism in sculta-3d-recipes.md', () => {
+    const sculta3d = readRef('sculta-3d-recipes.md')
+    expect(sculta3d).toContain('Key-Direction-Before-Grade')
+    expect(sculta3d).toContain('Staggered Mechanism')
+  })
+
+  it('audits Fixed-Anchor Cut Test and Single Motion-Proof & Key-Light Check in critic.md', () => {
+    const critic = readCritic()
+    expect(critic).toContain('Fixed-Anchor Cut Test')
+    expect(critic).toContain('Single Motion-Proof & Key-Light Check')
   })
 })
